@@ -16,6 +16,16 @@ python -m pip install -r requirements.txt
 python calistir.py
 ```
 
+> **Windows notları**
+> - Saat dilimi (Europe/Istanbul) için `tzdata` paketi gerekir; `requirements.txt` ile kurulur.
+> - Windows Uygulama Denetimi (Smart App Control / WDAC) SQLAlchemy'nin derlenmiş dosyasını engellerse
+>   SQLAlchemy'yi saf Python olarak yeniden kurun:
+>   ```
+>   set DISABLE_SQLALCHEMY_CEXT=1
+>   python -m pip install --force-reinstall --no-binary sqlalchemy sqlalchemy
+>   ```
+> - RAR arşivleri Windows'un yerleşik `tar` aracıyla açılır (Windows 10 ve sonrası).
+
 4. Tarayıcıda `http://localhost:8000` adresini açın. Aynı ağdaki telefon/tablet için `http://BILGISAYAR-IP:8000`.
 5. İlk çalıştırmada yönetici parolası `data\canli\ilk_yonetici_parolasi.txt` dosyasına yazılır
    (kullanıcı adı: `yonetici`). Girişten sonra parolayı değiştirip dosyayı silin.
