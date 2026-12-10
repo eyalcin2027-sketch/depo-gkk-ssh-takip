@@ -63,6 +63,7 @@ class Ctx:
             perms = db.execute(select(UserPermission.page_key, UserPermission.action)
                                .where(UserPermission.user_id == user.id)).all()
         self.perms = PermissionSet(user, [tuple(p) for p in perms])
+        self.page_key = None  # sayfanın yetki anahtarı (Excel'e aktarma yetkisi için)
 
     def can(self, page, action="goruntule"):
         return self.perms.can(page, action)
@@ -72,12 +73,21 @@ class Ctx:
             raise NotLoggedIn()
         if page not in PAGES or not self.perms.can(page, action):
             raise Forbidden()
+        if self.page_key is None:
+            self.page_key = page
 
     def require_any(self, pairs):
         if not self.user:
             raise NotLoggedIn()
-        if not any(self.perms.can(p, a) for p, a in pairs):
+        ok = [p for p, a in pairs if self.perms.can(p, a)]
+        if not ok:
             raise Forbidden()
+        if self.page_key is None:
+            self.page_key = ok[0]
+
+    def can_export(self):
+        """Ekrandaki listeyi Excel'e aktarma: sayfanın "Rapor / Excel indirme" yetkisi."""
+        return bool(self.user and self.page_key and self.perms.can(self.page_key, "rapor"))
 
     # ---- CSRF
     @property

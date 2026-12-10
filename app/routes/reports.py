@@ -1,19 +1,15 @@
 """Raporlar: ekranda önizleme ve Excel indirme."""
-import io
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
 
 from ..permissions import REPORTS
 from ..security import Ctx, Forbidden, login_required
 from ..services.reports import REPORT_FUNCS
 from ..utils import UserError, fmt_date, fmt_dt, fmt_num, parse_date, to_local
 from ..web import render
+from ..xlsx import _cell_text, xlsx_response  # noqa: F401
 from .audit_log import ACTION_LABELS, filtered
 
 router = APIRouter()
@@ -28,69 +24,6 @@ def _range(request):
     except UserError:
         s = e = None
     return s, e
-
-
-def _cell_text(v):
-    if v is None:
-        return ""
-    if isinstance(v, Decimal):
-        return fmt_num(v)
-    if isinstance(v, datetime):
-        return v.strftime("%d.%m.%Y %H:%M")
-    if isinstance(v, date):
-        return fmt_date(v)
-    return v
-
-
-def xlsx_response(title, cols, rows, totals, subtitle, filename):
-    wb = Workbook()
-    ws = wb.active
-    ws.title = title[:31].replace("/", "-")
-    ws.append([title])
-    ws["A1"].font = Font(bold=True, size=13)
-    ws.append([subtitle])
-    ws.append([])
-    ws.append(cols)
-    hdr = 4
-    for c in range(1, len(cols) + 1):
-        cell = ws.cell(row=hdr, column=c)
-        cell.font = Font(bold=True)
-        cell.fill = PatternFill("solid", fgColor="E5E7EB")
-        cell.alignment = Alignment(wrap_text=True, vertical="top")
-    widths = [len(str(c)) + 2 for c in cols]
-    for r in rows:
-        out = []
-        for v in r:
-            if isinstance(v, Decimal):
-                v = float(v)
-            out.append(v)
-        ws.append(out)
-        rr = ws.max_row
-        for ci, v in enumerate(r, 1):
-            cell = ws.cell(row=rr, column=ci)
-            if isinstance(v, datetime):
-                cell.number_format = "DD.MM.YYYY HH:MM"
-            elif isinstance(v, date):
-                cell.number_format = "DD.MM.YYYY"
-            elif isinstance(v, str):
-                cell.data_type = "s"
-            widths[ci - 1] = min(60, max(widths[ci - 1], len(str(_cell_text(v))) + 2))
-    if rows:
-        ws.auto_filter.ref = f"A{hdr}:{get_column_letter(len(cols))}{ws.max_row}"
-    ws.freeze_panes = f"A{hdr + 1}"
-    for i, w in enumerate(widths, 1):
-        ws.column_dimensions[get_column_letter(i)].width = w
-    if totals:
-        ws.append([])
-        ws.append(["Toplamlar (farklı birim ve para birimleri ayrı gösterilir)"])
-        ws.cell(row=ws.max_row, column=1).font = Font(bold=True)
-        for label, val in totals:
-            ws.append([label, val])
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
-    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.get("/raporlar")
@@ -141,7 +74,7 @@ def report_view(key: str, ctx: Ctx = Depends(login_required)):
     pages = max(1, (len(rows) + size - 1) // size)
     page = min(page, pages)
     view = [[_cell_text(v) for v in r] for r in rows[(page - 1) * size: page * size]]
-    return render(ctx, "report_view.html", title=TITLES[key], key=key, cols=cols, rows=view, totals=totals, rng=rng,
+    return render(ctx, "report_view.html", own_export=True, title=TITLES[key], key=key, cols=cols, rows=view, totals=totals, rng=rng,
                   total=len(rows), page=page, pages=pages, can_download=ctx.can(f"rapor.{key}", "rapor"))
 
 

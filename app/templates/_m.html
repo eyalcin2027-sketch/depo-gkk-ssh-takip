@@ -19,7 +19,8 @@
 <table class="tbl">
   <thead><tr>
   {% for c in cols %}
-    <th{% if c.num %} class="num"{% endif %}>
+    {%- set np = (c.label|trim) in ('', 'İşlem', 'İşlemler') %}
+    <th class="{{ 'num' if c.num }}{{ ' no-print' if np }}">
     {%- if lst and c.sort -%}<a href="{{ lst.sort_url(c.sort) }}">{{ c.label }} {{ lst.sort_icon(c.sort) }}</a>
     {%- else -%}{{ c.label }}{%- endif -%}</th>
   {% endfor %}
@@ -28,7 +29,7 @@
   {% for r in rows %}
     <tr class="{{ r.cls or '' }}">
     {% for c in cols %}
-      <td data-label="{{ c.label }}"{% if c.num %} class="num"{% endif %}>{{ cell(r.cells[loop.index0]) }}</td>
+      <td data-label="{{ c.label }}" class="{{ 'num' if c.num }}{{ ' no-print' if (c.label|trim) in ('', 'İşlem', 'İşlemler') }}">{{ cell(r.cells[loop.index0]) }}</td>
     {% endfor %}
     </tr>
   {% else %}

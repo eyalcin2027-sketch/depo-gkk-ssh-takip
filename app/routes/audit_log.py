@@ -13,6 +13,7 @@ from .common import get_or_404
 router = APIRouter()
 
 ACTION_LABELS = {
+    "LISTE_EXCEL_INDIRME": "Liste Excel indirme", "TABLO_EXCEL_INDIRME": "Sayfa tablosu Excel indirme",
     "URUN_KABULU": "Ürün kabulü", "URUN_GONDERIMI": "Ürün gönderimi", "GKK_SONUCU": "GKK sonucu",
     "STOK_GIRISI_TAMAMLANDI": "Stok girişi tamamlandı", "TEKNIK_DOKUMAN_YUKLEME": "Teknik doküman yükleme",
     "TEKNIK_DOKUMAN_ZIP_YUKLEME": "Teknik doküman ZIP yükleme", "TEKNIK_DOKUMAN_ZIP_IPTAL": "ZIP yüklemesi iptal",

@@ -54,8 +54,71 @@ def flash(request, msg, kind="success"):
     request.session.setdefault("flash", []).append([kind, msg])
 
 
+def _plain(v):
+    """Tablo hücresini Excel için düz değere çevirir."""
+    if isinstance(v, dict):
+        if "badge" in v:
+            return v["badge"]
+        if "post" in v:
+            return None
+        if "many" in v:
+            return " ".join(str(_plain(x) or "") for x in v["many"]).strip()
+        if "lines" in v:
+            return "\n".join(str(x) for x in v["lines"])
+        return v.get("text")
+    if v is None or v == "":
+        return None
+    if hasattr(v, "__html__"):
+        import html as _html
+        import re as _re
+        return _html.unescape(_re.sub(r"<[^>]+>", " ", str(v))).strip()
+    return v
+
+
+_TR_NUM = __import__("re").compile(r"-?\d{1,3}(?:\.\d{3})*(?:,\d+)?|-?\d+(?:,\d+)?")
+
+
+def _num(v):
+    if isinstance(v, str) and _TR_NUM.fullmatch(v.strip()) and not (len(v.strip()) > 1 and v.strip()[0] == "0" and v.strip()[1].isdigit()):
+        try:
+            return float(v.strip().replace(".", "").replace(",", "."))
+        except ValueError:
+            return v
+    return v
+
+
+def list_xlsx(ctx, title, cols, rows):
+    from datetime import datetime, timezone
+    from .security import Forbidden
+    from .xlsx import xlsx_response
+    if not ctx.can_export():
+        raise Forbidden("Bu listeyi Excel'e aktarma yetkiniz bulunmuyor (Rapor / Excel indirme).")
+    raw = [(r["cells"] if isinstance(r, dict) else r) for r in rows]
+    data = [[_plain(c) for c in cells] for cells in raw]
+
+    def skip(i):  # başlıksız (Ayrıntı bağlantısı) ve yalnızca buton içeren sütunlar Excel'e alınmaz
+        if (cols[i]["label"] or "").strip() in ("", "İşlem", "İşlemler"):
+            return True
+        return all((isinstance(c[i], dict) and "post" in c[i]) or c[i] in (None, "") for c in raw) and \
+            any(isinstance(c[i], dict) and "post" in c[i] for c in raw)
+    keep = [i for i in range(len(cols)) if not skip(i)] or list(range(len(cols)))
+    heads = [cols[i]["label"] for i in keep]
+    out = [[_num(row[i]) if cols[i].get("num") else row[i] for i in keep] for row in data]
+    q = ctx.request.query_params
+    flt = ", ".join(f"{k}={v}" for k, v in q.items() if k not in ("excel", "sayfa") and v)
+    sub = (f"Oluşturan: {ctx.user.full_name} · {fmt_dt(datetime.now(timezone.utc))} · {len(out)} kayıt"
+           + (f" · Filtre: {flt}" if flt else ""))
+    ctx.audit("LISTE_EXCEL_INDIRME", "liste", None, title, after={"sayfa": ctx.request.url.path, "kayit": len(out),
+                                                                 "filtre": flt})
+    ctx.db.commit()
+    return xlsx_response(title, heads, out, None, sub, f"{title}.xlsx")
+
+
 def render(ctx, name, status_code=200, **kw):
     req = ctx.request
+    if req.query_params.get("excel") == "1" and kw.get("cols") is not None and kw.get("rows") is not None \
+            and kw.get("lst") is not None:
+        return list_xlsx(ctx, kw.get("title") or "Liste", kw["cols"], kw["rows"])
     flashes = req.session.pop("flash", []) if "session" in req.scope else []
     data = dict(request=req, ctx=ctx, user=ctx.user, menu=ctx.perms.menu() if ctx.user else [],
                 csrf=ctx.csrf if ctx.user else "", demo=config.DEMO_MODE, flashes=flashes,
@@ -68,6 +131,9 @@ def redirect(url, request=None, msg=None, kind="success"):
     if request is not None and msg:
         flash(request, msg, kind)
     return RedirectResponse(url, status_code=303)
+
+
+EXPORT_LIMIT = 100000
 
 
 class Listing:
@@ -92,6 +158,9 @@ class Listing:
             self.page = max(1, int(q.get("sayfa") or 1))
         except ValueError:
             self.page = 1
+        self.export = q.get("excel") == "1"
+        if self.export:  # Excel'e aktarma: filtreye uyan tüm kayıtlar, sayfalama yok
+            self.page_size, self.page = EXPORT_LIMIT, 1
         self.total = db.execute(select(func.count()).select_from(stmt.order_by(None).subquery())).scalar()
         self.pages = max(1, (self.total + self.page_size - 1) // self.page_size)
         self.page = min(self.page, self.pages)

@@ -134,3 +134,65 @@ window.bindProductSearch = function (inp) {
   });
 };
 document.querySelectorAll("[data-product-search]").forEach(window.bindProductSearch);
+
+// ---- Yazdırma ve Excel'e aktarma (tüm sayfalar)
+(function () {
+  const stamp = () => {
+    const t = new Date().toLocaleString("tr-TR");
+    document.querySelectorAll("[data-print-time]").forEach(el => { el.textContent = t; });
+  };
+  window.addEventListener("beforeprint", stamp);
+  document.querySelectorAll("[data-print]").forEach(b => b.addEventListener("click", () => { stamp(); window.print(); }));
+
+  const cellText = td => {
+    const c = td.cloneNode(true);
+    c.querySelectorAll("form, button, input, select, script").forEach(x => x.remove());
+    return c.innerText.replace(/\s+\n/g, "\n").trim();
+  };
+  const collect = () => {
+    const out = [];
+    document.querySelectorAll("main table.tbl").forEach((tbl, i) => {
+      const ths = Array.from(tbl.querySelectorAll("thead th"));
+      const skip = new Set(ths.map((th, j) => th.classList.contains("no-print") ? j : -1).filter(j => j >= 0));
+      const cols = ths.map(th => th.innerText.replace(/[▲▼]/g, "").trim()).filter((_, j) => !skip.has(j));
+      const rows = Array.from(tbl.querySelectorAll("tbody tr")).filter(tr => !tr.classList.contains("empty"))
+        .map(tr => Array.from(tr.children).filter((_, j) => !skip.has(j)).map(cellText));
+      if (!rows.length) return;
+      let title = "";
+      let el = tbl.closest(".table-wrap") || tbl;
+      for (let p = el.previousElementSibling; p; p = p.previousElementSibling) {
+        if (/^H[1-3]$/.test(p.tagName)) { title = p.innerText.trim(); break; }
+      }
+      out.push({ baslik: title || ("Tablo " + (i + 1)), sutunlar: cols.length ? cols : rows[0].map((_, j) => "Sütun " + (j + 1)), satirlar: rows });
+    });
+    return out;
+  };
+  document.querySelectorAll("[data-table-export]").forEach(btn => {
+    if (!document.querySelector("main table.tbl tbody tr:not(.empty)")) return;
+    btn.hidden = false;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/tablo-excel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json",
+                     "X-CSRF-Token": document.body.dataset.csrf || "" },
+          body: JSON.stringify({ sayfa: btn.dataset.tableExport, baslik: btn.dataset.title,
+                                 adres: location.pathname, tablolar: collect() })
+        });
+        if (!res.ok) {
+          let msg = "Excel dosyası oluşturulamadı.";
+          try { msg = (await res.json()).hata || msg; } catch (e) {}
+          alert(msg);
+          return;
+        }
+        const blob = await res.blob();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = (btn.dataset.title || "sayfa").replace(/[\\/:*?"<>|]+/g, "-") + ".xlsx";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      } finally { btn.disabled = false; }
+    });
+  });
+})();

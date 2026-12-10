@@ -745,3 +745,43 @@ def test_dokuman_revizyon_onerisi():
     assert guess_revision("24315_KASA_MONTAJ_V02_XTP0240102K0001_V2_530x213x392.pdf") == "V02"
     assert guess_revision("KR24V055_V2 IMALAT.dxf") == "V2"
     assert guess_revision("GOT100_1P_AL_ARTI_L_BARA.pdf") == ""
+
+
+# =============================================================== ek: her sayfada Excel'e aktarma ve yazdırma
+def test_liste_excel_ve_yazdir(admin):
+    page = admin.c.get("/tanimlar/urunler").text
+    assert "data-print" in page and "excel=1" in page
+    r = admin.c.get("/tanimlar/urunler?excel=1&q=ERP")
+    assert r.status_code == 200 and "spreadsheetml" in r.headers["content-type"]
+    ws = load_workbook(io.BytesIO(r.content)).active
+    heads = [c.value for c in ws[4]]
+    assert heads[:3] == ["Stok kodu", "Stok adı / açıklama", "Birim"]
+    codes = [ws.cell(row=i, column=1).value for i in range(5, ws.max_row + 1)]
+    assert set(codes) == {"91000001", "91000002"}, "Filtre uygulanır, tüm sayfalar alınır"
+    # sayfalamadan bağımsız: 25'ten fazla kayıt tek dosyada
+    r = admin.c.get("/islem-gecmisi?excel=1")
+    ws = load_workbook(io.BytesIO(r.content)).active
+    assert ws.max_row - 4 > 25
+    assert q(AuditLog, AuditLog.action_type == "LISTE_EXCEL_INDIRME")
+
+
+def test_tablo_excel_ve_yetki(admin):
+    l = line("P-1", "1")
+    page = admin.c.get(f"/gelen/satinalma/kalem/{l.id}").text
+    assert 'data-table-export="gelen.satinalma"' in page
+    body = {"sayfa": "gelen.satinalma", "baslik": "Kalem P-1/1", "adres": "/x",
+            "tablolar": [{"baslik": "Teslimatlar", "sutunlar": ["Tarih", "Miktar"], "satirlar": [["01.12.2026", "60"]]}]}
+    r = admin.c.post("/api/tablo-excel", json=body, headers={"X-CSRF-Token": admin.csrf, "Accept": "application/json"})
+    assert r.status_code == 200, r.text[:300]
+    wb = load_workbook(io.BytesIO(r.content))
+    assert wb.sheetnames == ["Teslimatlar"] and wb.active.cell(row=5, column=2).value == "60"
+    # Rapor / Excel indirme yetkisi olmayan kullanıcı görüntüleyebilir, yazdırabilir ama Excel'e aktaramaz
+    u = Web()
+    u.login("depo1", "DepoParola1")
+    page = u.c.get("/gelen/satinalma/gelecek").text
+    assert "data-print" in page and "excel=1" not in page
+    assert u.c.get("/gelen/satinalma/gelecek?excel=1").status_code == 403
+    r = u.c.post("/api/tablo-excel", json=body, headers={"X-CSRF-Token": u.csrf, "Accept": "application/json"})
+    assert r.status_code == 403
+    r = admin.c.post("/api/tablo-excel", json=body, headers={"Accept": "application/json"})
+    assert r.status_code == 403, "CSRF olmadan indirilemez"

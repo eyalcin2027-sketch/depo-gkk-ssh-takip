@@ -12,7 +12,7 @@ ACTIONS = {
     "onayla": "Onaylama",
     "excel": "Excel yükleme",
     "belge": "Belge ve fotoğraf yükleme",
-    "rapor": "Rapor indirme",
+    "rapor": "Rapor / Excel indirme",
 }
 ACTION_ORDER = list(ACTIONS.keys())
 
@@ -101,6 +101,8 @@ REPORT_PAGES = [Page(f"rapor.{k}", t, f"/raporlar/{k}", ["goruntule", "rapor"]) 
 PAGES = {}
 for g in MENU:
     for p in g.pages:
+        if "rapor" not in p.actions:  # her sayfanın listesi Excel'e aktarılabilir (yetkiyle)
+            p.actions = list(p.actions) + ["rapor"]
         PAGES[p.key] = p
 for p in REPORT_PAGES:
     PAGES[p.key] = p

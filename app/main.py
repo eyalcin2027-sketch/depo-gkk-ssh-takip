@@ -67,9 +67,9 @@ def create_app():
                        max_age=config.SESSION_MAX_AGE, same_site="lax", https_only=False)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
-    from .routes import (auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh,
+    from .routes import (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh,
                          outgoing, reports, users, audit_log, settings, files)
-    for m in (auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh, outgoing,
+    for m in (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh, outgoing,
               reports, users, audit_log, settings, files):
         app.include_router(m.router)
 

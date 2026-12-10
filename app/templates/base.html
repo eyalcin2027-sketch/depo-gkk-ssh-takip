@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ title or "Depo Yönetim" }}{% endblock %} · Depo ve GKK</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css?v=2">
+<link rel="stylesheet" href="/static/style.css?v=3">
 </head>
 <body class="{{ 'has-side' if user }}" data-csrf="{{ csrf }}">
 {% if demo %}<div class="demo-band">TEST VERİSİ<span class="long"> – Bu ekrandaki kayıtlar deneme amaçlıdır, gerçek operasyon verisi değildir.</span></div>{% endif %}
@@ -34,11 +34,24 @@
 <div class="backdrop" data-menu-toggle></div>
 {% endif %}
 <main class="content">
+  {% if user %}
+  <div class="print-head" aria-hidden="true">{{ title or "" }} · {{ user.full_name }} · <span data-print-time></span></div>
+  <div class="page-tools no-print">
+    <button type="button" class="btn btn-sm btn-ghost" data-print>🖨 Yazdır</button>
+    {% if ctx and ctx.can_export() and not own_export %}
+      {% if lst is defined and lst and cols is defined %}
+        <a class="btn btn-sm btn-ghost" href="{{ lst.url(excel=1, sayfa=None) }}" title="Filtreye uyan tüm kayıtlar indirilir">⬇ Excel'e aktar</a>
+      {% else %}
+        <button type="button" class="btn btn-sm btn-ghost" data-table-export="{{ ctx.page_key }}" data-title="{{ title or 'Sayfa' }}" hidden>⬇ Excel'e aktar</button>
+      {% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
   {% for kind, msg in flashes %}<div class="alert a-{{ kind }}" role="status">{{ msg }}</div>{% endfor %}
   {% if error %}<div class="alert a-error" role="alert">{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
-<script src="/static/app.js?v=1"></script>
+<script src="/static/app.js?v=2"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>
