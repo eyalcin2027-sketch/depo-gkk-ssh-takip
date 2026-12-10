@@ -27,10 +27,10 @@
 </tbody></table></div>
 {% if ctx.can('dokuman','belge') %}
 <div class="panel" style="margin-top:12px">
-  <h2 style="margin-top:0">Seçilen ürünler için ZIP ile toplu doküman yükle</h2>
-  <label class="field req"><span class="lbl">ZIP dosyası <b class="star">*</b></span><input type="file" name="dosya" accept=".zip" required></label>
-  <small class="help">ZIP içindeki dosyalar seçilen stok kodlarıyla otomatik eşleştirilmeye çalışılır. Eşleşmeler siz onaylamadan kaydedilmez. Aynı siparişe birden fazla ZIP yüklenebilir.</small>
-  <div class="form-actions"><button class="btn btn-primary" type="submit">ZIP'i yükle ve eşleştir</button></div>
+  <h2 style="margin-top:0">Seçilen ürünler için ZIP veya RAR ile toplu doküman yükle</h2>
+  <label class="field req"><span class="lbl">ZIP veya RAR dosyası <b class="star">*</b></span><input type="file" name="dosya" accept=".zip,.rar" required></label>
+  <small class="help">Arşiv içindeki dosyalar seçilen stok kodlarıyla otomatik eşleştirilmeye çalışılır. Eşleşmeler siz onaylamadan kaydedilmez. Dosya adında stok kodu yoksa dosyaları listeden elle ürüne atayabilirsiniz. Aynı siparişe birden fazla arşiv yüklenebilir.</small>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Arşivi yükle ve eşleştir</button></div>
 </div>
 {% endif %}
 </form>

@@ -7,7 +7,7 @@
 
 <div class="panel">
 {{ m.dl([("Sipariş no", l.order_no), ("Kalem", l.line_no or l.line_key), ("Tedarikçi", l.supplier), ("Stok kodu", l.stock_code),
-         ("Ürün adı", l.stock_name), ("Toplam sipariş", (l.order_qty|num) ~ " " ~ l.unit), ("Toplam teslim alınan", (l.received_qty|num) ~ " " ~ l.unit),
+         ("Ürün adı", l.stock_name), ("Toplam sipariş", (l.order_qty|num) ~ " " ~ l.unit), ("Toplam teslim alınan", (l.received_qty|num) ~ " " ~ l.unit ~ ((" (ilk aktarımda ERP'de teslim görünen: " ~ (l.prior_received_qty|num) ~ ")") if l.prior_received_qty and l.prior_received_qty > 0 else "")),
          ("Kalan", (remaining|num) ~ " " ~ l.unit if remaining >= 0 else "0 " ~ l.unit), ("Fazla teslim", ((0 - remaining)|num) ~ " " ~ l.unit if remaining < 0 else None), ("Termin tarihi", l.due_date|d),
          ("Teknik doküman", link("Dokümanları görüntüle", "/dokuman/siparis/" ~ l.order_no) if ctx.can('dokuman') else None),
          ("Kapatma notu", l.close_note or None)]) }}

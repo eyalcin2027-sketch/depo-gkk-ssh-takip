@@ -6,7 +6,6 @@ Eşleştirme kuralı Sistem Ayarları'ndan seçilir (kesinleşmedi).
 import json
 import re
 import shutil
-import zipfile
 from pathlib import PurePosixPath
 
 from sqlalchemy import func, select
@@ -16,6 +15,16 @@ from ..files import ext_of, full_path, safe_name, store_bytes
 from ..models import DocFile, DocRevision, Inspection, OrderDocLink, Product, ZipUpload, utcnow
 from ..security import audit
 from ..utils import UserError, clean, get_setting, tr_upper
+from .arsiv import Archive
+
+REV_PATTERN = re.compile(r"(?<![A-Z0-9])(?:REV[ ._-]?|V)(\d{1,3}(?:\.\d{1,2})?)(?![A-Z0-9])")
+
+
+def guess_revision(filename: str) -> str:
+    """Dosya adındaki revizyon işaretini öneri olarak döndürür (ör. ..._V02_... → V02). Kesin değildir."""
+    stem = tr_upper(PurePosixPath(filename).stem).replace("_", " ")
+    m = REV_PATTERN.search(stem)
+    return f"V{m.group(1)}" if m else ""
 
 MAX_TOTAL_UNCOMPRESSED = 2 * 1024 * 1024 * 1024
 
@@ -66,38 +75,35 @@ def create_zip_upload(db, order_no, product_ids, sf, user):
     sdir = staging_dir(zu.id)
     sdir.mkdir(parents=True, exist_ok=True)
     entries = []
-    try:
-        with zipfile.ZipFile(full_path(sf)) as zf:
-            infos = [i for i in zf.infolist() if not i.is_dir()]
-            if len(infos) > config.MAX_ZIP_FILES:
-                raise UserError(f"ZIP içinde en fazla {config.MAX_ZIP_FILES} dosya olabilir.")
-            if sum(i.file_size for i in infos) > MAX_TOTAL_UNCOMPRESSED:
-                raise UserError("ZIP içeriği çok büyük.")
-            for idx, info in enumerate(infos):
-                name = info.filename.replace("\\", "/")
-                base = PurePosixPath(name).name
-                if name.startswith("__MACOSX/") or base.startswith(".") or base.lower() == "thumbs.db":
-                    continue
-                if info.flag_bits & 0x1:
-                    entries.append({"idx": idx, "ad": name, "durum": "reddedildi", "eslesme": [],
-                                    "mesaj": "Şifreli dosya açılamadı."})
-                    continue
-                ext = ext_of(base)
-                if ext not in allowed:
-                    entries.append({"idx": idx, "ad": name, "durum": "reddedildi", "eslesme": [],
-                                    "mesaj": f"İzin verilmeyen dosya türü (.{ext or '?'})."})
-                    continue
-                target = sdir / f"{idx}.{ext}"
-                with zf.open(info) as src, open(target, "wb") as dst:
-                    shutil.copyfileobj(src, dst, 1024 * 1024)
-                m = match_entry(name, products, rule)
-                durum = "tek" if len(m) == 1 else ("coklu" if m else "yok")
-                entries.append({"idx": idx, "ad": name, "boyut": info.file_size, "ext": ext,
-                                "durum": durum, "eslesme": m})
-    except zipfile.BadZipFile:
-        raise UserError("ZIP dosyası açılamadı. Dosya bozuk olabilir.")
+    with Archive(full_path(sf), ext_of(sf.original_name)) as arc:
+        infos = arc.entries
+        if len(infos) > config.MAX_ZIP_FILES:
+            raise UserError(f"Arşiv içinde en fazla {config.MAX_ZIP_FILES} dosya olabilir.")
+        if sum(i.size for i in infos) > MAX_TOTAL_UNCOMPRESSED:
+            raise UserError("Arşiv içeriği çok büyük.")
+        for idx, info in enumerate(infos):
+            name = info.name
+            base = PurePosixPath(name).name
+            if name.startswith("__MACOSX/") or base.startswith(".") or base.lower() == "thumbs.db":
+                continue
+            if info.encrypted:
+                entries.append({"idx": idx, "ad": name, "durum": "reddedildi", "eslesme": [],
+                                "mesaj": "Şifreli dosya açılamadı."})
+                continue
+            ext = ext_of(base)
+            if ext not in allowed:
+                entries.append({"idx": idx, "ad": name, "durum": "reddedildi", "eslesme": [],
+                                "mesaj": f"İzin verilmeyen dosya türü (.{ext or '?'})."})
+                continue
+            target = sdir / f"{idx}.{ext}"
+            with arc.open(info) as src, open(target, "wb") as dst:
+                shutil.copyfileobj(src, dst, 1024 * 1024)
+            m = match_entry(name, products, rule)
+            durum = "tek" if len(m) == 1 else ("coklu" if m else "yok")
+            entries.append({"idx": idx, "ad": name, "boyut": info.size, "ext": ext,
+                            "durum": durum, "eslesme": m, "revizyon": guess_revision(base)})
     if not entries:
-        raise UserError("ZIP dosyasında yüklenebilir dosya bulunamadı.")
+        raise UserError("Arşivde yüklenebilir dosya bulunamadı.")
     zu.entries_json = json.dumps(entries, ensure_ascii=False)
     audit(db, user, "TEKNIK_DOKUMAN_ZIP_YUKLEME", "zip_upload", zu.id, f"ZIP-{zu.id:05d}",
           after={"siparis": order_no, "dosya": sf.original_name, "dosya_sayisi": len(entries),

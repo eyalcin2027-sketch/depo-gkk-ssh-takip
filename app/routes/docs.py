@@ -42,7 +42,7 @@ def orders(ctx: Ctx = Depends(login_required)):
                        o.due.strftime("%d.%m.%Y") if o.due else None,
                        {"badge": "Tamam", "color": "green"} if linked >= o.n else {"badge": "Eksik doküman", "color": "yellow"}], cls))
     return render(ctx, "list.html", title="Teknik Doküman Yönetimi", lst=lst, rows=rows,
-                  intro="Satın alma siparişini seçin; birden fazla stok kodu için teknik dokümanları tek ZIP dosyasıyla yükleyin "
+                  intro="Satın alma siparişini seçin; birden fazla stok kodu için teknik dokümanları tek ZIP veya RAR dosyasıyla yükleyin "
                         "veya mevcut revizyonu sipariş için onaylayın.",
                   cols=[C("Sipariş no", "siparis"), C("Tedarikçi"), C("Stok kodu sayısı", num=True),
                         C("Revizyonu onaylı ürün", num=True), C("En yakın termin", "termin"), C("Durum")],
@@ -84,7 +84,7 @@ async def upload_zip(ctx: Ctx = Depends(login_required)):
         valid = set(db.execute(select(Product.id).join(PurchaseLine, PurchaseLine.stock_code == Product.stock_code)
                                .where(PurchaseLine.order_no == no)).scalars())
         if not pids:
-            raise UserError("ZIP yüklemek için siparişten en az bir stok kodu seçin.")
+            raise UserError("Arşiv yüklemek için siparişten en az bir stok kodu seçin.")
         if not set(pids) <= valid:
             raise UserError("Seçilen ürünler bu siparişe ait değil.")
         sf = await store_upload(db, form.get("dosya"), "dokuman_zip", ctx.user.id)
@@ -168,7 +168,7 @@ async def zip_cancel(zid: int, ctx: Ctx = Depends(login_required)):
         db.rollback()
         return redirect(f"/dokuman/zip/{zid}", ctx.request, str(e), "error")
     db.commit()
-    return redirect(order_url(zu.order_no), ctx.request, "ZIP yüklemesi iptal edildi.", "warning")
+    return redirect(order_url(zu.order_no), ctx.request, "Arşiv yüklemesi iptal edildi.", "warning")
 
 
 @router.get("/dokuman/urun/{pid}")

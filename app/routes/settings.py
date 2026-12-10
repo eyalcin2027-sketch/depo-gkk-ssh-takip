@@ -37,6 +37,10 @@ async def settings_save(ctx: Ctx = Depends(login_required)):
         return redirect("/ayarlar", ctx.request, f"{SETTING_LABELS.get(key)}: biçim hatalı (beklenen: {type(default).__name__}).", "error")
     if key == "gkk_dokuman_eksik_davranisi" and val not in ("uyar", "engelle"):
         return redirect("/ayarlar", ctx.request, "Değer \"uyar\" veya \"engelle\" olmalıdır.", "error")
+    if key == "urun_ayni_ad_farkli_kod" and val not in ("uyar", "hata"):
+        return redirect("/ayarlar", ctx.request, "Değer \"uyar\" veya \"hata\" olmalıdır.", "error")
+    if key == "urun_excel_kodsuz_satir" and val not in ("hata", "atla"):
+        return redirect("/ayarlar", ctx.request, "Değer \"hata\" veya \"atla\" olmalıdır.", "error")
     if key == "satinalma_anahtar_alanlari" and (not val or not set(val) <= set(get_setting(db, "satinalma_excel_sutunlari"))):
         return redirect("/ayarlar", ctx.request, "Anahtar alanları satın alma sütun tanımlarında bulunmalıdır.", "error")
     if key == "dokuman_eslestirme" and val.get("yontem") not in ("dosya_adi_icerir", "dosya_adi_baslar", "dosya_adi_esit"):

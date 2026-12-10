@@ -52,14 +52,20 @@ Windows Görev Zamanlayıcı ile her gece çalıştırılması önerilir.
 
 | Konu | Ayar | Şu anki varsayılan |
 |---|---|---|
-| Satın alma SQL raporunun Excel sütun isimleri | Satın alma Excel sütun başlıkları | "Sipariş No", "Kalem No", "Tedarikçi", "Stok Kodu", "Stok Adı", "Sipariş Miktarı", "Ölçü Birimi", "Termin Tarihi" ve benzer yazımlar |
-| Sipariş kalemi benzersiz eşleştirme anahtarı | Satın alma kalem eşleştirme anahtarı | Sipariş no + kalem no |
-| Doküman dosya isimlendirme / ZIP eşleştirme | Teknik doküman otomatik eşleştirme kuralı | Dosya adında stok kodu (ayrı kelime olarak) veya klasör adı = stok kodu. Sonuç her zaman öneridir, tasarımcı onaylar. |
+| Satın alma raporunun sayfa ve sütunları | Satın alma Excel sütun başlıkları / okunacak sayfalar | ERP raporundaki "YI-YD Satınalmalar" (FIS_NO, MALZEME_KODU, CARI_HESAP_ACIKLAMASI, MIKTAR, SEVKEDILEN, TEMIN_TARIHI) ve "SOL-İth_Bilgileri" (OPERASYON_FIS_NO, KODU, TEDARIKCI_ADI, MIKTAR, FABRIKA_TESLIM_TARIHI) sayfaları otomatik bulunur; "stok" gibi başka sayfalar alınmaz |
+| Sipariş kalemi benzersiz eşleştirme anahtarı | Satın alma kalem eşleştirme anahtarı | Fiş no + stok kodu (Emine kararı) |
+| Alınacak satır türleri | Alınacak satır türleri | Yalnızca MALZEME; HIZMET satırları alınmaz (Emine kararı) |
+| ERP'de önceden teslim alınmış miktar | onceki_teslim sütunu (SEVKEDILEN) | Yalnızca ilk aktarımda teslim alınmış sayılır, kalan ERP'deki KALAN ile aynı başlar; bu miktar için GKK kaydı açılmaz (Emine kararı) |
+| Ürün listesinde kodsuz / adsız satırlar | Ürün Excel'inde stok kodu veya adı boş satırlar | atla: uyarıyla alınmaz, kod gelince eklenir (Emine kararı) |
+| "BOŞ KOD" satırları | Ürün Excel'inde atlanacak adlar | BOŞ KOD adlı satırlar alınmaz (Emine kararı) |
+| Aynı ad farklı stok kodu | Aynı ürün adı farklı stok koduyla gelirse | uyar: yükleyene satırlar listelenerek uyarı verilir, ikisi de ayrı ürün olarak alınır (Emine kararı) |
+| Ürün ölçü birimi | Ürün Excel sütun başlıkları → birim | Ürün listesindeki BİRİM sütunu; satın alma raporunda birim yoksa ürünün birimi kullanılır |
+| Doküman dosya isimlendirme / arşiv eşleştirme | Teknik doküman otomatik eşleştirme kuralı | Dosya adında stok kodu (ayrı kelime olarak) veya klasör adı = stok kodu. Gerçek imalat dosyalarında stok kodu olmadığı için dosyalar listeden elle ürüne atanır. Dosya adındaki _V02 gibi işaretler revizyon önerisi olarak gösterilir. ZIP ve RAR kabul edilir. |
 | GKK'da doküman eksikse | "uyar" / "engelle" | uyar (kontrolör dokümansız kontrolü onaylamak zorunda) |
 | Ürüne özel GKK kontrol kriterleri | GKK genel kontrol kriterleri | Boş |
 | GKK ret sonrası süreç | GKK ret sonrası takip seçenekleri | Boş (yalnızca serbest takip notu; otomatik karar yok) |
 
-Gerçek SQL raporu ve doküman örnekleri geldiğinde bu ayarlar güncellenecektir.
+RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (Windows 10 ve sonrası). Bulunamazsa 7-Zip veya WinRAR kuruluysa o kullanılır; araç yolu `DEPO_RAR_ARACI` ortam değişkeniyle de verilebilir.
 
 ## Mimari özet
 

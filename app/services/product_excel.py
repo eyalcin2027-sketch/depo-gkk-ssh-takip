@@ -21,16 +21,34 @@ def products_signature(db) -> str:
 
 def analyze(db, path) -> dict:
     aliases = get_setting(db, "urun_excel_sutunlari")
-    rows = read_table(path, aliases, ["stok_kodu", "stok_adi"])
+    rows = read_table(path, aliases, ["stok_kodu", "stok_adi"], get_setting(db, "urun_excel_sayfasi"))
+    skip_codeless = get_setting(db, "urun_excel_kodsuz_satir") == "atla"
+    codeless = 0
+    skip_names = {name_key(x) for x in get_setting(db, "urun_excel_atlanacak_adlar")}
+    skipped_named = 0
+    dup_warn = get_setting(db, "urun_ayni_ad_farkli_kod") == "uyar"
+    keys = {}                # kod -> kaydedilecek ad anahtarı (benzersiz)
+    dup_rows = []
     errors, warnings = [], []
     file_items = {}          # kod -> (ad, satır)
+    units = {}               # kod -> birim
     name_in_file = {}        # ad anahtarı -> kod
     for r, rec in rows:
         code = cell_text(rec["stok_kodu"]) if rec.get("stok_kodu") is not None else ""
         name = cell_text(rec["stok_adi"]) if rec.get("stok_adi") is not None else ""
         name = " ".join(name.split())
+        unit = cell_text(rec["birim"]).upper() if rec.get("birim") is not None else ""
+        if name and name_key(name) in skip_names:
+            skipped_named += 1
+            continue
+        if not code and skip_codeless:
+            codeless += 1
+            continue
         if not code:
             errors.append({"satir": r, "kod": "", "ad": name, "mesaj": "Stok kodu boş."})
+            continue
+        if not name and skip_codeless:
+            codeless += 1
             continue
         if not name:
             errors.append({"satir": r, "kod": code, "ad": "", "mesaj": "Stok adı boş."})
@@ -44,29 +62,50 @@ def analyze(db, path) -> dict:
                                "mesaj": f"Aynı stok kodu dosyada farklı adla tekrar ediyor (satır {prev_r}: {prev_name})."})
             continue
         nk = name_key(name)
+        keys[code] = nk
         if nk in name_in_file and name_in_file[nk] != code:
-            errors.append({"satir": r, "kod": code, "ad": name,
-                           "mesaj": f"Aynı ürün adı dosyada farklı stok koduyla tekrar ediyor ({name_in_file[nk]})."})
-            continue
-        name_in_file[nk] = code
+            if not dup_warn:
+                errors.append({"satir": r, "kod": code, "ad": name,
+                               "mesaj": f"Aynı ürün adı dosyada farklı stok koduyla tekrar ediyor ({name_in_file[nk]})."})
+                continue
+            dup_rows.append(f"Satır {r}: {code} – {name} (aynı ad: {name_in_file[nk]})")
+            keys[code] = f"{nk} #{code}"
+        else:
+            name_in_file[nk] = code
         file_items[code] = (name, r)
+        units[code] = unit[:30]
+    if dup_rows:
+        warnings.append("DİKKAT: Aynı ürün adı farklı stok koduyla tekrar ediyor, ikisi de ayrı ürün olarak alınacak. "
+                        "Excel'i kontrol edin: " + "; ".join(dup_rows))
+    if skipped_named:
+        warnings.append(f"Adı atlanacak adlar listesinde olan {skipped_named} satır (ör. BOŞ KOD) alınmadı.")
+    if codeless:
+        warnings.append(f"Stok kodu veya adı boş olan {codeless} satır alınmadı.")
 
     existing = {p.stock_code: p for p in db.execute(select(Product)).scalars()}
     by_name = {p.name_key: p for p in existing.values()}
     new, updated, unchanged, passive_in_file = [], [], [], []
     for code, (name, r) in file_items.items():
-        nk = name_key(name)
+        nk = keys.get(code, name_key(name))
+        cur = existing.get(code)
+        if cur is not None and name_key(cur.name) == name_key(name):
+            nk = cur.name_key  # mevcut ürünün anahtarı korunur
         other = by_name.get(nk)
         if other is not None and other.stock_code != code:
-            errors.append({"satir": r, "kod": code, "ad": name,
-                           "mesaj": f"Bu ürün adı sistemde başka bir stok koduyla kayıtlı: {other.stock_code} – {other.name}."})
-            continue
+            if not dup_warn:
+                errors.append({"satir": r, "kod": code, "ad": name,
+                               "mesaj": f"Bu ürün adı sistemde başka bir stok koduyla kayıtlı: {other.stock_code} – {other.name}."})
+                continue
+            warnings.append(f"DİKKAT: Satır {r}: {code} – {name} adı sistemde {other.stock_code} koduyla da kayıtlı; "
+                            "ayrı ürün olarak alınacak.")
+            nk = f"{name_key(name)} #{code}"
         p = existing.get(code)
         if p is None:
-            new.append({"kod": code, "ad": name, "satir": r})
+            new.append({"kod": code, "ad": name, "satir": r, "birim": units.get(code, ""), "anahtar": nk})
         else:
-            if p.name != name:
-                updated.append({"kod": code, "eski": p.name, "yeni": name, "satir": r, "id": p.id})
+            if p.name != name or (units.get(code) and units[code] != (p.unit or "")):
+                updated.append({"kod": code, "eski": p.name, "yeni": name, "satir": r, "id": p.id,
+                                "birim": units.get(code, ""), "eski_birim": p.unit or "", "anahtar": nk})
             else:
                 unchanged.append(code)
             if not p.is_active:
@@ -130,12 +169,14 @@ def apply(db, up: ExcelUpload, form, user):
         return up
     now = utcnow()
     for n in diff["new"]:
-        db.add(Product(stock_code=n["kod"], name=n["ad"], name_key=name_key(n["ad"])))
+        db.add(Product(stock_code=n["kod"], name=n["ad"], name_key=n.get("anahtar") or name_key(n["ad"]), unit=n.get("birim", "")))
     for u in diff["updated"]:
         p = db.get(Product, u["id"])
-        before = {"ad": p.name}
-        p.name, p.name_key, p.updated_at = u["yeni"], name_key(u["yeni"]), now
-        audit(db, user, "URUN_GUNCELLEME", "product", p.id, p.stock_code, before, {"ad": p.name},
+        before = {"ad": p.name, "birim": p.unit}
+        p.name, p.name_key, p.updated_at = u["yeni"], u.get("anahtar") or name_key(u["yeni"]), now
+        if u.get("birim"):
+            p.unit = u["birim"]
+        audit(db, user, "URUN_GUNCELLEME", "product", p.id, p.stock_code, before, {"ad": p.name, "birim": p.unit},
               note=f"Excel yüklemesi URN-XL-{up.id:05d}")
     deactivated = []
     for m in diff["missing"]:
@@ -153,7 +194,7 @@ def apply(db, up: ExcelUpload, form, user):
     db.flush()
     up.count_deactivated = len(deactivated)
     up.status = "TAMAMLANDI"
-    up.result_note = (f"{len(diff['new'])} yeni ürün eklendi, {len(diff['updated'])} ürünün adı güncellendi, "
+    up.result_note = (f"{len(diff['new'])} yeni ürün eklendi, {len(diff['updated'])} ürün güncellendi, "
                       f"{len(deactivated)} ürün pasife alındı.")
     audit(db, user, "EXCEL_TAMAMLAMA", "excel_upload", up.id, f"URN-XL-{up.id:05d}",
           after={"kararlar": decisions, "sonuc": up.result_note})

@@ -54,12 +54,12 @@
   </tbody></table></div>
   {% endif %}
   {% if diff.new %}<h2>Yeni ürünler ({{ diff.new|length }})</h2>
-  <div class="table-wrap"><table class="tbl"><thead><tr><th>Satır</th><th>Stok kodu</th><th>Stok adı</th></tr></thead><tbody>
-  {% for x in diff.new[:500] %}<tr><td data-label="Satır">{{ x.satir }}</td><td data-label="Stok kodu">{{ x.kod }}</td><td data-label="Stok adı">{{ x.ad }}</td></tr>{% endfor %}
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Satır</th><th>Stok kodu</th><th>Stok adı</th><th>Birim</th></tr></thead><tbody>
+  {% for x in diff.new[:500] %}<tr><td data-label="Satır">{{ x.satir }}</td><td data-label="Stok kodu">{{ x.kod }}</td><td data-label="Stok adı">{{ x.ad }}</td><td data-label="Birim">{{ x.birim or '—' }}</td></tr>{% endfor %}
   </tbody></table></div>{% if diff.new|length > 500 %}<p class="muted">İlk 500 kayıt gösteriliyor.</p>{% endif %}{% endif %}
-  {% if diff.updated %}<h2>Açıklaması güncellenen ürünler ({{ diff.updated|length }})</h2>
-  <div class="table-wrap"><table class="tbl"><thead><tr><th>Stok kodu</th><th>Eski ad</th><th>Yeni ad</th></tr></thead><tbody>
-  {% for x in diff.updated[:500] %}<tr><td data-label="Stok kodu">{{ x.kod }}</td><td data-label="Eski ad">{{ x.eski }}</td><td data-label="Yeni ad">{{ x.yeni }}</td></tr>{% endfor %}
+  {% if diff.updated %}<h2>Güncellenen ürünler ({{ diff.updated|length }})</h2>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Stok kodu</th><th>Eski ad</th><th>Yeni ad</th><th>Birim</th></tr></thead><tbody>
+  {% for x in diff.updated[:500] %}<tr><td data-label="Stok kodu">{{ x.kod }}</td><td data-label="Eski ad">{{ x.eski }}</td><td data-label="Yeni ad">{{ x.yeni }}</td><td data-label="Birim">{% if x.birim and x.birim != x.eski_birim %}{{ x.eski_birim or '—' }} → {{ x.birim }}{% else %}{{ x.birim or x.eski_birim or '—' }}{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>{% endif %}
 {% else %}
   {% if diff.missing %}
@@ -75,7 +75,7 @@
   {% endif %}
   {% if diff.new %}<h2>Yeni sipariş kalemleri ({{ diff.new|length }})</h2>
   <div class="table-wrap"><table class="tbl"><thead><tr><th>Sipariş</th><th>Kalem</th><th>Tedarikçi</th><th>Stok kodu</th><th>Stok adı</th><th class="num">Miktar</th><th>Termin</th></tr></thead><tbody>
-  {% for x in diff.new[:500] %}<tr><td data-label="Sipariş">{{ x.siparis_no }}</td><td data-label="Kalem">{{ x.kalem_no }}</td><td data-label="Tedarikçi">{{ x.tedarikci }}</td><td data-label="Stok kodu">{{ x.stok_kodu }}</td><td data-label="Stok adı">{{ x.stok_adi }}</td><td data-label="Miktar" class="num">{{ x.miktar|num }} {{ x.birim }}</td><td data-label="Termin">{{ x.termin or '—' }}</td></tr>{% endfor %}
+  {% for x in diff.new[:500] %}<tr><td data-label="Sipariş">{{ x.siparis_no }}</td><td data-label="Kalem">{{ x.kalem_no }}</td><td data-label="Tedarikçi">{{ x.tedarikci }}</td><td data-label="Stok kodu">{{ x.stok_kodu }}</td><td data-label="Stok adı">{{ x.stok_adi }}</td><td data-label="Miktar" class="num">{{ x.miktar|num }} {{ x.birim }}{% if x.onceki_teslim and x.onceki_teslim|float > 0 %}<div class="muted">Önceden teslim: {{ x.onceki_teslim|num }}</div>{% endif %}</td><td data-label="Termin">{{ x.termin or '—' }}</td></tr>{% endfor %}
   </tbody></table></div>{% endif %}
   {% if diff.updated %}<h2>Güncellenen sipariş kalemleri ({{ diff.updated|length }})</h2>
   <div class="table-wrap"><table class="tbl"><thead><tr><th>Kalem</th><th>Değişiklikler</th></tr></thead><tbody>

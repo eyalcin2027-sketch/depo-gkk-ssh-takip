@@ -100,6 +100,12 @@ def admin():
     return w
 
 
+def set_setting(w, key, value):
+    import json as _json
+    r = w.post("/ayarlar", data={"key": key, "value": _json.dumps(value, ensure_ascii=False)})
+    assert r.status_code == 200
+
+
 def upload_products(w, content):
     r = w.post("/excel/urun", files={"dosya": ("urunler.xlsx", content)})
     assert r.status_code == 200
@@ -138,6 +144,7 @@ def test_02_urun_adi_guncelleme(admin):
 
 
 def test_03_ayni_isim_farkli_kod_engellenir(admin):
+    set_setting(admin, "urun_ayni_ad_farkli_kod", "hata")
     before = {k: v.name for k, v in products().items()}
     rows = [("BR-001", "Bara 120mm kalaylı"), ("XX-999", "KASA GÖVDE")] + BASE[1:] + [("00042", "Sıfırlı kod örneği")]
     up, r = upload_products(admin, O.product_xlsx(rows))
@@ -146,6 +153,13 @@ def test_03_ayni_isim_farkli_kod_engellenir(admin):
     r = admin.post(f"/excel/{up.id}/tamamla")
     assert one(ExcelUpload, ExcelUpload.id == up.id).status == "HATALI"
     assert {k: v.name for k, v in products().items()} == before
+    assert "XX-999" not in products()
+    # Emine kararı (varsayılan "uyar"): yükleyene açık uyarı verilir, yükleme devam edebilir
+    set_setting(admin, "urun_ayni_ad_farkli_kod", "uyar")
+    up, r = upload_products(admin, O.product_xlsx(rows))
+    assert up.status == "INCELEMEDE"
+    assert "DİKKAT" in admin.c.get(f"/excel/{up.id}").text and "KS-200" in up.diff_json
+    admin.post(f"/excel/{up.id}/iptal")
     assert "XX-999" not in products()
 
 
@@ -676,3 +690,58 @@ def test_islem_gecmisi_ve_stok_kodu_degistirilemez(admin):
               "YETKI_DEGISIKLIGI"]:
         assert t in types, t
     assert admin.c.get("/").status_code == 200
+
+
+# =============================================================== ek: gerçek dosya biçimleri
+def test_gercek_urun_listesi_bicimi(admin):
+    rows = [(91000001, "ERP BİÇİM PARÇA A", "AD"), (None, "KODSUZ SATIR", "AD"), (91000098, "BOŞ KOD", "AD"),
+            (91000099, "Boş  kod", "AD"), (91000002, "ERP BİÇİM PARÇA B", "MT")]
+    rows += [(p.stock_code, p.name, "") for p in products().values() if p.is_active]
+    set_setting(admin, "urun_excel_kodsuz_satir", "hata")
+    up, _ = upload_products(admin, O.master_product_xlsx(rows))
+    assert up.status == "HATALI", "hata ayarında kodsuz satır yüklemeyi durdurur"
+    set_setting(admin, "urun_excel_kodsuz_satir", "atla")  # Emine kararı: varsayılan
+    up, r = upload_products(admin, O.master_product_xlsx(rows))
+    assert up.status == "INCELEMEDE" and up.count_new == 2, up.diff_json[:500]
+    page = admin.c.get(f"/excel/{up.id}").text
+    assert "Stok kodu veya adı boş olan 1 satır alınmadı" in page and "2 satır (ör. BOŞ KOD) alınmadı" in page
+    admin.post(f"/excel/{up.id}/tamamla")
+    p = products()
+    assert p["91000001"].unit == "AD" and p["91000002"].unit == "MT"
+
+
+def test_gercek_satinalma_bicimi(admin):
+    termin = TODAY + timedelta(days=10)
+    yerli = [("91000001", "ERP BİÇİM PARÇA A", "MALZEME", "00000901", "TEST TEDARİKÇİ", 10, 4, termin),
+             ("91000002", "ERP BİÇİM PARÇA B", "MALZEME", "00000901", "TEST TEDARİKÇİ", 5, 5, termin),
+             ("NAKLIYE", "Nakliye bedeli", "HIZMET", "00000901", "TEST TEDARİKÇİ", 1, 0, termin),
+             ("NAKLIYE", "Nakliye bedeli 2", "HIZMET", "00000901", "TEST TEDARİKÇİ", 1, 0, termin)]
+    ithalat = [("Malzeme", "I-TEST-1", "TEST IMPORT LTD", "91000001", "ERP BİÇİM PARÇA A", 300, termin),
+               ("Hizmet", "I-TEST-1", "TEST IMPORT LTD", "", "Gümrük hizmeti", 1, termin)]
+    r = admin.post("/gelen/satinalma/excel", files={"dosya": ("erp.xlsx", O.erp_purchase_xlsx(yerli, ithalat))})
+    assert r.status_code == 200
+    up = q(ExcelUpload, ExcelUpload.kind == "SATINALMA")[-1]
+    assert up.status == "INCELEMEDE", up.diff_json[:800]
+    assert up.count_new == 3
+    page = admin.c.get(f"/excel/{up.id}").text
+    assert "HIZMET olan 3 satır alınmadı" in page
+    data = {}
+    import json as _json
+    for m in _json.loads(up.diff_json)["missing"]:
+        data[f"eksik_{m['id']}"] = "acik"
+    admin.post(f"/excel/{up.id}/tamamla", data=data)
+    a = one(PurchaseLine, PurchaseLine.order_no == "00000901", PurchaseLine.stock_code == "91000001")
+    assert a.received_qty == 4 and a.prior_received_qty == 4 and a.status == "ACIK" and a.unit == "AD"
+    b = one(PurchaseLine, PurchaseLine.order_no == "00000901", PurchaseLine.stock_code == "91000002")
+    assert b.status == "TESLIM_TAMAM" and b.unit == "MT"
+    c = one(PurchaseLine, PurchaseLine.order_no == "I-TEST-1")
+    assert c.order_qty == 300 and c.received_qty == 0 and c.supplier == "TEST IMPORT LTD"
+    assert not q(PurchaseLine, PurchaseLine.stock_code == "X-1")
+    assert not q(Inspection, Inspection.order_no == "00000901"), "Önceden teslim için GKK kaydı açılmaz"
+
+
+def test_dokuman_revizyon_onerisi():
+    from app.services.docs import guess_revision
+    assert guess_revision("24315_KASA_MONTAJ_V02_XTP0240102K0001_V2_530x213x392.pdf") == "V02"
+    assert guess_revision("KR24V055_V2 IMALAT.dxf") == "V2"
+    assert guess_revision("GOT100_1P_AL_ARTI_L_BARA.pdf") == ""

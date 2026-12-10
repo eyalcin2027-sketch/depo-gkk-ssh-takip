@@ -66,3 +66,43 @@ def jpg_bytes():
     buf = io.BytesIO()
     Image.new("RGB", (60, 40), "gray").save(buf, "JPEG")
     return buf.getvalue()
+
+
+def erp_purchase_xlsx(yerli_rows, ithalat_rows):
+    """ERP satın alma raporu biçiminde örnek (sayfa ve sütun adları gerçek rapora benzer, veriler uydurmadır).
+    yerli_rows: (kod, ad, satir_turu, fis_no, cari, miktar, sevkedilen, temin)
+    ithalat_rows: (tur, fis_no, tedarikci, kod, ad, miktar, teslim_tarihi)"""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "SOL-İth_Bilgileri"
+    ws.append(["TUR", "ITHALAT_DOSYA_KODU", "OPERASYON_FIS_NO", "TEDARIKCI_ADI", "KODU", "MALZEME_ACIKLAMASI",
+               "MIKTAR", "FABRIKA_TESLIM_TARIHI"])
+    for tur, fis, ted, kod, ad, mik, tarih in ithalat_rows:
+        ws.append([tur, "TEST-0001", fis, ted, kod, ad, mik, tarih])
+    ws2 = wb.create_sheet("stok")
+    ws2.append(["MALZEME_KODU", "MALZEME_ACIKLAMASI", "BİRİM", "MRK_STK"])
+    ws2.append(["X-1", "Stok sayfası satırı (alınmamalı)", "ADET", 5])
+    ws3 = wb.create_sheet("YI-YD Satınalmalar")
+    ws3.append(["MALZEME_KODU", "MALZEME_ACIKLAMASI", "SATIR_TURU", "FIS_NO", "CARI_HESAP_ACIKLAMASI", "MIKTAR",
+                "SEVKEDILEN", "KALAN", "TEMIN_TARIHI"])
+    for kod, ad, tur, fis, cari, mik, sevk, temin in yerli_rows:
+        ws3.append([kod, ad, tur, fis, cari, mik, sevk, mik - sevk, temin])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def master_product_xlsx(rows):
+    """Ürün ana listesi biçiminde örnek: ilk satır başlık değil, birim sütunu var, kodsuz satırlar var.
+    rows: (kod veya None, ad, birim)"""
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["f", "✅ HATA YOK"])
+    ws.append(["STOK KODU", "STOK ADI", "BİRİM", "ÜRÜN TİPİ", "AÇIKLAMA"])
+    for kod, ad, birim in rows:
+        ws.append([kod, ad, birim, "MHM", ""])
+    ws2 = wb.create_sheet("Sayfa2")
+    ws2.append(["başlıksız", "veri"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

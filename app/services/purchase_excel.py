@@ -11,12 +11,13 @@ from sqlalchemy import select
 from ..files import full_path
 from ..models import ExcelUpload, Product, PurchaseLine, utcnow
 from ..security import audit
-from ..utils import UserError, D, get_setting, parse_date, parse_decimal
-from .excel_io import cell_text, read_table
+from ..utils import UserError, D, get_setting, parse_date, parse_decimal, tr_upper
+from .excel_io import cell_text, read_tables
 
 FIELD_LABELS = {"siparis_no": "Sipariş no", "kalem_no": "Kalem no", "tedarikci": "Tedarikçi",
                 "stok_kodu": "Stok kodu", "stok_adi": "Stok adı", "miktar": "Sipariş miktarı",
-                "birim": "Ölçü birimi", "termin": "Termin tarihi"}
+                "birim": "Ölçü birimi", "termin": "Termin tarihi", "onceki_teslim": "Önceden teslim alınan",
+                "satir_turu": "Satır türü"}
 
 
 def lines_signature(db):
@@ -35,10 +36,21 @@ def analyze(db, path):
     aliases = get_setting(db, "satinalma_excel_sutunlari")
     key_fields = get_setting(db, "satinalma_anahtar_alanlari") or ["siparis_no", "kalem_no"]
     required = list(dict.fromkeys(["siparis_no", "stok_kodu", "miktar"] + key_fields))
-    rows = read_table(path, aliases, required)
+    rows = read_tables(path, aliases, required, get_setting(db, "satinalma_excel_sayfalari"))
+    def kind_key(x):
+        return tr_upper(x).strip().replace("İ", "I")
+    include = {kind_key(x) for x in get_setting(db, "satinalma_dahil_satir_turleri")}
+    multi = len({sh for sh, _, _ in rows}) > 1
     errors, warnings = [], []
     items = {}
-    for r, rec in rows:
+    skipped = {}
+    for sheet, r0, rec in rows:
+        r = f"{sheet} / {r0}" if multi else r0
+        if include and rec.get("satir_turu") is not None:
+            kind = kind_key(_val(rec, "satir_turu"))
+            if kind not in include:
+                skipped[kind or "(boş)"] = skipped.get(kind or "(boş)", 0) + 1
+                continue
         try:
             order_no = _val(rec, "siparis_no")
             code = _val(rec, "stok_kodu")
@@ -55,6 +67,10 @@ def analyze(db, path):
             key = " | ".join(key_parts)
             qcell = rec.get("miktar")
             qty = parse_decimal(qcell.value if qcell is not None else None, "Sipariş miktarı")
+            pcell = rec.get("onceki_teslim")
+            prior = D(0)
+            if pcell is not None and pcell.value not in (None, ""):
+                prior = parse_decimal(pcell.value, "Önceden teslim alınan miktar", allow_zero=True)
             tcell = rec.get("termin")
             due = parse_date(tcell.value if tcell is not None else None, "Termin tarihi", required=False)
         except UserError as e:
@@ -62,7 +78,7 @@ def analyze(db, path):
             continue
         item = {"anahtar": key, "siparis_no": order_no, "kalem_no": _val(rec, "kalem_no"),
                 "tedarikci": _val(rec, "tedarikci"), "stok_kodu": code, "stok_adi": _val(rec, "stok_adi"),
-                "miktar": str(qty), "birim": _val(rec, "birim"), "termin": due.isoformat() if due else None,
+                "miktar": str(qty), "onceki_teslim": str(prior), "birim": _val(rec, "birim"), "termin": due.isoformat() if due else None,
                 "satir": r}
         if key in items:
             errors.append({"satir": r, "anahtar": key,
@@ -70,6 +86,8 @@ def analyze(db, path):
             continue
         items[key] = item
 
+    for kind, n in sorted(skipped.items()):
+        warnings.append(f"Satır türü {kind} olan {n} satır alınmadı (yalnızca {', '.join(sorted(include))} satırları alınır).")
     existing = {l.line_key: l for l in db.execute(select(PurchaseLine)).scalars()}
     product_codes = set(db.execute(select(Product.stock_code)).scalars())
     new, updated, unchanged, completed_skipped = [], [], [], []
@@ -155,13 +173,19 @@ def apply(db, up, form, user):
             raise UserError(f"{m['anahtar']} kalemi için karar verilmedi. Eksik siparişlerin tamamı için karar verilmelidir.")
         decisions[m["anahtar"]] = v
     now = utcnow()
-    codes = {p.stock_code: p.id for p in db.execute(select(Product)).scalars()}
+    prods = {p.stock_code: p for p in db.execute(select(Product)).scalars()}
+    codes = {c: p.id for c, p in prods.items()}
     for it in diff["new"]:
+        prior = D(it.get("onceki_teslim") or 0)
+        qty = D(it["miktar"])
+        unit = it["birim"] or (prods[it["stok_kodu"]].unit if it["stok_kodu"] in prods else "") or ""
         line = PurchaseLine(line_key=it["anahtar"], order_no=it["siparis_no"], line_no=it["kalem_no"],
                             supplier=it["tedarikci"], stock_code=it["stok_kodu"], stock_name=it["stok_adi"],
-                            product_id=codes.get(it["stok_kodu"]), order_qty=D(it["miktar"]), received_qty=0,
-                            unit=it["birim"], due_date=parse_date(it["termin"], required=False),
-                            last_upload_id=up.id)
+                            product_id=codes.get(it["stok_kodu"]), order_qty=qty, received_qty=prior,
+                            prior_received_qty=prior, unit=unit,
+                            due_date=parse_date(it["termin"], required=False), last_upload_id=up.id)
+        if prior > 0 and prior >= qty:
+            line.status = "TESLIM_TAMAM"
         db.add(line)
     for u in diff["updated"]:
         line = db.get(PurchaseLine, u["id"])
@@ -177,6 +201,8 @@ def apply(db, up, form, user):
             line.unit = it["birim"]
         if line.product_id is None:
             line.product_id = codes.get(line.stock_code)
+        if not line.unit and line.stock_code in prods:
+            line.unit = prods[line.stock_code].unit or ""
         if D(line.received_qty) >= D(line.order_qty):
             line.status = "TESLIM_TAMAM"
         line.last_upload_id, line.updated_at = up.id, now

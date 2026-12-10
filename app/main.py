@@ -18,9 +18,26 @@ from .utils import UserError
 from .web import redirect, render
 
 
+# Sonradan eklenen sütunlar: mevcut veritabanlarına veri kaybı olmadan eklenir.
+NEW_COLUMNS = [
+    ("products", "unit", "VARCHAR(30) NOT NULL DEFAULT ''"),
+    ("purchase_lines", "prior_received_qty", "NUMERIC(18, 3) NOT NULL DEFAULT 0"),
+]
+
+
+def _add_missing_columns():
+    from sqlalchemy import inspect as sa_inspect
+    with engine.begin() as conn:
+        insp = sa_inspect(conn)
+        for table, col, ddl in NEW_COLUMNS:
+            if col not in {c["name"] for c in insp.get_columns(table)}:
+                conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+
 def init_db():
     config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(engine)
+    _add_missing_columns()
     if engine.url.get_backend_name() == "sqlite":
         with engine.begin() as conn:
             for t in DB_TRIGGERS_SQLITE:

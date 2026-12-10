@@ -25,12 +25,12 @@ def products(ctx: Ctx = Depends(login_required)):
         stmt = stmt.where(Product.is_active.is_(False))
     lst = Listing(ctx.request, stmt, {"kod": Product.stock_code, "ad": Product.name, "tarih": Product.updated_at},
                   "kod", [Product.stock_code, Product.name], db=ctx.db)
-    rows = [R([link(p.stock_code, f"/tanimlar/urunler/{p.id}"), p.name, badge("active", p.is_active),
+    rows = [R([link(p.stock_code, f"/tanimlar/urunler/{p.id}"), p.name, p.unit or "—", badge("active", p.is_active),
                fmt_dt(p.updated_at)], "" if p.is_active else "") for p in lst.items]
     actions = [("Excel ile ürün listesi yükle", "/excel", "btn-primary")] if ctx.can("excel", "excel") else []
     return render(ctx, "list.html", title="Ürün Tanımları", lst=lst, rows=rows,
                   intro="Ürünler yalnızca Excel dosyası ile eklenir ve güncellenir. Stok kodu değiştirilemez, ürünler silinmez.",
-                  cols=[C("Stok kodu", "kod"), C("Stok adı / açıklama", "ad"), C("Durum"), C("Son güncelleme", "tarih")],
+                  cols=[C("Stok kodu", "kod"), C("Stok adı / açıklama", "ad"), C("Birim"), C("Durum"), C("Son güncelleme", "tarih")],
                   search_ph="Stok kodu veya ad", head_actions=actions,
                   filters=[("durum", "Durum", [("aktif", "Aktif"), ("pasif", "Pasif")])])
 

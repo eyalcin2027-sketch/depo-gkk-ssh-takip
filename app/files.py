@@ -17,7 +17,7 @@ PURPOSES = {
     # amaç: (izinli uzantılar, açıklama)
     "urun_excel": ({"xlsx", "xlsm"}, "Excel"),
     "satinalma_excel": ({"xlsx", "xlsm"}, "Excel"),
-    "dokuman_zip": ({"zip"}, "ZIP"),
+    "dokuman_zip": ({"zip", "rar"}, "ZIP veya RAR"),
     "dokuman": (None, "Teknik doküman"),  # uzantılar ayarlardan
     "ssh_etiket": (IMAGE_EXT, "Fotoğraf"),
     "tehlikeli_form": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
@@ -33,6 +33,7 @@ MAGIC = {
     "jpeg": [b"\xff\xd8\xff"],
     "webp": [b"RIFF"],
     "zip": [b"PK\x03\x04", b"PK\x05\x06"],
+    "rar": [b"Rar!\x1a\x07"],
     "xlsx": [b"PK\x03\x04"],
     "xlsm": [b"PK\x03\x04"],
     "docx": [b"PK\x03\x04"],

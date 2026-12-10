@@ -2,7 +2,7 @@
 {% import "_m.html" as m with context %}
 {% block content %}
 <div class="page-head"><div><div class="crumb"><a href="{{ order_url }}">Teknik Doküman Yönetimi / Sipariş {{ zu.order_no }}</a></div>
-<h1>ZIP eşleştirme kontrolü · ZIP-{{ '%05d' % zu.id }}</h1><div class="muted">{{ zu.file.original_name }} · {{ zu.uploader.full_name }} · {{ zu.created_at|dt }}</div></div>
+<h1>Doküman eşleştirme kontrolü · ZIP-{{ '%05d' % zu.id }}</h1><div class="muted">{{ zu.file.original_name }} · {{ zu.uploader.full_name }} · {{ zu.created_at|dt }}</div></div>
 <div>{{ m.cell(badge("zip", zu.status)) }}</div></div>
 {% set n_tek = entries|selectattr("durum", "equalto", "tek")|list|length %}
 {% set n_yok = entries|selectattr("durum", "equalto", "yok")|list|length %}
@@ -16,16 +16,17 @@
 </div>
 <form method="post" action="/dokuman/zip/{{ zu.id }}/onayla">
 {{ m.hidden(ctx) }}
-<div class="table-wrap"><table class="tbl"><thead><tr><th>Dosya (ZIP içindeki yol)</th><th>Otomatik eşleştirme</th><th>Atanacak ürün</th></tr></thead><tbody>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Dosya (arşiv içindeki yol)</th><th>Dosya adındaki revizyon</th><th>Otomatik eşleştirme</th><th>Atanacak ürün</th></tr></thead><tbody>
 {% for e in entries %}
 <tr class="{{ 'row-red' if e.durum in ('yok','reddedildi') else ('row-yellow' if e.durum == 'coklu' else '') }}">
   <td data-label="Dosya">{{ e.ad }}</td>
+  <td data-label="Revizyon">{{ e.revizyon or '—' }}</td>
   <td data-label="Eşleştirme">{% if e.durum == 'tek' %}<span class="badge b-green">Tek eşleşme</span>
     {% elif e.durum == 'coklu' %}<span class="badge b-yellow">Belirsiz: {{ e.eslesme|length }} ürün</span>
     {% elif e.durum == 'yok' %}<span class="badge b-red">Eşleşmedi</span>
     {% else %}<span class="badge b-gray">{{ e.mesaj }}</span>{% endif %}</td>
   <td data-label="Atanacak ürün">{% if e.durum != 'reddedildi' and can_confirm %}
-    <select name="atama_{{ e.idx }}" required aria-label="Ürün seç">
+    <select name="atama_{{ e.idx }}" required aria-label="Ürün seç" data-rev="{{ e.revizyon or '' }}" class="js-atama">
       <option value="">Seçiniz</option>
       {% for pid, p in products.items() %}<option value="{{ pid }}" {{ 'selected' if e.durum == 'tek' and e.eslesme[0] == pid }}>{{ p.stock_code }} – {{ p.name }}{{ ' (önerilen)' if pid in e.eslesme }}</option>{% endfor %}
       <option value="atla">Yükleme dışı bırak</option>
@@ -43,9 +44,21 @@
     {{ m.field("Revizyon notu", "revnot_" ~ pid) }}
   </div>
   {% endfor %}
+  <p class="muted">Dosya adında revizyon işareti (ör. _V02) varsa, ürünü seçtiğinizde boş revizyon alanına öneri olarak yazılır; kontrol edip gerekirse düzeltin.</p>
   <div class="form-actions"><button class="btn btn-primary" type="submit">Eşleştirmeleri onayla ve kaydet</button></div>
 </div>
 {% endif %}
 </form>
-{% if can_confirm %}<form method="post" action="/dokuman/zip/{{ zu.id }}/iptal">{{ m.hidden(ctx) }}<button class="btn btn-danger">ZIP yüklemesini iptal et</button></form>{% endif %}
+{% if can_confirm %}<form method="post" action="/dokuman/zip/{{ zu.id }}/iptal">{{ m.hidden(ctx) }}<button class="btn btn-danger">Arşiv yüklemesini iptal et</button></form>{% endif %}
+<script>
+document.querySelectorAll('.js-atama').forEach(function (sel) {
+  function fill() {
+    var rev = sel.dataset.rev, pid = sel.value;
+    if (!rev || !pid || pid === 'atla') return;
+    var inp = document.querySelector('[name="rev_' + pid + '"]');
+    if (inp && !inp.value) inp.value = rev;
+  }
+  sel.addEventListener('change', fill); fill();
+});
+</script>
 {% endblock %}
