@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/gelen/iade/kayitlar">Gelen Ürünler / İade Ürünleri</a></div>
+<h1>İade {{ rec_no("IAD", r.id) }} · {{ r.stock_code }}</h1><div class="muted">{{ r.product_name }}</div></div></div>
+<div class="panel">
+{{ m.dl([("İade eden", r.returned_by), ("Stok kodu", r.stock_code), ("Ürün adı", r.product_name), ("Miktar", (r.qty|num) ~ " " ~ r.unit),
+         ("Geliş tarihi", r.arrival_date|d), ("Geliş şekli", r.arrival_method), ("İade nedeni", r.reason or None),
+         ("İrsaliye / belge", r.waybill_no or None), ("Açıklama", r.note or None), ("Teslim alan", r.receiver.full_name),
+         ("Kayıt zamanı", r.created_at|dt),
+         ("GKK kaydı", link(rec_no("GKK", r.inspection.id), "/gkk/kayit/" ~ r.inspection.id) if r.inspection else None),
+         ("GKK durumu", badge("insp", r.inspection.status) if r.inspection else None),
+         ("Stok girişi", badge("stock", r.inspection.stock_entry_done) if r.inspection and r.inspection.status in ('KABUL','KISMI') else None)]) }}
+</div>
+{% endblock %}

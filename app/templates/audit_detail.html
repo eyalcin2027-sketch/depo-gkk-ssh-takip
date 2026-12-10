@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/islem-gecmisi">İşlem Geçmişi</a></div><h1>{{ label }}</h1></div></div>
+<div class="panel">{{ m.dl([("Tarih ve saat", a.created_at|dt), ("İşlemi yapan", a.username), ("İşlem türü", label), ("İlgili kayıt no", a.record_no or None),
+   ("Kayıt türü", a.entity_type or None), ("Not", a.note or None)]) }}</div>
+<div class="grid grid-2">
+  <div class="panel"><h2 style="margin-top:0">Değişiklik öncesi</h2>{% if before %}<pre class="json">{{ before }}</pre>{% else %}<p class="muted">—</p>{% endif %}</div>
+  <div class="panel"><h2 style="margin-top:0">Değişiklik sonrası</h2>{% if after %}<pre class="json">{{ after }}</pre>{% else %}<p class="muted">—</p>{% endif %}</div>
+</div>
+{% endblock %}

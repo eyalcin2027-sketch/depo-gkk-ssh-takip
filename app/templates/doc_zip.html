@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="{{ order_url }}">Teknik Doküman Yönetimi / Sipariş {{ zu.order_no }}</a></div>
+<h1>ZIP eşleştirme kontrolü · ZIP-{{ '%05d' % zu.id }}</h1><div class="muted">{{ zu.file.original_name }} · {{ zu.uploader.full_name }} · {{ zu.created_at|dt }}</div></div>
+<div>{{ m.cell(badge("zip", zu.status)) }}</div></div>
+{% set n_tek = entries|selectattr("durum", "equalto", "tek")|list|length %}
+{% set n_yok = entries|selectattr("durum", "equalto", "yok")|list|length %}
+{% set n_coklu = entries|selectattr("durum", "equalto", "coklu")|list|length %}
+{% set n_red = entries|selectattr("durum", "equalto", "reddedildi")|list|length %}
+<div class="tiles" style="margin-bottom:12px">
+  <div class="tile t-green"><div class="n">{{ n_tek }}</div><div class="t">Tek ürünle eşleşen (onayınızı bekliyor)</div></div>
+  <div class="tile t-red"><div class="n">{{ n_yok }}</div><div class="t">Eşleşmeyen dosya</div></div>
+  <div class="tile t-yellow"><div class="n">{{ n_coklu }}</div><div class="t">Birden fazla ürünle eşleşen</div></div>
+  <div class="tile t-gray"><div class="n">{{ n_red }}</div><div class="t">Kabul edilmeyen dosya</div></div>
+</div>
+<form method="post" action="/dokuman/zip/{{ zu.id }}/onayla">
+{{ m.hidden(ctx) }}
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Dosya (ZIP içindeki yol)</th><th>Otomatik eşleştirme</th><th>Atanacak ürün</th></tr></thead><tbody>
+{% for e in entries %}
+<tr class="{{ 'row-red' if e.durum in ('yok','reddedildi') else ('row-yellow' if e.durum == 'coklu' else '') }}">
+  <td data-label="Dosya">{{ e.ad }}</td>
+  <td data-label="Eşleştirme">{% if e.durum == 'tek' %}<span class="badge b-green">Tek eşleşme</span>
+    {% elif e.durum == 'coklu' %}<span class="badge b-yellow">Belirsiz: {{ e.eslesme|length }} ürün</span>
+    {% elif e.durum == 'yok' %}<span class="badge b-red">Eşleşmedi</span>
+    {% else %}<span class="badge b-gray">{{ e.mesaj }}</span>{% endif %}</td>
+  <td data-label="Atanacak ürün">{% if e.durum != 'reddedildi' and can_confirm %}
+    <select name="atama_{{ e.idx }}" required aria-label="Ürün seç">
+      <option value="">Seçiniz</option>
+      {% for pid, p in products.items() %}<option value="{{ pid }}" {{ 'selected' if e.durum == 'tek' and e.eslesme[0] == pid }}>{{ p.stock_code }} – {{ p.name }}{{ ' (önerilen)' if pid in e.eslesme }}</option>{% endfor %}
+      <option value="atla">Yükleme dışı bırak</option>
+    </select>{% elif e.durum != 'reddedildi' %}{% for pid in e.eslesme %}{{ products[pid].stock_code }} {% endfor %}{% else %}—{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+{% if can_confirm %}
+<div class="panel" style="margin-top:12px">
+  <h2 style="margin-top:0">Revizyon bilgisi</h2>
+  <p class="muted">Dosya atanan her ürün için revizyon numarasını girin. Aynı numaralı ve henüz GKK'da kullanılmamış revizyon varsa dosyalar ona eklenir; yoksa yeni revizyon oluşturulur. Eski revizyonlar silinmez, önceki siparişlerin bağlantıları değişmez.</p>
+  {% for pid, p in products.items() %}
+  <div class="grid grid-2">
+    {{ m.field(p.stock_code ~ " – revizyon no", "rev_" ~ pid, suggest.get(pid, ''), help="Örn. R01, A, Rev.2 (dosya atanmayan ürünlerde boş bırakılabilir)") }}
+    {{ m.field("Revizyon notu", "revnot_" ~ pid) }}
+  </div>
+  {% endfor %}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Eşleştirmeleri onayla ve kaydet</button></div>
+</div>
+{% endif %}
+</form>
+{% if can_confirm %}<form method="post" action="/dokuman/zip/{{ zu.id }}/iptal">{{ m.hidden(ctx) }}<button class="btn btn-danger">ZIP yüklemesini iptal et</button></form>{% endif %}
+{% endblock %}

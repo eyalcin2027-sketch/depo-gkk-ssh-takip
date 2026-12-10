@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">Giden Ürünler</div><h1>SSH Ürün Gönderimi</h1></div></div>
+{{ m.tabs(tabs, "yeni") }}
+<form method="get" class="panel form">
+  {{ m.select("Gönderilecek açık SSH kaydı", "kayit", opts, sel.id if sel else '', required=True, attrs='onchange="this.form.submit()"', help="Yalnızca açık (gönderilmemiş) SSH kayıtları listelenir.") }}
+  <noscript><button class="btn">Seç</button></noscript>
+</form>
+{% if sel %}
+  {% if sel.status != 'ACIK' %}
+    <div class="alert a-error">Bu SSH kaydı daha önce gönderilmiş ve kapatılmış. Tamamlanmış kayıttan yeniden gönderim oluşturulamaz.</div>
+  {% else %}
+  <div class="panel"><h2 style="margin-top:0">Kabul kaydından gelen bilgiler</h2>
+  {{ m.dl([("SSH no", rec_no("SSH", sel.id)), ("Müşteri adı", sel.customer.name), ("Ürün kodu", sel.product_code), ("Ürün adı", sel.product_name),
+           ("Seri numarası", sel.serial_no), ("Üretim tarihi", sel.production_date or None), ("Geliş tarihi", sel.arrival_date|d)]) }}</div>
+  <form method="post" action="/giden/ssh/yeni" class="panel form">
+    {{ m.hidden(ctx, token) }}<input type="hidden" name="kayit" value="{{ sel.id }}">
+    <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur. Fabrikada kalma süresi otomatik hesaplanır.</p>
+    <div class="grid grid-3">
+      {{ m.field("Gönderim tarihi", "gonderim_tarihi", values.get('gonderim_tarihi', ''), type="date", required=True, help="Gönderim tarihini elle girin.") }}
+      {{ m.field("Gönderilen firma veya kişi", "alici", values.get('alici', sel.customer.name), required=True) }}
+      {{ m.select("Gönderim şekli", "gonderim_sekli", ch.gonderim, values.get('gonderim_sekli'), required=True) }}
+      {{ m.field("İrsaliye numarası", "irsaliye", values.get('irsaliye')) }}
+      {{ m.field("Kargo takip numarası", "kargo", values.get('kargo')) }}
+    </div>
+    {{ m.field("Açıklama", "aciklama", values.get('aciklama'), type="textarea") }}
+    <div class="form-actions"><button class="btn btn-primary">Gönderimi kaydet ve kaydı kapat</button></div>
+  </form>
+  {% endif %}
+{% endif %}
+{% endblock %}

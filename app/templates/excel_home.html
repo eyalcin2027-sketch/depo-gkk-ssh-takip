@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><h1>Excel Yükleme ve Güncelleme</h1>
+<div class="muted">Ürün tanımları yalnızca Excel dosyası ile yönetilir. Her yüklemede mevcut liste ile karşılaştırma yapılır; kararlar verilmeden hiçbir değişiklik uygulanmaz.</div></div>
+{% if ctx.can('gelen.satinalma', 'excel') %}<div class="actions"><a class="btn" href="/gelen/satinalma/excel">Satın alma Excel'i yükle</a></div>{% endif %}
+</div>
+{% if ctx.can('excel', 'excel') %}
+<form method="post" action="/excel/urun" enctype="multipart/form-data" class="panel form">
+  {{ m.hidden(ctx) }}
+  <h2 style="margin-top:0">Ürün listesi yükle</h2>
+  <label class="field req"><span class="lbl">Excel dosyası (.xlsx) <b class="star">*</b></span>
+    <input type="file" name="dosya" accept=".xlsx,.xlsm" required></label>
+  <small class="help">Dosyada en az "Stok Kodu" ve "Stok Adı" sütunları bulunmalıdır. Kabul edilen başlık isimleri Sistem Ayarları'ndan değiştirilebilir. Stok kodları metin olarak okunur, baştaki sıfırlar korunur.</small>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Yükle ve karşılaştır</button></div>
+</form>
+{% endif %}
+<h2>Yükleme geçmişi</h2>
+<form class="searchbar" method="get">
+  <select name="tur"><option value="">Tür: Tümü</option>
+    <option value="URUN" {{ 'selected' if request.query_params.get('tur') == 'URUN' }}>Ürün listesi</option>
+    <option value="SATINALMA" {{ 'selected' if request.query_params.get('tur') == 'SATINALMA' }}>Satın alma siparişleri</option></select>
+  <button class="btn">Filtrele</button>
+</form>
+{{ m.table(lst, cols, rows, "Henüz yükleme yapılmadı.") }}
+{% endblock %}

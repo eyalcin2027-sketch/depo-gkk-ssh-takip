@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/dokuman">Teknik Doküman Yönetimi</a></div>
+<h1>Sipariş {{ no }}</h1><div class="muted">{{ supplier }}</div></div></div>
+
+<form method="post" action="/dokuman/siparis/zip" enctype="multipart/form-data">
+{{ m.hidden(ctx) }}<input type="hidden" name="siparis" value="{{ no }}">
+<div class="table-wrap"><table class="tbl"><thead><tr>
+  {% if ctx.can('dokuman','belge') %}<th><label class="check" style="margin:0"><input type="checkbox" id="hepsi" aria-label="Tümünü seç"> Seç</label></th>{% endif %}
+  <th>Stok kodu</th><th>Ürün adı</th><th>Bu sipariş için revizyon</th><th>Dosyalar</th><th>Mevcut revizyonu onayla</th></tr></thead><tbody>
+{% for it in items %}
+<tr class="{{ '' if it.current else 'row-yellow' }}">
+  {% if ctx.can('dokuman','belge') %}<td data-label="Seç">{% if it.product %}<input type="checkbox" name="urun" value="{{ it.product.id }}" class="urun-sec" aria-label="{{ it.line.stock_code }} seç">{% endif %}</td>{% endif %}
+  <td data-label="Stok kodu">{% if it.product %}<a href="/dokuman/urun/{{ it.product.id }}">{{ it.line.stock_code }}</a>{% else %}{{ it.line.stock_code }}{% endif %}</td>
+  <td data-label="Ürün adı">{{ it.line.stock_name }}</td>
+  <td data-label="Revizyon">{% if it.current %}{{ m.cell({"badge": it.current.revision.revision_label, "color": "green"}) }} <small class="muted">{{ 'mevcut revizyon onayı' if it.current.method == 'MEVCUT_ONAY' else 'yükleme' }} · {{ it.current.approver.full_name }}</small>
+      {% elif not it.product %}<span class="badge b-gray">Ürün tanımlarında yok</span>{% else %}{{ m.cell({"badge": "Onaylı revizyon yok", "color": "yellow"}) }}{% endif %}</td>
+  <td data-label="Dosyalar">{% if it.current %}{% for f in it.current.revision.files %}<div><a href="/dosya/{{ f.file_id }}" target="_blank" rel="noopener">{{ f.file.original_name }}</a></div>{% endfor %}{% else %}—{% endif %}</td>
+  <td data-label="Mevcut revizyon">{% if it.revs and ctx.can('dokuman','onayla') %}
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <select form="onay-{{ it.product.id }}" name="revizyon" aria-label="Revizyon seç">{% for r in it.revs %}<option value="{{ r.id }}" {{ 'selected' if it.current and it.current.revision_id == r.id }}>{{ r.revision_label }} ({{ r.files|length }} dosya)</option>{% endfor %}</select>
+      <button class="btn btn-sm" form="onay-{{ it.product.id }}" type="submit" data-busy="no">Bu sipariş için onayla</button></div>
+    {% elif it.revs %}{{ it.revs|length }} revizyon{% else %}<span class="muted">Revizyon yok</span>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+{% if ctx.can('dokuman','belge') %}
+<div class="panel" style="margin-top:12px">
+  <h2 style="margin-top:0">Seçilen ürünler için ZIP ile toplu doküman yükle</h2>
+  <label class="field req"><span class="lbl">ZIP dosyası <b class="star">*</b></span><input type="file" name="dosya" accept=".zip" required></label>
+  <small class="help">ZIP içindeki dosyalar seçilen stok kodlarıyla otomatik eşleştirilmeye çalışılır. Eşleşmeler siz onaylamadan kaydedilmez. Aynı siparişe birden fazla ZIP yüklenebilir.</small>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">ZIP'i yükle ve eşleştir</button></div>
+</div>
+{% endif %}
+</form>
+{% for it in items %}{% if it.product %}<form id="onay-{{ it.product.id }}" method="post" action="/dokuman/siparis/mevcut" hidden>{{ m.hidden(ctx) }}<input type="hidden" name="siparis" value="{{ no }}"></form>{% endif %}{% endfor %}
+
+{% if zips %}
+<h2>Bu siparişin ZIP yüklemeleri</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>No</th><th>Dosya</th><th>Yükleyen</th><th>Tarih</th><th>Durum</th></tr></thead><tbody>
+{% for z in zips %}<tr><td data-label="No"><a href="/dokuman/zip/{{ z.id }}">ZIP-{{ '%05d' % z.id }}</a></td><td data-label="Dosya">{{ z.file.original_name }}</td><td data-label="Yükleyen">{{ z.uploader.full_name }}</td><td data-label="Tarih">{{ z.created_at|dt }}</td><td data-label="Durum">{{ m.cell(badge("zip", z.status)) }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+const h = document.getElementById("hepsi"); if (h) h.addEventListener("change", () => document.querySelectorAll(".urun-sec").forEach(c => c.checked = h.checked));
+</script>{% endblock %}

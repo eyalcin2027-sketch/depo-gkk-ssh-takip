@@ -1,0 +1,77 @@
+"""Dosya yükleme (AJAX) ve yetkili indirme."""
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse, JSONResponse
+
+from ..files import full_path, store_upload
+from ..models import StoredFile
+from ..security import Ctx, Forbidden, login_required
+from ..services import ocr
+
+router = APIRouter()
+
+UPLOAD_PERMS = {
+    "ssh_etiket": [("gelen.ssh", "olustur")],
+    "tehlikeli_form": [("giden.atik", "olustur")],
+    "atik_belge": [("giden.atik", "olustur")],
+    "hurda_belge": [("giden.hurda", "olustur")],
+    "gkk_foto": [("gkk.bekleyen", "belge")],
+}
+
+GKK_VIEW = [("gkk.bekleyen", "goruntule"), ("gkk.kabul", "goruntule"), ("gkk.kismi", "goruntule"),
+            ("gkk.ret", "goruntule"), ("gkk.gecmis", "goruntule")]
+SSH_VIEW = [("gelen.ssh", "goruntule"), ("giden.ssh", "goruntule"), ("ssh.gelen", "goruntule"),
+            ("ssh.personel", "goruntule"), ("ssh.gonderilen", "goruntule"), ("ssh.gecmis", "goruntule")]
+VIEW_PERMS = {
+    "urun_excel": [("excel", "goruntule")],
+    "satinalma_excel": [("gelen.satinalma", "goruntule"), ("excel", "goruntule")],
+    "dokuman_zip": [("dokuman", "goruntule")],
+    "dokuman": [("dokuman", "goruntule"), ("gelen.satinalma", "goruntule")] + GKK_VIEW,
+    "ssh_etiket": SSH_VIEW,
+    "tehlikeli_form": [("giden.atik", "goruntule"), ("rapor.atik", "goruntule"), ("rapor.tehlikeli_atik", "goruntule")],
+    "atik_belge": [("giden.atik", "goruntule"), ("rapor.atik", "goruntule")],
+    "hurda_belge": [("giden.hurda", "goruntule"), ("rapor.hurda", "goruntule")],
+    "gkk_foto": GKK_VIEW + [("gelen.satinalma", "goruntule"), ("gelen.iade", "goruntule"), ("rapor.uygunsuz", "goruntule")],
+}
+
+
+@router.post("/api/dosya")
+async def upload(ctx: Ctx = Depends(login_required)):
+    form = await ctx.request.form()
+    ctx.check_csrf(form.get("csrf"))
+    purpose = form.get("amac") or ""
+    if purpose not in UPLOAD_PERMS:
+        return JSONResponse({"hata": "Geçersiz yükleme türü."}, status_code=400)
+    ctx.require_any(UPLOAD_PERMS[purpose])
+    sf = await store_upload(ctx.db, form.get("dosya"), purpose, ctx.user.id)
+    ctx.db.commit()
+    return {"id": sf.id, "ad": sf.original_name, "boyut": sf.size}
+
+
+@router.post("/api/ocr/{file_id}")
+async def run_ocr(file_id: int, ctx: Ctx = Depends(login_required)):
+    form = await ctx.request.form()
+    ctx.check_csrf(form.get("csrf"))
+    ctx.require("gelen.ssh", "olustur")
+    sf = ctx.db.get(StoredFile, file_id)
+    if not sf or sf.purpose != "ssh_etiket" or sf.uploaded_by != ctx.user.id:
+        raise HTTPException(404)
+    result = ocr.run(ctx.db, full_path(sf))
+    ctx.db.rollback()
+    return result
+
+
+@router.get("/dosya/{file_id}")
+def download(file_id: int, ctx: Ctx = Depends(login_required)):
+    sf = ctx.db.get(StoredFile, file_id)
+    if sf is None:
+        raise HTTPException(404)
+    own_pending = sf.uploaded_by == ctx.user.id and sf.entity_type is None
+    if not own_pending and not any(ctx.can(p, a) for p, a in VIEW_PERMS.get(sf.purpose, [])):
+        raise Forbidden()
+    path = full_path(sf)
+    ctx.db.rollback()
+    if not path.exists():
+        raise HTTPException(404)
+    inline = sf.mime.startswith("image/") or sf.mime == "application/pdf"
+    return FileResponse(path, media_type=sf.mime, filename=sf.original_name,
+                        content_disposition_type="inline" if inline else "attachment")

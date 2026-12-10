@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/gelen/satinalma/gelecek">Gelen Ürünler / Satın Alma Ürünleri</a></div>
+<h1>Satın alma Excel yükleme ve güncelleme</h1>
+<div class="muted">Mevcut sistemden SQL raporu ile alınan satın alma Excel dosyası yüklenir. Siparişler bu uygulamada elle oluşturulmaz.</div></div></div>
+{% if pending %}<div class="alert a-warning">Karar bekleyen bir yükleme var: <a href="/excel/{{ pending.id }}">yüklemeyi görüntüle</a>. Yeni dosya yüklemeden önce onu tamamlayın veya iptal edin.</div>{% endif %}
+<form method="post" enctype="multipart/form-data" class="panel form">
+  {{ m.hidden(ctx) }}
+  <label class="field req"><span class="lbl">Excel dosyası (.xlsx) <b class="star">*</b></span><input type="file" name="dosya" accept=".xlsx,.xlsm" required></label>
+  <div class="form-actions"><button class="btn btn-primary" type="submit" {{ 'disabled' if pending }}>Yükle ve karşılaştır</button></div>
+</form>
+<div class="panel">
+  <h2 style="margin-top:0">Geçerli sütun eşleştirmesi</h2>
+  <div class="alert a-info">Gerçek SQL raporu örneği paylaşıldığında sütun isimleri ve kalem eşleştirme anahtarı Sistem Ayarları'ndan kesinleştirilecektir.</div>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Alan</th><th>Kabul edilen sütun başlıkları</th></tr></thead><tbody>
+  {% for k, v in cols_cfg.items() %}<tr><td data-label="Alan">{{ labels.get(k, k) }}{% if k in key_cfg %} <span class="badge b-blue">eşleştirme anahtarı</span>{% endif %}</td><td data-label="Başlıklar">{{ v|join(", ") }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="muted">Yeni dosya yüklendiğinde mevcut kalemler eşleştirilir, yeni kalemler eklenir, termin ve miktar değişiklikleri güncellenir. Önceki teslimatlar, GKK kayıtları ve teknik dokümanlar korunur; tamamlanmış kalemler yeniden açılmaz. Dosyada bulunmayan açık siparişler için onayınız istenir.</p>
+</div>
+{% endblock %}

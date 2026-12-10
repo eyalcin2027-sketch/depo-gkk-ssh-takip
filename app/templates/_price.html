@@ -1,0 +1,12 @@
+{% import "_m.html" as m with context %}
+<fieldset><legend>Fiyat bilgileri (isteğe bağlı)</legend>
+  <p class="muted" style="margin-top:0">Bilinmeyen fiyatlar boş bırakılabilir. Boş alan "bilinmiyor", 0 ise "sıfır" olarak kaydedilir. Miktar ve birim fiyat girildiğinde, birimler uyumluysa toplam otomatik hesaplanır.</p>
+  <div class="grid grid-3">
+    {{ m.field("Birim fiyat", "birim_fiyat", values.get('birim_fiyat'), attrs='inputmode="decimal"') }}
+    {{ m.select("Fiyat birimi (birim fiyat neye göre)", "fiyat_birimi", ch.birimler, values.get('fiyat_birimi', ''), blank="Miktar birimiyle aynı") }}
+    {{ m.select("Para birimi", "para_birimi", ch.para, values.get('para_birimi', ''), blank="Seçiniz") }}
+    {{ m.field("Toplam satış tutarı", "toplam_tutar", values.get('toplam_tutar'), attrs='inputmode="decimal"', help="Boş bırakılırsa birim fiyattan hesaplanır.") }}
+    {% if disposal %}{{ m.field("Bertaraf maliyeti", "bertaraf", values.get('bertaraf'), attrs='inputmode="decimal"', help="Bertaraf için ödenen tutar.") }}{% endif %}
+  </div>
+  <small class="help" data-calc-note></small>
+</fieldset>

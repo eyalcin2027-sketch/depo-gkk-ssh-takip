@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/tanimlar/urunler">Ürün Tanımları</a></div>
+<h1>{{ p.stock_code }}</h1><div class="muted">{{ p.name }}</div></div><div>{{ m.cell(badge("active", p.is_active)) }}</div></div>
+<div class="panel">{{ m.dl([("Stok kodu (değiştirilemez)", p.stock_code), ("Stok adı", p.name), ("Oluşturma", p.created_at|dt), ("Son güncelleme", p.updated_at|dt),
+  ("Pasife alınma", p.deactivated_at|dt if p.deactivated_at else None)]) }}
+{% if not p.is_active %}<p class="alert a-info" style="margin-top:10px">Pasif ürün geçmiş kayıtlarda görünür ancak yeni işlemlerde seçilemez.</p>{% endif %}</div>
+<h2>Teknik revizyonlar</h2>
+{% if revs %}<ul>{% for r in revs %}<li>{% if ctx.can('dokuman') %}<a href="/dokuman/urun/{{ p.id }}">{{ r.revision_label }}</a>{% else %}{{ r.revision_label }}{% endif %} · {{ r.files|length }} dosya · {{ r.created_at|dt }}</li>{% endfor %}</ul>{% else %}<p class="muted">Yok.</p>{% endif %}
+<h2>Satın alma kalemleri</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Sipariş</th><th>Tedarikçi</th><th class="num">Sipariş</th><th class="num">Teslim</th><th>Termin</th><th>Durum</th></tr></thead><tbody>
+{% for l in lines %}<tr><td data-label="Sipariş">{% if ctx.can('gelen.satinalma') %}<a href="/gelen/satinalma/kalem/{{ l.id }}">{{ l.order_no }}</a>{% else %}{{ l.order_no }}{% endif %}</td><td data-label="Tedarikçi">{{ l.supplier }}</td><td data-label="Sipariş" class="num">{{ l.order_qty|num }}</td><td data-label="Teslim" class="num">{{ l.received_qty|num }}</td><td data-label="Termin">{{ l.due_date|d }}</td><td data-label="Durum">{{ m.cell(badge("line", l.status)) }}</td></tr>
+{% else %}<tr class="empty"><td colspan="6">Kayıt yok.</td></tr>{% endfor %}</tbody></table></div>
+<h2>Kalite kontrol kayıtları</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>GKK no</th><th>Kategori</th><th class="num">Miktar</th><th>Sonuç</th><th>Revizyon</th></tr></thead><tbody>
+{% for i in insps %}<tr><td data-label="GKK no"><a href="/gkk/kayit/{{ i.id }}">{{ rec_no("GKK", i.id) }}</a></td><td data-label="Kategori">{{ 'Satın alma' if i.source == 'SATINALMA' else 'İade' }}</td><td data-label="Miktar" class="num">{{ i.qty|num }}</td><td data-label="Sonuç">{{ m.cell(badge("insp", i.status)) }}</td><td data-label="Revizyon">{{ i.revision_label or '—' }}</td></tr>
+{% else %}<tr class="empty"><td colspan="5">Kayıt yok.</td></tr>{% endfor %}</tbody></table></div>
+<h2>Ürün tanımı değişiklik geçmişi</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Önce</th><th>Sonra</th></tr></thead><tbody>
+{% for a in logs %}<tr><td data-label="Tarih">{{ a.created_at|dt }}</td><td data-label="Kullanıcı">{{ a.username }}</td><td data-label="İşlem">{{ a.action_type }}</td><td data-label="Önce">{{ a.before_json or '—' }}</td><td data-label="Sonra">{{ a.after_json or '—' }}</td></tr>
+{% else %}<tr class="empty"><td colspan="5">Kayıt yok.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

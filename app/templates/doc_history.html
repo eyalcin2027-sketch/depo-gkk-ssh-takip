@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/dokuman">Teknik Doküman Yönetimi</a></div>
+<h1>{{ p.stock_code }} · revizyon geçmişi</h1><div class="muted">{{ p.name }}</div></div></div>
+{% for x in info %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ x.rev.revision_label }} <small class="muted">· {{ x.rev.created_at|dt }} · {{ x.rev.creator.full_name }}</small></h2>
+  {% if x.rev.note %}<p>{{ x.rev.note }}</p>{% endif %}
+  <h3>Dosyalar</h3><ul>{% for f in x.rev.files %}<li><a href="/dosya/{{ f.file_id }}" target="_blank" rel="noopener">{{ f.file.original_name }}</a> <small class="muted">{{ f.created_at|dt }}</small></li>{% endfor %}</ul>
+  <h3>Bağlı siparişler</h3>
+  {% if x.links %}<ul>{% for l in x.links %}<li><a href="{{ order_url(l.order_no) }}">{{ l.order_no }}</a> · {{ 'Mevcut revizyon onayı' if l.method == 'MEVCUT_ONAY' else 'Yükleme' }} · {{ l.approver.full_name }} · {{ l.created_at|dt }} {% if not l.is_current %}<span class="badge b-gray">Yerine yenisi onaylandı</span>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="muted">Bağlı sipariş yok.</p>{% endif %}
+  <h3>Bu revizyonla yapılan GKK kontrolleri</h3>
+  {% if x.insps %}<ul>{% for i in x.insps %}<li><a href="/gkk/kayit/{{ i.id }}">{{ rec_no("GKK", i.id) }}</a> · {{ i.order_no }} · {{ m.cell(badge("insp", i.status)) }}</li>{% endfor %}</ul>{% else %}<p class="muted">Yok.</p>{% endif %}
+</div>
+{% else %}<div class="alert a-info">Bu ürün için henüz teknik doküman yüklenmedi.</div>{% endfor %}
+{% endblock %}

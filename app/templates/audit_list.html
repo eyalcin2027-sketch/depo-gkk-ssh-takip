@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><h1>İşlem Geçmişi</h1><div class="muted">Önemli işlemler değişiklik öncesi ve sonrası bilgileriyle saklanır. Kayıtlar değiştirilemez ve silinemez.</div></div>
+{% if ctx.can('islem_gecmisi','rapor') %}<div class="actions"><a class="btn" href="/raporlar/islem-gecmisi.xlsx?{{ request.query_params }}">Excel olarak indir</a></div>{% endif %}</div>
+<form class="searchbar" method="get">
+  <input type="search" name="q" value="{{ lst.search }}" placeholder="Kayıt no, kullanıcı, not">
+  <select name="tur"><option value="">İşlem türü: Tümü</option>{% for k, v in labels.items() %}<option value="{{ k }}" {{ 'selected' if request.query_params.get('tur') == k }}>{{ v }}</option>{% endfor %}</select>
+  <input type="search" name="kullanici" value="{{ request.query_params.get('kullanici','') }}" placeholder="Kullanıcı">
+  <label class="muted">Başlangıç <input type="date" name="bas" value="{{ request.query_params.get('bas','') }}"></label>
+  <label class="muted">Bitiş <input type="date" name="bit" value="{{ request.query_params.get('bit','') }}"></label>
+  <button class="btn">Filtrele</button>{% if request.query_params %}<a class="btn btn-ghost" href="/islem-gecmisi">Temizle</a>{% endif %}
+</form>
+{{ m.table(lst, cols, rows) }}
+{% endblock %}

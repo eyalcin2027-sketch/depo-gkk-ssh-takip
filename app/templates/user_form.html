@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/kullanicilar">Kullanıcı ve Yetki Yönetimi</a></div><h1>{{ title }}</h1></div></div>
+<form method="post" action="/kullanicilar/{{ u.id if u and u.id else 'yeni' }}" class="form" style="max-width:none">
+  {{ m.hidden(ctx, token) }}
+  <div class="panel" style="max-width:900px">
+    <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
+    <div class="grid grid-2">
+      {{ m.field("Ad soyad", "full_name", values.get('full_name', u.full_name if u else ''), required=True) }}
+      {{ m.field("Kullanıcı adı", "username", values.get('username', u.username if u else ''), required=True, help="Küçük harf, rakam, nokta, tire.") }}
+      {{ m.field("Parola", "password", type="password", required=not u, help=("Değiştirmek istemiyorsanız boş bırakın. " if u else "") ~ "En az 8 karakter.", attrs='autocomplete="new-password"') }}
+    </div>
+    <label class="check"><input type="checkbox" name="can_login" value="1" {{ 'checked' if (u.can_login if u else True) }}> <span>Sisteme giriş yapabilir</span></label>
+    <label class="check"><input type="checkbox" name="is_ssh_staff" value="1" {{ 'checked' if u and u.is_ssh_staff }}> <span>SSH personeli <small class="muted">(ürün teslimi ve malzeme gönderiminde seçilebilir)</small></span></label>
+    {% if u %}<label class="check"><input type="checkbox" name="is_active" value="1" {{ 'checked' if u.is_active }}> <span>Aktif</span></label>{% endif %}
+    {% if user.is_admin %}<label class="check"><input type="checkbox" name="is_admin" value="1" {{ 'checked' if u and u.is_admin }}> <span><b>Yönetici</b> <small class="muted">(tüm sayfa ve işlemlere erişir; aşağıdaki seçimler dikkate alınmaz)</small></span></label>{% endif %}
+  </div>
+  <h2>Sayfa ve işlem yetkileri</h2>
+  <p class="muted">Kullanıcı yalnızca "Görüntüleme" yetkisi verilen sayfaları menüde görür. Yetkiler sunucu tarafında da kontrol edilir. Satır başındaki "Tümü" ile satırdaki tüm yetkileri seçebilir veya kaldırabilirsiniz.</p>
+  <div class="table-wrap" style="max-height:none"><table class="tbl perm-table">
+    <thead><tr><th>Menü / sayfa</th>{% for a in action_order %}<th>{{ ACTIONS[a] }}</th>{% endfor %}<th></th></tr></thead>
+    <tbody>
+    {% for g, items in tree %}
+      <tr class="grp"><td colspan="{{ action_order|length + 2 }}">{{ g.title }}</td></tr>
+      {% for p, subs in items %}
+        {% for page in [p] + subs %}
+        <tr class="{{ 'sub' if page in subs }}">
+          <td data-label="Sayfa">{{ page.title }}</td>
+          {% for a in action_order %}
+            <td data-label="{{ ACTIONS[a] }}">{% if a in page.actions %}<input type="checkbox" name="perm__{{ page.key }}__{{ a }}" value="1" aria-label="{{ page.title }} – {{ ACTIONS[a] }}" {{ 'checked' if (page.key, a) in perms }}>{% endif %}</td>
+          {% endfor %}
+          <td data-label=""><button type="button" class="btn btn-sm btn-ghost" data-check-row>Tümü</button></td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+    {% endfor %}
+    </tbody></table></div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Kaydet</button><a class="btn" href="/kullanicilar">Vazgeç</a></div>
+</form>
+{% if logs %}
+<h2>Yetki ve kullanıcı değişiklik geçmişi</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Tarih ve saat</th><th>İşlemi yapan</th><th>İşlem</th><th>Ayrıntı</th></tr></thead><tbody>
+{% for a in logs %}<tr><td data-label="Tarih">{{ a.created_at|dt }}</td><td data-label="Yapan">{{ a.username }}</td><td data-label="İşlem">{{ a.action_type }}</td><td data-label="Ayrıntı"><a href="/islem-gecmisi/{{ a.id }}">Görüntüle</a></td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}

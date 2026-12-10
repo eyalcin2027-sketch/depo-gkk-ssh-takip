@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">SSH kaydı</div>
+<h1>{{ no }} · {{ r.product_name }}</h1><div class="muted">Seri no: {{ r.serial_no }}</div></div>
+<div class="actions">{{ m.cell(badge("ssh", state)) }}
+{% if r.status == 'ACIK' and ctx.can('giden.ssh', 'olustur') %}<a class="btn btn-primary" href="/giden/ssh/yeni?kayit={{ r.id }}">Müşteriye gönder</a>{% endif %}</div></div>
+<div class="panel">
+{{ m.dl([("Müşteri", r.customer.name), ("Ürün kodu", r.product_code), ("Ürün adı / model", r.product_name), ("Seri numarası", r.serial_no),
+         ("Üretim tarihi", r.production_date or None), ("Geliş tarihi", r.arrival_date|d), ("Gönderen", r.sender), ("Geliş şekli", r.arrival_method),
+         ("Teslim alan", r.receiver.full_name), ("Seri no doğrulama", "Doğrulandı · " ~ (r.serial_verified_at|dt)),
+         ("Şu an kimde", holder), ("Fabrikada kalma süresi", days ~ " gün"), ("Açıklama", r.note or None)]) }}
+{% if r.label_info %}<h3>Etiketteki teknik bilgiler</h3><p style="white-space:pre-wrap">{{ r.label_info }}</p>{% endif %}
+{% if r.label_photo_id %}<h3>Orijinal etiket fotoğrafı</h3><a href="/dosya/{{ r.label_photo_id }}" target="_blank" rel="noopener"><img class="thumb" src="/dosya/{{ r.label_photo_id }}" alt="Etiket fotoğrafı"></a>{% endif %}
+{% if ocr_fields %}<h3>OCR ile okunan değerler (öneri)</h3><p class="muted">{% for k, v in ocr_fields.items() %}{{ k }}: {{ v }}{{ "; " if not loop.last }}{% endfor %}</p>{% endif %}
+</div>
+
+{% if r.shipment %}
+<div class="panel"><h2 style="margin-top:0">Gönderim</h2>
+{{ m.dl([("Gönderim tarihi", r.shipment.ship_date|d), ("Gönderilen", r.shipment.recipient), ("Gönderim şekli", r.shipment.method),
+         ("İrsaliye no", r.shipment.waybill_no or None), ("Kargo takip no", r.shipment.tracking_no or None),
+         ("Fabrikada kalma süresi", r.shipment.days_in_factory ~ " gün"), ("Gönderen kullanıcı", r.shipment.creator.full_name), ("Açıklama", r.shipment.note or None)]) }}
+</div>
+{% endif %}
+
+<h2>SSH personeline fiziksel teslimler</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Teslim tarihi</th><th>SSH personeli</th><th>Teslim eden</th><th>Açıklama</th></tr></thead><tbody>
+{% for h in r.handovers %}<tr><td data-label="Tarih">{{ h.handover_date|d }}</td><td data-label="Personel">{{ h.staff.full_name }}</td><td data-label="Teslim eden">{{ h.creator.full_name }}</td><td data-label="Açıklama">{{ h.note or '—' }}</td></tr>
+{% else %}<tr class="empty"><td colspan="4">Ürün henüz SSH personeline teslim edilmedi.</td></tr>{% endfor %}
+</tbody></table></div>
+
+{% if r.status == 'ACIK' and ctx.can('gelen.ssh', 'olustur') %}
+<form method="post" action="/ssh/kayit/{{ r.id }}/teslim" class="panel form" style="margin-top:16px">
+  {{ m.hidden(ctx, token) }}
+  <h2 style="margin-top:0">SSH personeline fiziksel teslim</h2>
+  {% if staff %}
+  <div class="grid grid-2">
+    {{ m.select("Teslim edilen SSH personeli", "personel", staff|map(attribute='id')|zip(staff|map(attribute='full_name'))|list, required=True) }}
+    {{ m.field("Teslim tarihi", "teslim_tarihi", today, type="date", required=True) }}
+  </div>
+  {{ m.field("Açıklama", "aciklama", type="textarea") }}
+  <div class="form-actions"><button class="btn btn-primary">Teslimi kaydet</button></div>
+  {% else %}<div class="alert a-warning">Tanımlı SSH personeli yok. Kullanıcı ve Yetki Yönetimi'nden kullanıcıyı "SSH personeli" olarak işaretleyin.</div>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

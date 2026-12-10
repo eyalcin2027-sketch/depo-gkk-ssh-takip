@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head">
+  <div>
+    {% if crumb %}<div class="crumb">{{ crumb }}</div>{% endif %}
+    <h1>{{ title }}</h1>
+    {% if intro %}<div class="muted">{{ intro }}</div>{% endif %}
+  </div>
+  {% if head_actions %}<div class="actions">
+    {% for label, url, cls in head_actions %}<a class="btn {{ cls }}" href="{{ url }}">{{ label }}</a>{% endfor %}
+  </div>{% endif %}
+</div>
+{% if tabs %}{{ m.tabs(tabs, tab_active) }}{% endif %}
+{% if notice %}<div class="alert a-{{ notice[0] }}">{{ notice[1] }}</div>{% endif %}
+{% if lst %}
+<form class="searchbar" method="get">
+  <input type="search" name="q" value="{{ lst.search }}" placeholder="{{ search_ph or 'Ara...' }}" aria-label="Ara">
+  {% if date_filter %}
+    <label class="muted">Başlangıç <input type="date" name="bas" value="{{ request.query_params.get('bas','') }}"></label>
+    <label class="muted">Bitiş <input type="date" name="bit" value="{{ request.query_params.get('bit','') }}"></label>
+  {% endif %}
+  {% for name, label, opts in (filters or []) %}
+    <select name="{{ name }}" aria-label="{{ label }}">
+      <option value="">{{ label }}: Tümü</option>
+      {% for v, l in opts %}<option value="{{ v }}" {{ 'selected' if request.query_params.get(name) == v|string }}>{{ l }}</option>{% endfor %}
+    </select>
+  {% endfor %}
+  {% if request.query_params.get('sirala') %}<input type="hidden" name="sirala" value="{{ request.query_params.get('sirala') }}">{% endif %}
+  <button class="btn" type="submit">Filtrele</button>
+  {% if request.query_params %}<a class="btn btn-ghost" href="{{ request.url.path }}">Temizle</a>{% endif %}
+</form>
+{% endif %}
+{{ m.table(lst, cols, rows, empty or "Kayıt bulunamadı.") }}
+{% endblock %}

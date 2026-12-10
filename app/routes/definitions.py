@@ -1,0 +1,152 @@
+"""Ürün, müşteri, atık türü ve hurda türü tanımları."""
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from ..models import (AuditLog, Customer, DocRevision, Inspection, MaterialShipmentItem, Product,
+                      PurchaseLine, ReturnReceipt, ScrapType, WasteType)
+from ..security import Ctx, login_required
+from ..utils import UserError, clean, fmt_date, fmt_dt, fmt_num, rec_no
+from ..web import C, Listing, R, badge, link, redirect, render
+from .common import get_or_404, read_form
+
+router = APIRouter()
+
+
+# ------------------------------------------------------------------ ürünler
+@router.get("/tanimlar/urunler")
+def products(ctx: Ctx = Depends(login_required)):
+    ctx.require("urunler")
+    stmt = select(Product)
+    durum = ctx.request.query_params.get("durum")
+    if durum == "aktif":
+        stmt = stmt.where(Product.is_active.is_(True))
+    elif durum == "pasif":
+        stmt = stmt.where(Product.is_active.is_(False))
+    lst = Listing(ctx.request, stmt, {"kod": Product.stock_code, "ad": Product.name, "tarih": Product.updated_at},
+                  "kod", [Product.stock_code, Product.name], db=ctx.db)
+    rows = [R([link(p.stock_code, f"/tanimlar/urunler/{p.id}"), p.name, badge("active", p.is_active),
+               fmt_dt(p.updated_at)], "" if p.is_active else "") for p in lst.items]
+    actions = [("Excel ile ürün listesi yükle", "/excel", "btn-primary")] if ctx.can("excel", "excel") else []
+    return render(ctx, "list.html", title="Ürün Tanımları", lst=lst, rows=rows,
+                  intro="Ürünler yalnızca Excel dosyası ile eklenir ve güncellenir. Stok kodu değiştirilemez, ürünler silinmez.",
+                  cols=[C("Stok kodu", "kod"), C("Stok adı / açıklama", "ad"), C("Durum"), C("Son güncelleme", "tarih")],
+                  search_ph="Stok kodu veya ad", head_actions=actions,
+                  filters=[("durum", "Durum", [("aktif", "Aktif"), ("pasif", "Pasif")])])
+
+
+@router.get("/tanimlar/urunler/{pid}")
+def product_detail(pid: int, ctx: Ctx = Depends(login_required)):
+    ctx.require("urunler")
+    db = ctx.db
+    p = get_or_404(db, Product, pid)
+    revs = db.execute(select(DocRevision).where(DocRevision.product_id == pid).order_by(DocRevision.id.desc())).scalars().all()
+    lines = db.execute(select(PurchaseLine).where(PurchaseLine.stock_code == p.stock_code)
+                       .order_by(PurchaseLine.id.desc()).limit(50)).scalars().all()
+    insps = db.execute(select(Inspection).where(Inspection.stock_code == p.stock_code)
+                       .order_by(Inspection.id.desc()).limit(50)).scalars().all()
+    rets = db.execute(select(ReturnReceipt).where(ReturnReceipt.product_id == pid)
+                      .order_by(ReturnReceipt.id.desc()).limit(50)).scalars().all()
+    mats = db.execute(select(MaterialShipmentItem).where(MaterialShipmentItem.product_id == pid)
+                      .order_by(MaterialShipmentItem.id.desc()).limit(50)).scalars().all()
+    logs = db.execute(select(AuditLog).where(AuditLog.entity_type == "product", AuditLog.entity_id == pid)
+                      .order_by(AuditLog.id.desc()).limit(50)).scalars().all()
+    return render(ctx, "product_detail.html", title=f"{p.stock_code} – {p.name}", p=p, revs=revs, lines=lines,
+                  insps=insps, rets=rets, mats=mats, logs=logs)
+
+
+# ------------------------------------------------------------------ basit tanımlar
+SIMPLE = {
+    "musteriler": dict(model=Customer, page="musteriler", title="Müşteri Tanımları", one="Müşteri",
+                       fields=[("name", "Müşteri adı", True), ("contact", "Yetkili kişi", False),
+                               ("phone", "Telefon", False), ("note", "Açıklama", False)]),
+    "atik-turleri": dict(model=WasteType, page="atik_turleri", title="Atık Türleri", one="Atık türü",
+                         fields=[("name", "Atık türü adı", True), ("note", "Açıklama", False)], hazard=True),
+    "hurda-turleri": dict(model=ScrapType, page="hurda_turleri", title="Hurda Türleri", one="Hurda türü",
+                          fields=[("name", "Hurda türü adı", True), ("note", "Açıklama", False)]),
+}
+
+
+def _cfg(kind):
+    if kind not in SIMPLE:
+        from fastapi import HTTPException
+        raise HTTPException(404)
+    return SIMPLE[kind]
+
+
+@router.get("/tanimlar/{kind}")
+def simple_list(kind: str, ctx: Ctx = Depends(login_required)):
+    cfg = _cfg(kind)
+    ctx.require(cfg["page"])
+    M = cfg["model"]
+    lst = Listing(ctx.request, select(M), {"ad": M.name}, "ad", [M.name], db=ctx.db)
+    cols = [C(cfg["fields"][0][1], "ad")]
+    if cfg.get("hazard"):
+        cols.append(C("Tehlikeli atık"))
+    cols += [C("Durum"), C("İşlem")]
+    rows = []
+    for o in lst.items:
+        cells = [o.name]
+        if cfg.get("hazard"):
+            cells.append(badge("hazard", o.is_hazardous))
+        cells += [badge("active", o.is_active),
+                  link("Düzenle", f"/tanimlar/{kind}/{o.id}") if ctx.can(cfg["page"], "duzenle") else ""]
+        rows.append(R(cells))
+    actions = [(f"Yeni {cfg['one'].lower()}", f"/tanimlar/{kind}/yeni", "btn-primary")] if ctx.can(cfg["page"], "olustur") else []
+    intro = "Tehlikeli atık sınıflandırması kalite biriminin belirlediği tanımlara göre yapılmalıdır." if cfg.get("hazard") else ""
+    return render(ctx, "list.html", title=cfg["title"], lst=lst, cols=cols, rows=rows, head_actions=actions, intro=intro)
+
+
+@router.get("/tanimlar/{kind}/{oid}")
+def simple_form(kind: str, oid: str, ctx: Ctx = Depends(login_required)):
+    cfg = _cfg(kind)
+    obj = None
+    if oid == "yeni":
+        ctx.require(cfg["page"], "olustur")
+    else:
+        ctx.require(cfg["page"], "duzenle")
+        obj = get_or_404(ctx.db, cfg["model"], int(oid))
+    return render(ctx, "simple_form.html", title=(f"Yeni {cfg['one'].lower()}" if obj is None else f"{cfg['one']} düzenle"),
+                  cfg=cfg, obj=obj, kind=kind, token=ctx.new_form_token())
+
+
+@router.post("/tanimlar/{kind}/{oid}")
+async def simple_save(kind: str, oid: str, ctx: Ctx = Depends(login_required)):
+    cfg = _cfg(kind)
+    form = await read_form(ctx)
+    M = cfg["model"]
+    db = ctx.db
+    creating = oid == "yeni"
+    ctx.require(cfg["page"], "olustur" if creating else "duzenle")
+    obj = M() if creating else get_or_404(db, M, int(oid))
+    before = None if creating else {f: getattr(obj, f) for f, _, _ in cfg["fields"]} | {"aktif": obj.is_active}
+    if before is not None and cfg.get("hazard"):
+        before["tehlikeli"] = obj.is_hazardous
+    try:
+        if creating:
+            ctx.claim_form_token(form.get("form_token"))
+        for f, label, req in cfg["fields"]:
+            v = clean(form.get(f), 2000)
+            if req and not v:
+                raise UserError(f"{label} zorunludur.")
+            setattr(obj, f, v)
+        if cfg.get("hazard"):
+            obj.is_hazardous = form.get("is_hazardous") == "1"
+        obj.is_active = creating or form.get("is_active") == "1"
+        if creating:
+            db.add(obj)
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return render(ctx, "simple_form.html", title=cfg["title"], cfg=cfg, obj=obj, kind=kind,
+                      token=form.get("form_token"), error=f"Bu isimle kayıtlı bir {cfg['one'].lower()} zaten var.")
+    except UserError as e:
+        db.rollback()
+        return render(ctx, "simple_form.html", title=cfg["title"], cfg=cfg, obj=obj, kind=kind,
+                      token=form.get("form_token"), error=str(e))
+    after = {f: getattr(obj, f) for f, _, _ in cfg["fields"]} | {"aktif": obj.is_active}
+    if cfg.get("hazard"):
+        after["tehlikeli"] = obj.is_hazardous
+    ctx.audit("TANIM_EKLEME" if creating else "TANIM_DUZENLEME", M.__tablename__, obj.id, obj.name, before, after)
+    db.commit()
+    return redirect(f"/tanimlar/{kind}", ctx.request, f"{cfg['one']} kaydedildi.")

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/gelen/satinalma/gelecek">Gelen Ürünler / Satın Alma Ürünleri</a></div>
+<h1>Sipariş {{ l.order_no }} · {{ l.stock_code }}</h1><div class="muted">{{ l.stock_name }}</div></div>
+<div>{{ m.cell(badge("line", st)) }}</div></div>
+
+<div class="panel">
+{{ m.dl([("Sipariş no", l.order_no), ("Kalem", l.line_no or l.line_key), ("Tedarikçi", l.supplier), ("Stok kodu", l.stock_code),
+         ("Ürün adı", l.stock_name), ("Toplam sipariş", (l.order_qty|num) ~ " " ~ l.unit), ("Toplam teslim alınan", (l.received_qty|num) ~ " " ~ l.unit),
+         ("Kalan", (remaining|num) ~ " " ~ l.unit), ("Termin tarihi", l.due_date|d),
+         ("Teknik doküman", link("Dokümanları görüntüle", "/dokuman/siparis/" ~ l.order_no) if ctx.can('dokuman') else None),
+         ("Kapatma notu", l.close_note or None)]) }}
+<p class="muted" style="margin-bottom:0">Teslimat durumu ile kalite kontrol durumu ayrı takip edilir. Siparişin tamamının teslim alınması kalite kontrolün tamamlandığı anlamına gelmez.</p>
+</div>
+
+{% if l.status == 'ACIK' and ctx.can('gelen.satinalma', 'olustur') %}
+<form method="post" action="/gelen/satinalma/kalem/{{ l.id }}/teslim" class="panel form">
+  {{ m.hidden(ctx, token) }}
+  <h2 style="margin-top:0">Teslim al</h2>
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur. Teslim alan kullanıcı ({{ user.full_name }}) otomatik kaydedilir.</p>
+  <div class="grid grid-3">
+    {{ m.field("Gerçek teslim alınan miktar (" ~ l.unit ~ ")", "miktar", values.get('miktar', ''), required=True, attrs='inputmode="decimal"', help="Kalan: " ~ (remaining|num)) }}
+    {{ m.field("Geliş tarihi", "gelis_tarihi", values.get('gelis_tarihi', today), type="date", required=True) }}
+    {{ m.select("Geliş şekli", "gelis_sekli", ch.gelis, values.get('gelis_sekli', ''), required=True) }}
+  </div>
+  <div class="grid grid-2">
+    {{ m.field("İrsaliye numarası", "irsaliye", values.get('irsaliye', '')) }}
+    {{ m.field("Açıklama", "aciklama", values.get('aciklama', ''), type="textarea") }}
+  </div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Teslim al ve GKK'ya gönder</button></div>
+</form>
+{% endif %}
+
+<h2>Teslimatlar</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Teslimat no</th><th>Geliş tarihi</th><th class="num">Miktar</th><th>Geliş şekli</th><th>İrsaliye</th><th>Teslim alan</th><th>Kayıt zamanı</th><th>GKK</th><th>Stok girişi</th></tr></thead><tbody>
+{% for d in l.deliveries %}
+<tr><td data-label="Teslimat no">{{ rec_no("TES", d.id) }}</td><td data-label="Geliş tarihi">{{ d.arrival_date|d }}</td><td data-label="Miktar" class="num">{{ d.qty|num }} {{ l.unit }}</td>
+<td data-label="Geliş şekli">{{ d.arrival_method }}</td><td data-label="İrsaliye">{{ d.waybill_no or '—' }}</td><td data-label="Teslim alan">{{ d.receiver.full_name }}</td>
+<td data-label="Kayıt zamanı">{{ d.created_at|dt }}</td>
+<td data-label="GKK">{% if d.inspection %}<a href="/gkk/kayit/{{ d.inspection.id }}">{{ rec_no("GKK", d.inspection.id) }}</a> {{ m.cell(badge("insp", d.inspection.status)) }}{% endif %}</td>
+<td data-label="Stok girişi">{% if d.inspection and d.inspection.status in ('KABUL','KISMI') %}{{ m.cell(badge("stock", d.inspection.stock_entry_done)) }}{% else %}—{% endif %}</td></tr>
+{% else %}<tr class="empty"><td colspan="9">Henüz teslimat yok.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

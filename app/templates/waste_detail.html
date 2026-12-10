@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+{% set atik = kind == 'atik' %}
+<div class="page-head"><div><div class="crumb"><a href="/giden/{{ kind }}/kayitlar">Giden Ürünler / {{ 'Atık' if atik else 'Hurda' }} Gönderimi</a></div>
+<h1>{{ title }}</h1></div>{% if atik %}<div>{{ m.cell(badge("hazard", w.is_hazardous)) }}</div>{% endif %}</div>
+<div class="panel">
+{% set items = [((atik and "Atık türü") or "Hurda türü", (w.waste_type.name if atik else w.scrap_type.name)), ("Miktar", (w.qty|num) ~ " " ~ w.unit),
+   ("Teslim edilen firma", w.company), ("Gönderim tarihi", w.ship_date|d), ("Gönderim şekli", w.method),
+   ("Birim fiyat", ((w.unit_price|money(w.currency)) ~ (" / " ~ w.price_unit if w.price_unit else "")) if w.unit_price is not none else "Bilinmiyor (girilmedi)"),
+   ("Toplam satış tutarı", w.total_amount|money(w.currency) if w.total_amount is not none else "Bilinmiyor (girilmedi)")] %}
+{% if atik %}{% set items = items + [("Bertaraf maliyeti", w.disposal_cost|money(w.currency) if w.disposal_cost is not none else "Bilinmiyor (girilmedi)")] %}
+{% else %}{% set items = items + [("Belge numarası", w.doc_no or None)] %}{% endif %}
+{% set items = items + [("Kaydeden", w.creator.full_name), ("Kayıt zamanı", w.created_at|dt), ("Açıklama", w.note or None)] %}
+{{ m.dl(items) }}
+</div>
+{% if atik and w.form_photo_id %}
+<div class="panel"><h2 style="margin-top:0">Tehlikeli madde taşıma formu</h2>
+{% if w.form_photo.mime.startswith('image/') %}<a href="/dosya/{{ w.form_photo_id }}" target="_blank" rel="noopener"><img class="thumb" src="/dosya/{{ w.form_photo_id }}" alt="Taşıma formu"></a>
+{% else %}<a class="btn" href="/dosya/{{ w.form_photo_id }}" target="_blank" rel="noopener">Formu aç ({{ w.form_photo.original_name }})</a>{% endif %}</div>
+{% endif %}
+{% if atik and w.doc_file_id %}<p><a class="btn" href="/dosya/{{ w.doc_file_id }}" target="_blank" rel="noopener">Teslimat belgesini aç</a></p>{% endif %}
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">Gelen Ürünler</div><h1>İade Ürünleri</h1></div></div>
+{{ m.tabs(tabs, "yeni") }}
+<form method="post" action="/gelen/iade/yeni" class="panel form">
+  {{ m.hidden(ctx, token) }}
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur. Teslim alan kullanıcı otomatik kaydedilir. Kayıt sonrası ürün otomatik olarak GKK ekranına düşer.</p>
+  <div class="grid grid-2">
+    {{ m.field("İade eden firma veya kişi", "iade_eden", values.get('iade_eden'), required=True, attrs='list="musteri-listesi" autocomplete="off"') }}
+    {{ m.field("Stok kodu", "stok_kodu", values.get('stok_kodu'), required=True, attrs='list="urun-listesi" data-product-search autocomplete="off"', help="Yazmaya başlayın, listeden seçin. Ürün adı otomatik gelir; pasif ürünler seçilemez.") }}
+  </div>
+  <datalist id="musteri-listesi">{% for c in customers %}<option value="{{ c }}">{% endfor %}</datalist>
+  <datalist id="urun-listesi"></datalist>
+  <div class="grid grid-3">
+    {{ m.field("İade edilen miktar", "miktar", values.get('miktar'), required=True, attrs='inputmode="decimal"') }}
+    {{ m.select("Ölçü birimi", "birim", ch.birimler, values.get('birim', 'Adet')) }}
+    {{ m.field("Geliş tarihi", "gelis_tarihi", values.get('gelis_tarihi', today), type="date", required=True) }}
+  </div>
+  <div class="grid grid-2">
+    {{ m.select("Geliş şekli", "gelis_sekli", ch.gelis, values.get('gelis_sekli'), required=True) }}
+    {{ m.field("İrsaliye veya belge bilgisi", "irsaliye", values.get('irsaliye')) }}
+  </div>
+  {{ m.field("İade nedeni (biliniyorsa)", "neden", values.get('neden'), type="textarea") }}
+  {{ m.field("Açıklama", "aciklama", values.get('aciklama'), type="textarea") }}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">İadeyi teslim al ve GKK'ya gönder</button></div>
+</form>
+{% endblock %}

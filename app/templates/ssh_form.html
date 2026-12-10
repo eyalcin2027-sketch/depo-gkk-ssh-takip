@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">Gelen Ürünler</div><h1>SSH Servis Ürünleri</h1></div></div>
+{{ m.tabs(tabs, "yeni") }}
+<form method="post" action="/gelen/ssh/yeni" class="form" id="ssh-form">
+  {{ m.hidden(ctx, token) }}
+  <input type="hidden" name="ocr_metin" value="{{ values.get('ocr_metin', '') }}">
+  <input type="hidden" name="ocr_alanlar" value="{{ values.get('ocr_alanlar', '{}') }}">
+  {% if ctx.can('gelen.ssh', 'belge') %}
+  <div class="panel">
+    <h2 style="margin-top:0">1. Etiket fotoğrafı (isteğe bağlı)</h2>
+    {{ m.photo_upload("etiket_foto", "ssh_etiket", "Ürün etiketinin fotoğrafı", accept="image/*", help="Fotoğraf yüklendiğinde etiket OCR ile okunmaya çalışılır. Okunan bilgiler yalnızca öneridir; mutlaka etiketle karşılaştırın.") }}
+    <div id="ocr-durum" class="alert a-info" hidden></div>
+  </div>
+  {% endif %}
+  <div class="panel">
+    <h2 style="margin-top:0">2. Ürün ve müşteri bilgileri</h2>
+    <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur. Sarı arka planlı alanlar OCR ile doldurulmuştur, kontrol edin.</p>
+    <div class="grid grid-2">
+      {{ m.select("Müşteri", "musteri", customers, values.get('musteri'), required=True, help="Listede yoksa Müşteri Tanımları sayfasından eklenmelidir.") }}
+      {{ m.field("Gönderen firma veya kişi", "gonderen", values.get('gonderen'), required=True) }}
+      {{ m.field("Ürün kodu", "urun_kodu", values.get('urun_kodu'), required=True, attrs='data-ocr="urun_kodu"') }}
+      {{ m.field("Ürün adı veya model", "urun_adi", values.get('urun_adi'), required=True, attrs='data-ocr="model"') }}
+      {{ m.field("Seri numarası", "seri_no", values.get('seri_no'), required=True, attrs='data-ocr="seri_no" autocomplete="off"') }}
+      {{ m.field("Üretim tarihi", "uretim_tarihi", values.get('uretim_tarihi'), attrs='data-ocr="uretim_tarihi"', ph="Etiketteki gibi yazın") }}
+    </div>
+    {{ m.field("Etikette bulunan teknik bilgiler", "etiket_bilgi", values.get('etiket_bilgi'), type="textarea", attrs='data-ocr="_metin"') }}
+    <label class="check" style="background:#fffbeb;border:1px solid #fcd34d;padding:10px;border-radius:6px">
+      <input type="checkbox" name="seri_dogrulandi" value="1" required>
+      <span><b>Seri numarasını ürün etiketiyle karşılaştırdım ve doğruladım.</b> <b class="star">*</b><br><small class="muted">Seri numarası doğrulanmadan kabul tamamlanamaz.</small></span>
+    </label>
+  </div>
+  <div class="panel">
+    <h2 style="margin-top:0">3. Geliş bilgileri</h2>
+    <div class="grid grid-3">
+      {{ m.field("Geliş tarihi", "gelis_tarihi", values.get('gelis_tarihi', today), type="date", required=True) }}
+      {{ m.select("Geliş şekli", "gelis_sekli", ch.gelis, values.get('gelis_sekli'), required=True) }}
+      <div class="field"><span class="lbl">Teslim alan personel</span><input value="{{ user.full_name }}" disabled></div>
+    </div>
+    {{ m.field("Açıklama", "aciklama", values.get('aciklama'), type="textarea") }}
+    <div class="form-actions"><button class="btn btn-primary" type="submit">SSH ürününü kabul et</button></div>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const form = document.getElementById("ssh-form");
+  const durum = document.getElementById("ocr-durum");
+  form.addEventListener("uploaded", async (ev) => {
+    if (!durum) return;
+    durum.hidden = false; durum.className = "alert a-info"; durum.textContent = "Etiket okunuyor, lütfen bekleyin...";
+    const fd = new FormData(); fd.append("csrf", document.body.dataset.csrf);
+    try {
+      const res = await fetch("/api/ocr/" + ev.detail.id, { method: "POST", body: fd, headers: { Accept: "application/json" } });
+      const data = await res.json();
+      durum.className = "alert " + (data.ok && Object.keys(data.alanlar || {}).length ? "a-warning" : "a-info");
+      durum.textContent = data.mesaj || data.hata || "Etiket okunamadı.";
+      form.querySelector("[name=ocr_metin]").value = data.metin || "";
+      form.querySelector("[name=ocr_alanlar]").value = JSON.stringify(data.alanlar || {});
+      const al = data.alanlar || {};
+      form.querySelectorAll("[data-ocr]").forEach(inp => {
+        const k = inp.dataset.ocr;
+        const v = k === "_metin" ? (data.metin || "") : al[k];
+        if (v && !inp.value) { inp.value = v; inp.classList.add("ocr-filled"); }
+      });
+    } catch (e) {
+      durum.className = "alert a-error"; durum.textContent = "Etiket okunamadı. Bilgileri elle girin.";
+    }
+  });
+  form.querySelectorAll("[data-ocr]").forEach(inp => inp.addEventListener("input", () => inp.classList.remove("ocr-filled")));
+})();
+</script>
+{% endblock %}

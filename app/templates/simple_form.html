@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/tanimlar/{{ kind }}">{{ cfg.title }}</a></div><h1>{{ title }}</h1></div></div>
+<form method="post" class="form panel" action="/tanimlar/{{ kind }}/{{ obj.id if obj and obj.id else 'yeni' }}">
+  {{ m.hidden(ctx, token) }}
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
+  {% for f, label, req in cfg.fields %}
+    {{ m.field(label, f, (obj[f] if obj else ''), type=('textarea' if f == 'note' else 'text'), required=req) }}
+  {% endfor %}
+  {% if cfg.hazard %}
+    <label class="check"><input type="checkbox" name="is_hazardous" value="1" {{ 'checked' if obj and obj.is_hazardous }}>
+      <span><b>Tehlikeli atık</b><br><small class="muted">İşaretlenirse bu türde gönderim yapılırken doldurulmuş fiziksel taşıma formunun fotoğrafı zorunlu olur.</small></span></label>
+  {% endif %}
+  {% if obj and obj.id %}
+    <label class="check"><input type="checkbox" name="is_active" value="1" {{ 'checked' if obj.is_active }}>
+      <span>Aktif <small class="muted">(Pasif kayıtlar geçmişte görünür, yeni işlemlerde seçilemez.)</small></span></label>
+  {% endif %}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Kaydet</button><a class="btn" href="/tanimlar/{{ kind }}">Vazgeç</a></div>
+</form>
+{% endblock %}

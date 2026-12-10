@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Giriş{% endblock %}
+{% block content %}
+<div class="login-box panel">
+  <h1>Depo · GKK · SSH Yönetim Sistemi</h1>
+  <p class="muted">Devam etmek için giriş yapın.</p>
+  <form method="post" action="/giris" class="form">
+    <input type="hidden" name="sonra" value="{{ sonra }}">
+    <label class="field"><span class="lbl">Kullanıcı adı</span><input name="kullanici" value="{{ kullanici or '' }}" autocomplete="username" required autofocus></label>
+    <label class="field"><span class="lbl">Parola</span><input name="parola" type="password" autocomplete="current-password" required></label>
+    <button class="btn btn-primary" type="submit">Giriş yap</button>
+  </form>
+</div>
+{% endblock %}

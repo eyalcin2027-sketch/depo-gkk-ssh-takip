@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/gkk">GKK – Girdi Kalite Kontrol</a></div>
+<h1>{{ no }} · {{ i.stock_code }} – {{ i.product_name }}</h1></div>
+<div>{{ m.cell(badge("insp", i.status)) }}</div></div>
+
+<div class="panel">
+{{ m.dl([("Geliş kategorisi", source_label), ("Sipariş no", i.order_no or None),
+         ("Tedarikçi / gönderen", i.counterparty), ("Stok kodu", i.stock_code), ("Ürün adı", i.product_name),
+         ("Teslim alınan miktar", (i.qty|num) ~ " " ~ i.unit), ("Geliş tarihi", i.arrival_date|d),
+         ("Kayıt", (link("Teslimat kaydı", "/gelen/satinalma/kalem/" ~ i.delivery.line_id) if i.delivery else link("İade kaydı", "/gelen/iade/" ~ i.return_id)))]) }}
+</div>
+
+<div class="panel">
+  <h2 style="margin-top:0">Teknik dokümanlar</h2>
+  {% if rev %}
+    <p><b>{{ rev_note }}:</b> {{ rev.revision_label }} <span class="muted">({{ rev.created_at|dt }}, {{ rev.creator.full_name }})</span></p>
+    {% if files %}
+    <ul>{% for f in files %}<li><a href="/dosya/{{ f.file_id }}" target="_blank" rel="noopener">{{ f.file.original_name }}</a></li>{% endfor %}</ul>
+    {% else %}<div class="alert a-warning">Bu revizyonda dosya bulunmuyor.</div>{% endif %}
+  {% else %}
+    <div class="alert a-{{ 'error' if doc_rule == 'engelle' else 'warning' }}"><b>Teknik doküman eksik.</b> {{ rev_note }}.
+    {% if i.status == 'BEKLIYOR' %}{{ 'Doküman yüklenmeden kontrol tamamlanamaz.' if doc_rule == 'engelle' else 'Kontrolü tamamlamak için dokümansız kontrol yaptığınızı onaylamanız gerekir.' }}{% endif %}</div>
+  {% endif %}
+</div>
+
+{% if i.status != 'BEKLIYOR' %}
+<div class="panel">
+  <h2 style="margin-top:0">Kontrol sonucu</h2>
+  {{ m.dl([("Sonuç", badge("insp", i.status)), ("Kabul edilen", (i.accepted_qty|num) ~ " " ~ i.unit), ("Reddedilen", (i.rejected_qty|num) ~ " " ~ i.unit),
+           ("Kontrol eden", i.inspector.full_name if i.inspector else None), ("Kontrol tarihi ve saati", i.inspected_at|dt),
+           ("Kullanılan teknik revizyon", i.revision_label or "Doküman olmadan kontrol edildi"),
+           ("Stok girişi", stock if stock else "Stoğa alınacak miktar yok"),
+           ("Stok girişini işaretleyen", i.stock_user.full_name if i.stock_user else None),
+           ("Stok girişi tarihi", i.stock_entry_at|dt if i.stock_entry_at else None),
+           ("Harici belge no", i.stock_entry_ref or None)]) }}
+  {% if i.nonconformity_note %}<h3>Uygunsuzluk açıklaması</h3><p>{{ i.nonconformity_note }}</p>{% endif %}
+  {% if criteria_done %}<h3>İşaretlenen kontrol kriterleri</h3><ul>{% for c in criteria_done %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+  {% if atts %}<h3>Fotoğraf ve belgeler</h3><ul>{% for a in atts %}<li><a href="/dosya/{{ a.file_id }}" target="_blank" rel="noopener">{{ a.file.original_name }}</a></li>{% endfor %}</ul>{% endif %}
+</div>
+{% if i.rejected_qty and i.rejected_qty > 0 %}
+<div class="panel">
+  <h2 style="margin-top:0">Ret sonrası takip</h2>
+  <p class="muted">Reddedilen ürünler kullanılabilir stok olarak değerlendirilmez. Ret sonrası süreç henüz kesinleşmediği için sistem otomatik karar vermez; yalnızca takip notu tutulabilir.</p>
+  {% if i.followup_note %}<p><b>Takip notu:</b> {{ i.followup_note }}</p>{% endif %}
+  {% if ctx.can('gkk.ret', 'duzenle') %}
+  <form method="post" action="/gkk/kayit/{{ i.id }}/takip" class="form">
+    {{ m.hidden(ctx) }}
+    {% if followups %}{{ m.select("Takip durumu", "takip", followups, i.followup_note) }}
+    {% else %}{{ m.field("Takip notu", "takip", i.followup_note, type="textarea") }}{% endif %}
+    <button class="btn">Takip notunu kaydet</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+{% elif can_decide %}
+<form method="post" action="/gkk/kayit/{{ i.id }}/sonuc" enctype="multipart/form-data" class="panel form" id="gkk-form">
+  {{ m.hidden(ctx) }}<input type="hidden" name="version" value="{{ i.version }}">
+  <h2 style="margin-top:0">Kalite kontrol sonucu</h2>
+  <p class="req-note">Kontrol edilen miktar: <b>{{ i.qty|num }} {{ i.unit }}</b></p>
+  <fieldset><legend>Sonuç <b class="star">*</b></legend>
+    <label class="check"><input type="radio" name="sonuc" value="KABUL" required> <span><b>Kabul</b> – miktarın tamamı kabul edilir</span></label>
+    <label class="check"><input type="radio" name="sonuc" value="KISMI"> <span><b>Kısmi kabul</b> – kabul ve ret miktarları ayrı girilir</span></label>
+    <label class="check"><input type="radio" name="sonuc" value="RET"> <span><b>Ret</b> – miktarın tamamı reddedilir</span></label>
+  </fieldset>
+  <div class="grid grid-2" id="kismi-alan" hidden>
+    {{ m.field("Kabul edilen miktar", "kabul_miktar", attrs='inputmode="decimal"', required=False) }}
+    {{ m.field("Reddedilen miktar", "ret_miktar", attrs='inputmode="decimal"', required=False) }}
+    <small class="help" id="toplam-not">Kabul + ret toplamı {{ i.qty|num }} olmalıdır.</small>
+  </div>
+  {% if criteria %}<fieldset><legend>Kontrol kriterleri</legend>
+    {% for c in criteria %}<label class="check"><input type="checkbox" name="kriter_{{ loop.index0 }}" value="1"> {{ c }}</label>{% endfor %}
+  </fieldset>{% endif %}
+  {{ m.field("Uygunsuzluk açıklaması", "uygunsuzluk", type="textarea", help="Ret veya kısmi kabulde uygunsuzluğu açıklayın.") }}
+  {% if can_upload %}
+  <div class="field upload-box"><span class="lbl">Uygunsuzluk fotoğrafı veya belge</span>
+    <div class="upload-buttons">
+      <label class="btn"><input type="file" name="kamera" accept="image/*" capture="environment" hidden> 📷 Fotoğraf çek</label>
+      <label class="btn"><input type="file" name="fotograflar" accept="image/*,application/pdf" multiple hidden> 🖼 Galeriden / dosyadan seç</label>
+    </div>
+    <div class="muted" id="secilen-dosyalar">Dosya seçilmedi.</div>
+    <small class="help">Dosyalar "Sonucu kaydet" ile birlikte yüklenir. Kayıt tamamlandı mesajı görünmeden yükleme tamamlanmış sayılmaz.</small>
+  </div>
+  {% endif %}
+  {% if not rev or not files %}
+    {% if doc_rule != 'engelle' %}<label class="check"><input type="checkbox" name="dokuman_yok_onay" value="1" required> <span>Teknik doküman olmadan kontrol yaptığımı onaylıyorum.</span></label>{% endif %}
+  {% endif %}
+  <div class="form-actions"><button class="btn btn-primary" type="submit" {{ 'disabled' if (not rev or not files) and doc_rule == 'engelle' }}>Sonucu kaydet</button></div>
+</form>
+{% else %}
+<div class="alert a-info">Bu ürün kalite kontrol bekliyor.</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  const f = document.getElementById("gkk-form"); if (!f) return;
+  const alan = document.getElementById("kismi-alan");
+  f.querySelectorAll("input[name=sonuc]").forEach(r => r.addEventListener("change", () => {
+    const k = f.querySelector("input[name=sonuc]:checked").value === "KISMI";
+    alan.hidden = !k;
+    alan.querySelectorAll("input").forEach(i => i.required = k);
+  }));
+  const list = document.getElementById("secilen-dosyalar");
+  f.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", () => {
+    const names = [...f.querySelectorAll("input[type=file]")].flatMap(i => [...i.files].map(x => x.name));
+    list.textContent = names.length ? "Seçilen: " + names.join(", ") : "Dosya seçilmedi.";
+  }));
+})();
+</script>
+{% endblock %}

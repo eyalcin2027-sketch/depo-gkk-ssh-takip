@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/raporlar">Raporlar</a></div><h1>{{ title }}</h1><div class="muted">Tarih aralığı: {{ rng }} · {{ total }} kayıt</div></div>
+{% if can_download %}<div class="actions"><a class="btn btn-primary" href="/raporlar/{{ key }}/excel?bas={{ request.query_params.get('bas','') }}&bit={{ request.query_params.get('bit','') }}">Excel olarak indir</a></div>{% endif %}</div>
+<form class="searchbar" method="get">
+  <label class="muted">Başlangıç <input type="date" name="bas" value="{{ request.query_params.get('bas','') }}"></label>
+  <label class="muted">Bitiş <input type="date" name="bit" value="{{ request.query_params.get('bit','') }}"></label>
+  <button class="btn">Uygula</button>{% if request.query_params %}<a class="btn btn-ghost" href="/raporlar/{{ key }}">Temizle</a>{% endif %}
+</form>
+{% if totals %}<div class="panel"><b>Toplamlar</b> <small class="muted">(farklı ölçü birimleri ve para birimleri ayrı toplanır)</small>
+<dl class="details" style="margin-top:6px">{% for l, v in totals %}<div><dt>{{ l }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl></div>{% endif %}
+<div class="table-wrap"><table class="tbl"><thead><tr>{% for c in cols %}<th>{{ c }}</th>{% endfor %}</tr></thead><tbody>
+{% for r in rows %}<tr>{% for v in r %}<td data-label="{{ cols[loop.index0] }}">{{ v if v not in (none, '') else '—' }}</td>{% endfor %}</tr>
+{% else %}<tr class="empty"><td colspan="{{ cols|length }}">Seçilen aralıkta kayıt yok.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if pages > 1 %}<div class="pager"><span class="muted">Sayfa {{ page }} / {{ pages }}</span><span class="pages">
+{% if page > 1 %}<a class="btn btn-sm" href="?bas={{ request.query_params.get('bas','') }}&bit={{ request.query_params.get('bit','') }}&sayfa={{ page-1 }}">‹ Önceki</a>{% endif %}
+{% if page < pages %}<a class="btn btn-sm" href="?bas={{ request.query_params.get('bas','') }}&bit={{ request.query_params.get('bit','') }}&sayfa={{ page+1 }}">Sonraki ›</a>{% endif %}</span></div>{% endif %}
+{% endblock %}

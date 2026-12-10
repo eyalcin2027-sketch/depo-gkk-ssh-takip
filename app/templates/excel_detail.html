@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/excel">Excel Yükleme ve Güncelleme</a></div>
+<h1>{{ kind_label }} yüklemesi {{ no }}</h1></div>
+<div class="actions"><a class="btn" href="/dosya/{{ up.file_id }}">Yüklenen dosyayı indir</a></div></div>
+
+<div class="panel">
+{{ m.dl([("Durum", badge("upload", up.status)), ("Dosya", up.file.original_name), ("Yükleme tarihi", up.created_at|dt),
+         ("Yükleyen", up.uploader.full_name), ("Yeni", up.count_new), ("Güncellenen", up.count_updated),
+         ("Değişmeyen", up.count_unchanged), ("Eksik", up.count_missing), ("Hatalı / çakışan", up.count_error),
+         ("Pasife alınan / kapatılan", up.count_deactivated), ("Sonuçlandıran", up.finisher.full_name if up.finisher else None),
+         ("Sonuç tarihi", up.finished_at|dt if up.finished_at else None)]) }}
+{% if up.result_note %}<p class="alert a-{{ 'success' if up.status == 'TAMAMLANDI' else ('error' if up.status == 'HATALI' else 'info') }}" style="margin-top:12px">{{ up.result_note }}</p>{% endif %}
+</div>
+
+{% if diff.errors %}
+<h2>Hatalı veya çakışan kayıtlar ({{ diff.errors|length }})</h2>
+<div class="alert a-error">Bu kayıtlar düzeltilmeden güncelleme tamamlanamaz. Excel dosyasını düzeltip yeniden yükleyin.</div>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Satır</th><th>{{ 'Stok kodu' if up.kind == 'URUN' else 'Kalem' }}</th>{% if up.kind == 'URUN' %}<th>Stok adı</th>{% endif %}<th>Hata</th></tr></thead><tbody>
+{% for e in diff.errors %}<tr class="row-red"><td data-label="Satır">{{ e.satir or '—' }}</td><td data-label="Kod">{{ e.kod or e.anahtar or '—' }}</td>{% if up.kind == 'URUN' %}<td data-label="Ad">{{ e.ad or '—' }}</td>{% endif %}<td data-label="Hata">{{ e.mesaj }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+
+{% if diff.warnings %}
+<h2>Uyarılar</h2>
+<div class="alert a-warning">{% for w in diff.warnings[:200] %}<div>{{ w }}</div>{% endfor %}{% if diff.warnings|length > 200 %}<div>… ve {{ diff.warnings|length - 200 }} uyarı daha</div>{% endif %}</div>
+{% endif %}
+
+<form method="post" action="/excel/{{ up.id }}/tamamla">
+{{ m.hidden(ctx) }}
+{% if up.kind == 'URUN' %}
+  {% if diff.missing %}
+  <h2>Yeni dosyada bulunmayan mevcut ürünler ({{ diff.missing|length }})</h2>
+  <div class="alert a-warning">Bu ürün önceki ürün listesinde bulunmasına rağmen yeni yüklenen Excel dosyasında bulunmamaktadır. Ürün gerçekten pasife mi alınmıştır, yoksa yüklenen dosyada hata mı bulunmaktadır?</div>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Stok kodu</th><th>Stok adı</th><th>Karar</th></tr></thead><tbody>
+  {% for x in diff.missing %}
+  <tr><td data-label="Stok kodu">{{ x.kod }}</td><td data-label="Stok adı">{{ x.ad }}</td><td data-label="Karar">
+    {% if up.status == 'INCELEMEDE' and can_decide %}
+      <label class="check"><input type="radio" name="eksik_{{ x.id }}" value="pasif" required> Evet, ürün pasife alınmıştır.</label>
+      <label class="check"><input type="radio" name="eksik_{{ x.id }}" value="hata"> Hayır, Excel dosyası hatalıdır. Yüklemeyi iptal edeceğim ve yeni dosya yükleyeceğim.</label>
+    {% else %}
+      {% set k = (decisions.eksik or {}).get(x.kod) %}{{ 'Pasife alındı' if k == 'pasif' else ('Excel hatalı – iptal' if k == 'hata' else '—') }}
+    {% endif %}</td></tr>
+  {% endfor %}</tbody></table></div>
+  {% endif %}
+  {% if diff.passive_in_file %}
+  <h2>Dosyada bulunan pasif ürünler ({{ diff.passive_in_file|length }})</h2>
+  <div class="alert a-info">Bu ürünler daha önce pasife alınmıştı ve yeni dosyada yer alıyor. Yeniden aktif edilmesini istediklerinizi işaretleyin; işaretlenmeyenler pasif kalır.</div>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Stok kodu</th><th>Stok adı</th><th>Karar</th></tr></thead><tbody>
+  {% for x in diff.passive_in_file %}<tr><td data-label="Stok kodu">{{ x.kod }}</td><td data-label="Stok adı">{{ x.ad }}</td><td data-label="Karar">
+    {% if up.status == 'INCELEMEDE' and can_decide %}<label class="check"><input type="checkbox" name="pasifdosya_{{ x.id }}" value="aktif"> Yeniden aktif et</label>
+    {% else %}{{ 'Aktif edildi' if (decisions.pasif_dosyada or {}).get(x.kod) == 'aktif' else 'Pasif kaldı' }}{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% endif %}
+  {% if diff.new %}<h2>Yeni ürünler ({{ diff.new|length }})</h2>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Satır</th><th>Stok kodu</th><th>Stok adı</th></tr></thead><tbody>
+  {% for x in diff.new[:500] %}<tr><td data-label="Satır">{{ x.satir }}</td><td data-label="Stok kodu">{{ x.kod }}</td><td data-label="Stok adı">{{ x.ad }}</td></tr>{% endfor %}
+  </tbody></table></div>{% if diff.new|length > 500 %}<p class="muted">İlk 500 kayıt gösteriliyor.</p>{% endif %}{% endif %}
+  {% if diff.updated %}<h2>Açıklaması güncellenen ürünler ({{ diff.updated|length }})</h2>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Stok kodu</th><th>Eski ad</th><th>Yeni ad</th></tr></thead><tbody>
+  {% for x in diff.updated[:500] %}<tr><td data-label="Stok kodu">{{ x.kod }}</td><td data-label="Eski ad">{{ x.eski }}</td><td data-label="Yeni ad">{{ x.yeni }}</td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}
+{% else %}
+  {% if diff.missing %}
+  <h2>Yeni dosyada bulunmayan açık siparişler ({{ diff.missing|length }})</h2>
+  <div class="alert a-warning">Bu sipariş kalemleri açık durumda ancak yeni yüklenen Excel dosyasında bulunmuyor. Onayınız olmadan hiçbir sipariş kapatılmaz veya silinmez.</div>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Sipariş / kalem</th><th>Stok kodu</th><th>Stok adı</th><th class="num">Kalan</th><th>Karar</th></tr></thead><tbody>
+  {% for x in diff.missing %}<tr><td data-label="Kalem">{{ x.anahtar }}</td><td data-label="Stok kodu">{{ x.stok_kodu }}</td><td data-label="Stok adı">{{ x.stok_adi }}</td><td data-label="Kalan" class="num">{{ x.kalan|num }}</td><td data-label="Karar">
+    {% if up.status == 'INCELEMEDE' and can_decide %}
+      <label class="check"><input type="radio" name="eksik_{{ x.id }}" value="kapat" required> Sipariş kapatılsın</label>
+      <label class="check"><input type="radio" name="eksik_{{ x.id }}" value="acik"> Açık kalsın</label>
+    {% else %}{% set k = decisions.get(x.anahtar) %}{{ 'Kapatıldı' if k == 'kapat' else ('Açık bırakıldı' if k == 'acik' else '—') }}{% endif %}
+  </td></tr>{% endfor %}</tbody></table></div>
+  {% endif %}
+  {% if diff.new %}<h2>Yeni sipariş kalemleri ({{ diff.new|length }})</h2>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Sipariş</th><th>Kalem</th><th>Tedarikçi</th><th>Stok kodu</th><th>Stok adı</th><th class="num">Miktar</th><th>Termin</th></tr></thead><tbody>
+  {% for x in diff.new[:500] %}<tr><td data-label="Sipariş">{{ x.siparis_no }}</td><td data-label="Kalem">{{ x.kalem_no }}</td><td data-label="Tedarikçi">{{ x.tedarikci }}</td><td data-label="Stok kodu">{{ x.stok_kodu }}</td><td data-label="Stok adı">{{ x.stok_adi }}</td><td data-label="Miktar" class="num">{{ x.miktar|num }} {{ x.birim }}</td><td data-label="Termin">{{ x.termin or '—' }}</td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}
+  {% if diff.updated %}<h2>Güncellenen sipariş kalemleri ({{ diff.updated|length }})</h2>
+  <div class="table-wrap"><table class="tbl"><thead><tr><th>Kalem</th><th>Değişiklikler</th></tr></thead><tbody>
+  {% for x in diff.updated %}<tr><td data-label="Kalem">{{ x.anahtar }}</td><td data-label="Değişiklik">{% for k, v in x.degisiklik.items() %}<div><b>{{ k }}</b>: {{ v[0] or '—' }} → {{ v[1] or '—' }}</div>{% endfor %}</td></tr>{% endfor %}
+  </tbody></table></div><p class="muted">Önceki teslimatlar, GKK kayıtları ve teknik dokümanlar değişmez.</p>{% endif %}
+{% endif %}
+
+{% if up.status == 'INCELEMEDE' and can_decide %}
+<div class="panel" style="margin-top:16px">
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">Kararları kaydet ve güncellemeyi tamamla</button>
+  </div>
+</div>
+{% endif %}
+</form>
+{% if up.status == 'INCELEMEDE' and can_decide %}
+<form method="post" action="/excel/{{ up.id }}/iptal" class="inline">{{ m.hidden(ctx) }}<button class="btn btn-danger" type="submit">Yüklemeyi iptal et</button></form>
+{% endif %}
+{% endblock %}

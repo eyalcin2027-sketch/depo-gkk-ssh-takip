@@ -1,0 +1,118 @@
+"""Uygulama giriş noktası."""
+import secrets
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select, text
+from sqlalchemy.orm.exc import StaleDataError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import config
+from .db import Base, SessionLocal, engine
+from .models import DB_TRIGGERS_SQLITE, User
+from .security import Ctx, DuplicateSubmit, Forbidden, NotLoggedIn, hash_password
+from .utils import UserError
+from .web import redirect, render
+
+
+def init_db():
+    config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    Base.metadata.create_all(engine)
+    if engine.url.get_backend_name() == "sqlite":
+        with engine.begin() as conn:
+            for t in DB_TRIGGERS_SQLITE:
+                conn.exec_driver_sql(t)
+    db = SessionLocal()
+    try:
+        if db.execute(select(User.id).limit(1)).first() is None:
+            import os
+            pw = os.environ.get("DEPO_ILK_PAROLA") or secrets.token_urlsafe(9)
+            db.add(User(username="yonetici", full_name="Sistem Yöneticisi", password_hash=hash_password(pw),
+                        is_admin=True))
+            db.commit()
+            f = config.DATA_DIR / "ilk_yonetici_parolasi.txt"
+            f.write_text(f"Kullanıcı adı: yonetici\nParola: {pw}\nİlk girişten sonra parolayı değiştirip bu dosyayı silin.\n",
+                         encoding="utf-8")
+        else:
+            db.rollback()
+    finally:
+        db.close()
+
+
+def create_app():
+    init_db()
+    app = FastAPI(title="Depo, Gelen-Giden, GKK ve SSH Yönetim Sistemi", docs_url=None, redoc_url=None,
+                  openapi_url=None)
+    app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="depo_oturum",
+                       max_age=config.SESSION_MAX_AGE, same_site="lax", https_only=False)
+    app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
+
+    from .routes import (auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh,
+                         outgoing, reports, users, audit_log, settings, files)
+    for m in (auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh, outgoing,
+              reports, users, audit_log, settings, files):
+        app.include_router(m.router)
+
+    def _wants_json(request):
+        return request.url.path.startswith("/api/") or "application/json" in request.headers.get("accept", "")
+
+    def _ctx(request):
+        db = SessionLocal()
+        user = db.get(User, request.session.get("uid")) if request.session.get("uid") else None
+        return Ctx(request, db, user)
+
+    @app.exception_handler(NotLoggedIn)
+    async def _nl(request: Request, exc):
+        if _wants_json(request):
+            return JSONResponse({"hata": "Oturum açmanız gerekiyor."}, status_code=401)
+        return redirect(f"/giris?sonra={request.url.path}")
+
+    @app.exception_handler(Forbidden)
+    async def _fb(request: Request, exc: Forbidden):
+        if _wants_json(request):
+            return JSONResponse({"hata": exc.msg}, status_code=403)
+        ctx = _ctx(request)
+        try:
+            return render(ctx, "error.html", status_code=403, title="Yetkisiz işlem", message=exc.msg)
+        finally:
+            ctx.db.close()
+
+    @app.exception_handler(DuplicateSubmit)
+    async def _dup(request: Request, exc):
+        msg = "Bu işlem zaten kaydedildi. Aynı işlem ikinci kez yapılmadı."
+        if _wants_json(request):
+            return JSONResponse({"hata": msg}, status_code=409)
+        return redirect(request.headers.get("referer") or "/", request, msg, "warning")
+
+    @app.exception_handler(StaleDataError)
+    async def _stale(request: Request, exc):
+        msg = "Bu kayıt siz işlem yaparken başka bir kullanıcı tarafından değiştirildi. Lütfen sayfayı yenileyip tekrar deneyin."
+        if _wants_json(request):
+            return JSONResponse({"hata": msg}, status_code=409)
+        return redirect(request.headers.get("referer") or "/", request, msg, "error")
+
+    @app.exception_handler(UserError)
+    async def _ue(request: Request, exc: UserError):
+        if _wants_json(request):
+            return JSONResponse({"hata": str(exc)}, status_code=400)
+        return redirect(request.headers.get("referer") or "/", request, str(exc), "error")
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(request: Request, exc):
+        if _wants_json(request):
+            return JSONResponse({"hata": "İstek işlenemedi."}, status_code=exc.status_code)
+        ctx = _ctx(request)
+        try:
+            title = "Sayfa bulunamadı" if exc.status_code == 404 else "İstek işlenemedi"
+            return render(ctx, "error.html", status_code=exc.status_code, title=title,
+                          message="Aradığınız sayfa veya kayıt bulunamadı." if exc.status_code == 404 else str(exc.detail))
+        finally:
+            ctx.db.close()
+
+    return app
+
+
+app = create_app()

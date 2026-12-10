@@ -1,0 +1,125 @@
+{# Ortak arayüz parçaları #}
+
+{% macro cell(v) -%}
+  {%- if v is mapping -%}
+    {%- if v.badge is defined -%}<span class="badge b-{{ v.color }}">{{ v.badge }}</span>
+    {%- elif v.url is defined -%}<a href="{{ v.url }}">{{ v.text }}</a>
+    {%- elif v.post is defined -%}<form method="post" action="{{ v.post }}" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">{% if v.field %}<input name="{{ v.field }}" placeholder="{{ v.ph or '' }}" aria-label="{{ v.ph or '' }}" style="max-width:150px">{% endif %}
+      <button class="btn btn-sm {{ v.cls or '' }}" type="submit">{{ v.label }}</button></form>
+    {%- elif v.many is defined -%}{% for x in v.many %}{{ cell(x) }} {% endfor %}
+    {%- elif v.lines is defined -%}{% for l in v.lines %}<div>{{ l }}</div>{% endfor %}
+    {%- else -%}{{ v.text }}{%- endif -%}
+  {%- elif v is none or v == "" -%}<span class="muted">—</span>
+  {%- else -%}{{ v }}{%- endif -%}
+{%- endmacro %}
+
+{% macro table(lst, cols, rows, empty="Kayıt bulunamadı.") -%}
+<div class="table-wrap">
+<table class="tbl">
+  <thead><tr>
+  {% for c in cols %}
+    <th{% if c.num %} class="num"{% endif %}>
+    {%- if lst and c.sort -%}<a href="{{ lst.sort_url(c.sort) }}">{{ c.label }} {{ lst.sort_icon(c.sort) }}</a>
+    {%- else -%}{{ c.label }}{%- endif -%}</th>
+  {% endfor %}
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr class="{{ r.cls or '' }}">
+    {% for c in cols %}
+      <td data-label="{{ c.label }}"{% if c.num %} class="num"{% endif %}>{{ cell(r.cells[loop.index0]) }}</td>
+    {% endfor %}
+    </tr>
+  {% else %}
+    <tr class="empty"><td colspan="{{ cols|length }}">{{ empty }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if lst %}{{ pager(lst) }}{% endif %}
+{%- endmacro %}
+
+{% macro pager(lst) -%}
+{% if lst.pages > 1 or lst.total > 0 %}
+<div class="pager">
+  <span class="muted">Toplam {{ lst.total }} kayıt</span>
+  {% if lst.pages > 1 %}
+  <span class="pages">
+    {% if lst.page > 1 %}<a class="btn btn-sm" href="{{ lst.url(sayfa=lst.page-1) }}">‹ Önceki</a>{% endif %}
+    <span>Sayfa {{ lst.page }} / {{ lst.pages }}</span>
+    {% if lst.page < lst.pages %}<a class="btn btn-sm" href="{{ lst.url(sayfa=lst.page+1) }}">Sonraki ›</a>{% endif %}
+  </span>
+  {% endif %}
+</div>
+{% endif %}
+{%- endmacro %}
+
+{% macro search(lst, placeholder="Ara...", extra=None) -%}
+<form class="searchbar" method="get">
+  <input type="search" name="q" value="{{ lst.search }}" placeholder="{{ placeholder }}" aria-label="Ara">
+  {% for k, v in request.query_params.items() if k not in ("q", "sayfa") %}
+    <input type="hidden" name="{{ k }}" value="{{ v }}">
+  {% endfor %}
+  <button class="btn" type="submit">Ara</button>
+  {% if lst.search %}<a class="btn btn-ghost" href="{{ request.url.path }}">Temizle</a>{% endif %}
+</form>
+{%- endmacro %}
+
+{% macro tabs(items, active) -%}
+<nav class="tabs" aria-label="Alt sekmeler">
+  {% for title, url, key in items %}
+    <a href="{{ url }}" class="{{ 'active' if key == active else '' }}">{{ title }}</a>
+  {% endfor %}
+</nav>
+{%- endmacro %}
+
+{% macro field(label, name, value="", type="text", required=False, help="", attrs="", ph="") -%}
+<label class="field{{ ' req' if required }}">
+  <span class="lbl">{{ label }}{% if required %} <b class="star" title="Zorunlu">*</b>{% endif %}</span>
+  {% if type == "textarea" %}
+    <textarea name="{{ name }}" rows="3" {{ 'required' if required }} {{ attrs|safe }} placeholder="{{ ph }}">{{ value or '' }}</textarea>
+  {% else %}
+    <input type="{{ type }}" name="{{ name }}" value="{{ value if value is not none else '' }}" {{ 'required' if required }} {{ attrs|safe }} placeholder="{{ ph }}">
+  {% endif %}
+  {% if help %}<small class="help">{{ help }}</small>{% endif %}
+</label>
+{%- endmacro %}
+
+{% macro select(label, name, options, value="", required=False, help="", attrs="", blank="Seçiniz") -%}
+<label class="field{{ ' req' if required }}">
+  <span class="lbl">{{ label }}{% if required %} <b class="star" title="Zorunlu">*</b>{% endif %}</span>
+  <select name="{{ name }}" {{ 'required' if required }} {{ attrs|safe }}>
+    {% if blank %}<option value="">{{ blank }}</option>{% endif %}
+    {% for o in options %}
+      {% if o is string %}{% set ov, ol = o, o %}{% else %}{% set ov, ol = o[0], o[1] %}{% endif %}
+      <option value="{{ ov }}" {{ 'selected' if (ov|string) == (value|string) }}>{{ ol }}</option>
+    {% endfor %}
+  </select>
+  {% if help %}<small class="help">{{ help }}</small>{% endif %}
+</label>
+{%- endmacro %}
+
+{% macro hidden(ctx, token=None) -%}
+<input type="hidden" name="csrf" value="{{ ctx.csrf }}">
+{% if token %}<input type="hidden" name="form_token" value="{{ token }}">{% endif %}
+{%- endmacro %}
+
+{% macro dl(items) -%}
+<dl class="details">
+{% for k, v in items %}<div><dt>{{ k }}</dt><dd>{{ cell(v) }}</dd></div>{% endfor %}
+</dl>
+{%- endmacro %}
+
+{% macro photo_upload(name, purpose, label, required=False, help="", accept="image/*,application/pdf") -%}
+<div class="field upload-box{{ ' req' if required }}" data-upload data-purpose="{{ purpose }}" data-name="{{ name }}" {{ 'data-required' if required }}>
+  <span class="lbl">{{ label }}{% if required %} <b class="star">*</b>{% endif %}</span>
+  <input type="hidden" name="{{ name }}" value="">
+  <div class="upload-buttons">
+    <label class="btn"><input type="file" accept="image/*" capture="environment" hidden data-file> 📷 Fotoğraf çek</label>
+    <label class="btn"><input type="file" accept="{{ accept }}" hidden data-file> 🖼 Galeriden / dosyadan seç</label>
+  </div>
+  <div class="upload-status muted" aria-live="polite">Henüz dosya yüklenmedi.</div>
+  {% if help %}<small class="help">{{ help }}</small>{% endif %}
+</div>
+{%- endmacro %}

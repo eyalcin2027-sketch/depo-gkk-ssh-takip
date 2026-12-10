@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">Giden Ürünler</div><h1>SSH Personeline Malzeme Gönderimi</h1>
+<div class="muted">Faz 1'de yalnızca gönderim kaydı tutulur.</div></div></div>
+{{ m.tabs(tabs, "yeni") }}
+<form method="post" action="/giden/malzeme/yeni" class="panel form" id="mat-form">
+  {{ m.hidden(ctx, token) }}
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
+  {% if not staff %}<div class="alert a-warning">Tanımlı SSH personeli yok. Kullanıcı ve Yetki Yönetimi'nden kullanıcıyı "SSH personeli" olarak işaretleyin.</div>{% endif %}
+  <div class="grid grid-3">
+    {{ m.select("Malzemeyi alan SSH personeli", "personel", staff, values.get('personel'), required=True) }}
+    {{ m.field("Gönderim tarihi", "gonderim_tarihi", values.get('gonderim_tarihi', today), type="date", required=True) }}
+    {{ m.select("Gönderim şekli", "gonderim_sekli", ch.gonderim, values.get('gonderim_sekli'), required=True) }}
+  </div>
+  <fieldset><legend>Malzemeler <b class="star">*</b></legend>
+    <div id="rows">
+    {% for it in items %}
+      <div class="item-row">
+        {{ m.field("Stok kodu / ürün adı", "kod_" ~ loop.index0, it.get('kod', ''), required=loop.first, attrs='list="urun-listesi" data-product-search autocomplete="off"') }}
+        {{ m.field("Gönderilen miktar", "miktar_" ~ loop.index0, it.get('miktar', ''), required=loop.first, attrs='inputmode="decimal"') }}
+        {{ m.select("Birim", "birim_" ~ loop.index0, ch.birimler, it.get('birim', 'Adet')) }}
+        <button type="button" class="btn btn-ghost" data-remove-row aria-label="Satırı sil">✕</button>
+      </div>
+    {% endfor %}
+    </div>
+    <datalist id="urun-listesi"></datalist>
+    <button type="button" class="btn" id="add-row">+ Malzeme satırı ekle</button>
+    <small class="help">Stok kodunu yazmaya başlayın ve listeden seçin; ürün adı otomatik eşleşir. Pasif ürünler seçilemez.</small>
+  </fieldset>
+  <div class="grid grid-2">
+    {{ m.field("İrsaliye numarası", "irsaliye", values.get('irsaliye')) }}
+    {{ m.field("Açıklama", "aciklama", values.get('aciklama'), type="textarea") }}
+  </div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Gönderimi kaydet</button></div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const rows = document.getElementById("rows");
+  let n = rows.children.length + 100;
+  document.getElementById("add-row").addEventListener("click", () => {
+    const tpl = rows.children[0].cloneNode(true);
+    const i = rows.children.length;
+    tpl.querySelectorAll("input, select").forEach(el => {
+      el.name = el.name.replace(/_\d+$/, "_" + i);
+      if (el.tagName === "INPUT") el.value = "";
+      el.required = false;
+    });
+    tpl.querySelectorAll(".star").forEach(s => s.remove());
+    rows.appendChild(tpl);
+    const inp = tpl.querySelector("[data-product-search]");
+    window.bindProductSearch && window.bindProductSearch(inp);
+    inp.focus();
+  });
+  rows.addEventListener("click", e => {
+    if (e.target.matches("[data-remove-row]") && rows.children.length > 1) e.target.closest(".item-row").remove();
+  });
+})();
+</script>
+{% endblock %}

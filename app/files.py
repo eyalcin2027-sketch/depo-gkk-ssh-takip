@@ -1,0 +1,122 @@
+"""Dosya yükleme, tür kontrolü ve saklama."""
+import hashlib
+import mimetypes
+import os
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from . import config
+from .models import StoredFile
+from .utils import UserError
+
+IMAGE_EXT = {"jpg", "jpeg", "png", "webp", "heic", "heif"}
+PHOTO_DOC_EXT = IMAGE_EXT | {"pdf"}
+
+PURPOSES = {
+    # amaç: (izinli uzantılar, açıklama)
+    "urun_excel": ({"xlsx", "xlsm"}, "Excel"),
+    "satinalma_excel": ({"xlsx", "xlsm"}, "Excel"),
+    "dokuman_zip": ({"zip"}, "ZIP"),
+    "dokuman": (None, "Teknik doküman"),  # uzantılar ayarlardan
+    "ssh_etiket": (IMAGE_EXT, "Fotoğraf"),
+    "tehlikeli_form": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
+    "atik_belge": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
+    "hurda_belge": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
+    "gkk_foto": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
+}
+
+MAGIC = {
+    "pdf": [b"%PDF"],
+    "png": [b"\x89PNG"],
+    "jpg": [b"\xff\xd8\xff"],
+    "jpeg": [b"\xff\xd8\xff"],
+    "webp": [b"RIFF"],
+    "zip": [b"PK\x03\x04", b"PK\x05\x06"],
+    "xlsx": [b"PK\x03\x04"],
+    "xlsm": [b"PK\x03\x04"],
+    "docx": [b"PK\x03\x04"],
+}
+
+
+def ext_of(name: str) -> str:
+    return Path(name or "").suffix.lower().lstrip(".")
+
+
+def safe_name(name: str) -> str:
+    name = os.path.basename((name or "dosya").replace("\\", "/"))
+    name = "".join(c for c in name if c.isprintable() and c not in '<>:"|?*')
+    return name[:200] or "dosya"
+
+
+def check_content(ext: str, head: bytes):
+    sigs = MAGIC.get(ext)
+    if sigs and not any(head.startswith(s) for s in sigs):
+        raise UserError("Dosya içeriği uzantısıyla uyuşmuyor. Lütfen geçerli bir dosya seçin.")
+    if ext in ("heic", "heif") and b"ftyp" not in head[:16]:
+        raise UserError("Dosya içeriği uzantısıyla uyuşmuyor.")
+
+
+def store_bytes(db, data: bytes, original_name: str, purpose: str, user_id, allowed_ext=None,
+                entity_type=None, entity_id=None) -> StoredFile:
+    original_name = safe_name(original_name)
+    ext = ext_of(original_name)
+    allowed = allowed_ext if allowed_ext is not None else PURPOSES.get(purpose, (None, ""))[0]
+    if allowed is not None and ext not in allowed:
+        raise UserError(f"Bu alana yalnızca şu dosya türleri yüklenebilir: {', '.join(sorted(allowed))}.")
+    limit = config.MAX_ZIP_MB if purpose == "dokuman_zip" else config.MAX_UPLOAD_MB
+    if len(data) == 0:
+        raise UserError("Dosya boş.")
+    if len(data) > limit * 1024 * 1024:
+        raise UserError(f"Dosya boyutu en fazla {limit} MB olabilir.")
+    check_content(ext, data[:16])
+    now = datetime.now()
+    rel = Path(purpose) / f"{now:%Y}" / f"{now:%m}" / f"{uuid.uuid4().hex}.{ext or 'bin'}"
+    full = config.UPLOAD_DIR / rel
+    full.parent.mkdir(parents=True, exist_ok=True)
+    full.write_bytes(data)
+    sf = StoredFile(purpose=purpose, original_name=original_name, stored_path=str(rel),
+                    mime=mimetypes.guess_type(original_name)[0] or "application/octet-stream",
+                    size=len(data), sha256=hashlib.sha256(data).hexdigest(), uploaded_by=user_id,
+                    entity_type=entity_type, entity_id=entity_id)
+    db.add(sf)
+    db.flush()
+    return sf
+
+
+async def store_upload(db, upload, purpose, user_id, allowed_ext=None, required=True):
+    if upload is None or not getattr(upload, "filename", ""):
+        if required:
+            raise UserError("Lütfen bir dosya seçin.")
+        return None
+    data = await upload.read()
+    return store_bytes(db, data, upload.filename, purpose, user_id, allowed_ext)
+
+
+def full_path(sf: StoredFile) -> Path:
+    p = (config.UPLOAD_DIR / sf.stored_path).resolve()
+    if not str(p).startswith(str(config.UPLOAD_DIR.resolve())):
+        raise UserError("Geçersiz dosya yolu.")
+    return p
+
+
+def attach_pending(db, file_id, purpose, user_id, entity_type, entity_id, required=False):
+    """Önceden (AJAX ile) yüklenmiş bir dosyayı kayda bağlar. Sunucu tarafı kontrol."""
+    if not file_id:
+        if required:
+            raise UserError("Zorunlu dosya yüklenmemiş.")
+        return None
+    try:
+        fid = int(file_id)
+    except (TypeError, ValueError):
+        raise UserError("Geçersiz dosya.")
+    sf = db.get(StoredFile, fid)
+    if sf is None or sf.purpose != purpose or sf.uploaded_by != user_id:
+        raise UserError("Yüklenen dosya bulunamadı. Lütfen dosyayı tekrar yükleyin.")
+    if sf.entity_type is not None:
+        raise UserError("Bu dosya başka bir kayda bağlanmış. Lütfen dosyayı tekrar yükleyin.")
+    if not full_path(sf).exists():
+        raise UserError("Dosya sunucuda bulunamadı. Lütfen tekrar yükleyin.")
+    sf.entity_type = entity_type
+    sf.entity_id = entity_id
+    return sf

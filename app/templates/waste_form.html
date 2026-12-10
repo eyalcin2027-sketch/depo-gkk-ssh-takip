@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">Giden Ürünler</div><h1>Atık Gönderimi</h1></div></div>
+{{ m.tabs(tabs, "yeni") }}
+<form method="post" action="/giden/atik/yeni" class="panel form" id="waste-form" data-price-calc='{{ conv|tojson }}'>
+  {{ m.hidden(ctx, token) }}
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
+  <label class="field req"><span class="lbl">Atık türü <b class="star">*</b></span>
+    <select name="tur" required id="atik-turu">
+      <option value="" data-hazard="0">Seçiniz</option>
+      {% for t in types %}<option value="{{ t.id }}" data-hazard="{{ 1 if t.is_hazardous else 0 }}" {{ 'selected' if values.get('tur') == t.id|string }}>{{ t.name }}{{ ' (TEHLİKELİ ATIK)' if t.is_hazardous }}</option>{% endfor %}
+    </select></label>
+  <div id="tehlikeli-alan" hidden>
+    <div class="alert a-error"><b>Tehlikeli atık seçildi.</b> Fiziksel tehlikeli madde taşıma formu elle doldurulmaya devam eder. Doldurulmuş formun fotoğrafını yüklemeden gönderim yapılamaz.</div>
+    {{ m.photo_upload("form_foto", "tehlikeli_form", "Doldurulmuş tehlikeli madde taşıma formunun fotoğrafı", required=True) }}
+  </div>
+  <div class="grid grid-3">
+    {{ m.field("Miktar", "miktar", values.get('miktar'), required=True, attrs='inputmode="decimal"') }}
+    {{ m.select("Ölçü birimi", "birim", ch.birimler, values.get('birim', 'kg'), required=True) }}
+    {{ m.field("Teslim edilen firma", "firma", values.get('firma'), required=True) }}
+    {{ m.field("Gönderim tarihi", "gonderim_tarihi", values.get('gonderim_tarihi', today), type="date", required=True) }}
+    {{ m.select("Gönderim şekli", "gonderim_sekli", ch.gonderim, values.get('gonderim_sekli'), required=True) }}
+  </div>
+  {% with disposal=True %}{% include "_price.html" %}{% endwith %}
+  {% if ctx.can('giden.atik', 'belge') %}{{ m.photo_upload("belge", "atik_belge", "İlgili teslimat belgesi (isteğe bağlı)") }}{% endif %}
+  {{ m.field("Açıklama", "aciklama", values.get('aciklama'), type="textarea") }}
+  <div class="alert a-warning" data-gate-note hidden>Tehlikeli atık için form fotoğrafı yüklenmeden "Gönder" butonu aktif olmaz.</div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit" data-gate>Gönder</button></div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const sel = document.getElementById("atik-turu"), alan = document.getElementById("tehlikeli-alan");
+  const form = document.getElementById("waste-form");
+  const box = alan.querySelector("[data-upload]");
+  const upd = () => {
+    const hz = sel.selectedOptions[0] && sel.selectedOptions[0].dataset.hazard === "1";
+    alan.hidden = !hz;
+    if (hz) box.setAttribute("data-required", ""); else box.removeAttribute("data-required");
+    window.refreshGates(form);
+  };
+  sel.addEventListener("change", upd); upd();
+})();
+</script>
+{% endblock %}

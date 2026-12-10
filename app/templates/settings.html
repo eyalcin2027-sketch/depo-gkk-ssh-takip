@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><h1>Sistem Ayarları</h1>
+<div class="muted">Henüz kesinleşmemiş kurallar (satın alma Excel sütunları ve eşleştirme anahtarı, doküman eşleştirme kuralı, GKK kriterleri ve ret sonrası seçenekler) ile seçim listeleri burada yapılandırılır. Gerçek örnek dosyalar geldiğinde buradan kesinleştirilecektir. Her değişiklik işlem geçmişine kaydedilir.</div></div></div>
+{% for key, label, value in items %}
+<form method="post" class="panel form" style="max-width:none">
+  {{ m.hidden(ctx) }}<input type="hidden" name="key" value="{{ key }}">
+  <label class="field"><span class="lbl">{{ label }}</span>
+  <textarea name="value" rows="{{ [value.count('\n') + 2, 14]|min }}" style="font-family:monospace;font-size:.85rem" {{ 'readonly' if not can_edit }}>{{ value }}</textarea></label>
+  {% if can_edit %}<button class="btn btn-sm">Kaydet</button>{% endif %}
+</form>
+{% endfor %}
+{% endblock %}

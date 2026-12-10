@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/giden/malzeme/kayitlar">Giden Ürünler / SSH Personeline Malzeme Gönderimi</a></div>
+<h1>Malzeme gönderimi {{ rec_no("MLZ", ms.id) }}</h1></div></div>
+<div class="panel">
+{{ m.dl([("SSH personeli", ms.staff.full_name), ("Gönderim tarihi", ms.ship_date|d), ("Gönderim şekli", ms.method), ("İrsaliye no", ms.waybill_no or None),
+          ("Kaydeden", ms.creator.full_name), ("Kayıt zamanı", ms.created_at|dt), ("Açıklama", ms.note or None)]) }}
+</div>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Stok kodu</th><th>Ürün adı</th><th class="num">Miktar</th></tr></thead><tbody>
+{% for i in ms.items %}<tr><td data-label="Stok kodu">{{ i.stock_code }}</td><td data-label="Ürün adı">{{ i.product_name }}</td><td data-label="Miktar" class="num">{{ i.qty|num }} {{ i.unit }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><div><h1>Ana Panel</h1><div class="muted">{{ today|d }} · Göstergeye tıklayarak ilgili listeyi açabilirsiniz.</div></div></div>
+{% if tiles %}
+<div class="tiles">
+{% for x in tiles %}<a class="tile t-{{ x.c }}" href="{{ x.url }}"><div class="n">{{ x.n }}</div><div class="t">{{ x.t }}</div></a>{% endfor %}
+</div>
+{% else %}<div class="alert a-info">Yetkinize uygun gösterge bulunmuyor. Sol menüden işlem yapabilirsiniz.</div>{% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">Giden Ürünler</div><h1>Hurda Gönderimi</h1></div></div>
+{{ m.tabs(tabs, "yeni") }}
+<form method="post" action="/giden/hurda/yeni" class="panel form" data-price-calc='{{ conv|tojson }}'>
+  {{ m.hidden(ctx, token) }}
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
+  <div class="grid grid-3">
+    {{ m.select("Hurda türü", "tur", types, values.get('tur'), required=True) }}
+    {{ m.field("Miktar", "miktar", values.get('miktar'), required=True, attrs='inputmode="decimal"') }}
+    {{ m.select("Ölçü birimi", "birim", ch.birimler, values.get('birim', 'kg'), required=True) }}
+    {{ m.field("Teslim edilen firma", "firma", values.get('firma'), required=True) }}
+    {{ m.field("Gönderim tarihi", "gonderim_tarihi", values.get('gonderim_tarihi', today), type="date", required=True) }}
+    {{ m.select("Gönderim şekli", "gonderim_sekli", ch.gonderim, values.get('gonderim_sekli'), required=True) }}
+  </div>
+  {% with disposal=False %}{% include "_price.html" %}{% endwith %}
+  <div class="grid grid-2">
+    {{ m.field("Belge numarası", "belge_no", values.get('belge_no')) }}
+    {{ m.field("Açıklama", "aciklama", values.get('aciklama'), type="textarea") }}
+  </div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Gönder</button></div>
+</form>
+{% endblock %}

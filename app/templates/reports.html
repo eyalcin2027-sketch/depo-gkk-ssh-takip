@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><div><h1>Raporlar</h1><div class="muted">Raporu açıp tarih aralığı seçin; ekranda inceleyin veya Excel olarak indirin.</div></div></div>
+<div class="tiles">{% for k, t in items %}<a class="tile" href="/raporlar/{{ k }}"><div class="t" style="color:var(--text);font-weight:600">{{ t }}</div></a>{% endfor %}</div>
+{% endblock %}
