@@ -243,9 +243,6 @@ def test_09_gkk_ya_yalnizca_60(admin):
 
 def test_10_kalan_40_ayri_teslimat(admin):
     l = line("P-1", "1")
-    # fazla teslim engellenir
-    r = receive(admin, l, 41)
-    assert "fazla olamaz" in r.text
     r = receive(admin, l, 40, TODAY)
     insp = q(Inspection, Inspection.order_no == "P-1", Inspection.stock_code == "BR-001")
     assert sorted(i.qty for i in insp) == [40, 60]
@@ -638,6 +635,17 @@ def test_34_excel_raporlari(admin):
 
 
 # =============================================================== 36 çift kayıt
+def test_10b_kalandan_fazla_teslim_alinabilir(admin):
+    l = line("P-3", "2")  # 30 adet
+    r = receive(admin, l, 35)
+    assert "fazla teslim alındı" in r.text
+    l = line("P-3", "2")
+    assert l.received_qty == 35 and l.status == "TESLIM_TAMAM"
+    i = q(Inspection, Inspection.order_no == "P-3", Inspection.stock_code == "BR-001")
+    assert len(i) == 1 and i[0].qty == 35
+    assert "Fazla teslim" in admin.c.get(f"/gelen/satinalma/kalem/{l.id}").text
+
+
 def test_36_ayni_islem_iki_kez_kaydedilmez(admin):
     l = line("P-3", "1")
     tok = admin.token(f"/gelen/satinalma/kalem/{l.id}")

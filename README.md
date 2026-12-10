@@ -20,9 +20,9 @@ python calistir.py
 5. İlk çalıştırmada yönetici parolası `data\canli\ilk_yonetici_parolasi.txt` dosyasına yazılır
    (kullanıcı adı: `yonetici`). Girişten sonra parolayı değiştirip dosyayı silin.
 
-> Telefon kamerasıyla fotoğraf çekme özelliği tarayıcı kuralları gereği **HTTPS** üzerinden yayın yapıldığında
-> tam çalışır. Kalıcı kullanımda uygulamayı şirket içi bir sunucuda HTTPS (ör. IIS/nginx ters vekil) arkasında
-> yayınlayın. HTTPS olmadan da "Galeriden / dosyadan seç" ile yükleme yapılabilir.
+> Fotoğraf alanlarında iki seçenek vardır: "📷 Fotoğraf çek" telefon/tabletin kamerasını doğrudan açar,
+> "🖼 Galeriden / dosyadan seç" ise isteğe bağlı olarak galeriden yükleme sağlar. Kalıcı kullanımda uygulamayı
+> şirket içi bir sunucuda HTTPS (ör. IIS/nginx ters vekil) arkasında yayınlamanız güvenlik için önerilir.
 
 ## Test verisi (demo) – gerçek veriden ayrı
 

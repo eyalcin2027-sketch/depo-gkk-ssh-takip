@@ -131,8 +131,7 @@ async def receive(lid: int, ctx: Ctx = Depends(login_required)):
             raise UserError("Bu sipariş kalemi açık değil; teslim alma yapılamaz.")
         qty = parse_decimal(form.get("miktar"), "Teslim alınan miktar")
         remaining = D(l.order_qty) - D(l.received_qty)
-        if qty > remaining:
-            raise UserError(f"Teslim alınan miktar ({fmt_num(qty)}) kalan miktardan ({fmt_num(remaining)}) fazla olamaz.")
+        over = qty - remaining if qty > remaining else D(0)
         arrival = parse_date(form.get("gelis_tarihi"), "Geliş tarihi")
         method = check_choice(form.get("gelis_sekli"), choices(db)["gelis"], "Geliş şekli")
         d = PurchaseDelivery(line_id=l.id, qty=qty, arrival_date=arrival, arrival_method=method,
@@ -158,10 +157,12 @@ async def receive(lid: int, ctx: Ctx = Depends(login_required)):
     ctx.audit("URUN_KABULU", "purchase_delivery", d.id, rec_no("TES", d.id), None,
               {"siparis": l.order_no, "kalem": l.line_key, "stok_kodu": l.stock_code, "miktar": qty,
                "gelis_tarihi": arrival, "gelis_sekli": method, "irsaliye": d.waybill_no,
-               "toplam_teslim": l.received_qty, "gkk_kaydi": rec_no("GKK", insp.id)})
+               "toplam_teslim": l.received_qty, "fazla_teslim": over, "gkk_kaydi": rec_no("GKK", insp.id)})
     db.commit()
-    return redirect(f"/gelen/satinalma/kalem/{lid}", ctx.request,
-                    f"{fmt_num(qty)} {l.unit} teslim alındı ve {rec_no('GKK', insp.id)} numarasıyla GKK ekranına gönderildi.")
+    msg = f"{fmt_num(qty)} {l.unit} teslim alındı ve {rec_no('GKK', insp.id)} numarasıyla GKK ekranına gönderildi."
+    if over > 0:
+        msg += f" Dikkat: sipariş miktarından {fmt_num(over)} {l.unit} fazla teslim alındı."
+    return redirect(f"/gelen/satinalma/kalem/{lid}", ctx.request, msg, "warning" if over > 0 else "success")
 
 
 # ------------------------------------------------------------------ Excel

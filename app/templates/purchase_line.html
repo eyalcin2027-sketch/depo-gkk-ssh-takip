@@ -8,7 +8,7 @@
 <div class="panel">
 {{ m.dl([("Sipariş no", l.order_no), ("Kalem", l.line_no or l.line_key), ("Tedarikçi", l.supplier), ("Stok kodu", l.stock_code),
          ("Ürün adı", l.stock_name), ("Toplam sipariş", (l.order_qty|num) ~ " " ~ l.unit), ("Toplam teslim alınan", (l.received_qty|num) ~ " " ~ l.unit),
-         ("Kalan", (remaining|num) ~ " " ~ l.unit), ("Termin tarihi", l.due_date|d),
+         ("Kalan", (remaining|num) ~ " " ~ l.unit if remaining >= 0 else "0 " ~ l.unit), ("Fazla teslim", ((0 - remaining)|num) ~ " " ~ l.unit if remaining < 0 else None), ("Termin tarihi", l.due_date|d),
          ("Teknik doküman", link("Dokümanları görüntüle", "/dokuman/siparis/" ~ l.order_no) if ctx.can('dokuman') else None),
          ("Kapatma notu", l.close_note or None)]) }}
 <p class="muted" style="margin-bottom:0">Teslimat durumu ile kalite kontrol durumu ayrı takip edilir. Siparişin tamamının teslim alınması kalite kontrolün tamamlandığı anlamına gelmez.</p>
@@ -20,7 +20,7 @@
   <h2 style="margin-top:0">Teslim al</h2>
   <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur. Teslim alan kullanıcı ({{ user.full_name }}) otomatik kaydedilir.</p>
   <div class="grid grid-3">
-    {{ m.field("Gerçek teslim alınan miktar (" ~ l.unit ~ ")", "miktar", values.get('miktar', ''), required=True, attrs='inputmode="decimal"', help="Kalan: " ~ (remaining|num)) }}
+    {{ m.field("Gerçek teslim alınan miktar (" ~ l.unit ~ ")", "miktar", values.get('miktar', ''), required=True, attrs='inputmode="decimal"', help="Kalan: " ~ (remaining|num) ~ ". Kalandan fazla teslim alınabilir; fazla miktar ayrıca belirtilir.") }}
     {{ m.field("Geliş tarihi", "gelis_tarihi", values.get('gelis_tarihi', today), type="date", required=True) }}
     {{ m.select("Geliş şekli", "gelis_sekli", ch.gelis, values.get('gelis_sekli', ''), required=True) }}
   </div>
