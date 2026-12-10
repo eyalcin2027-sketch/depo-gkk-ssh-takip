@@ -64,9 +64,21 @@ post("/gelen/satinalma/excel", files={"dosya": ("satinalma_TEST.xlsx", O.purchas
 post("/excel/2/tamamla")
 
 
+def photos(n=3):
+    """TEST VERİSİ: gri örnek ürün fotoğrafları."""
+    ids = []
+    for i in range(n):
+        r = c.post("/api/dosya", data={"amac": "urun_foto"}, files={"dosya": (f"TEST_urun_{i + 1}.jpg", O.jpg_bytes())},
+                   headers={"X-CSRF-Token": CS, "Accept": "application/json"})
+        assert r.status_code == 200, r.text
+        ids.append(str(r.json()["id"]))
+    return ids
+
+
 def receive(lid, qty):
     post(f"/gelen/satinalma/kalem/{lid}/teslim", {"form_token": tok(f"/gelen/satinalma/kalem/{lid}"), "miktar": str(qty),
-                                                  "gelis_tarihi": T.isoformat(), "gelis_sekli": "Kargo", "irsaliye": f"IRS-{lid}{qty}"})
+                                                  "gelis_tarihi": T.isoformat(), "gelis_sekli": "Kargo", "irsaliye": f"IRS-{lid}{qty}",
+                                                  "urun_foto": photos()})
 
 
 receive(1, 60)
@@ -103,7 +115,7 @@ post("/kullanicilar/yeni", {"form_token": tok("/kullanicilar/yeni"), "full_name"
                                                                    ("giden.hurda", "olustur")]}})
 post("/gelen/ssh/yeni", {"form_token": tok("/gelen/ssh/yeni"), "musteri": "1", "gonderen": "TEST Müşteri", "urun_kodu": "PRD-77",
                          "urun_adi": "BX-500", "seri_no": "SN-TEST-0001", "gelis_tarihi": (T - timedelta(days=6)).isoformat(),
-                         "gelis_sekli": "Kargo", "seri_dogrulandi": "1"})
+                         "gelis_sekli": "Kargo", "seri_dogrulandi": "1", "urun_foto": photos()})
 for name, hz in (("Karton", ""), ("Plastik", ""), ("Elektronik atık", "1"), ("Atık yağ", "1"), ("Kimyasal atık", "1")):
     post("/tanimlar/atik-turleri/yeni", {"form_token": tok("/tanimlar/atik-turleri/yeni"), "name": name, "is_hazardous": hz})
 for name in ("Alüminyum hurda", "Bakır hurda", "Demir hurda", "Kablo hurda"):

@@ -23,6 +23,7 @@
   </div>
   {{ m.field("İade nedeni (biliniyorsa)", "neden", values.get('neden'), type="textarea") }}
   {{ m.field("Açıklama", "aciklama", values.get('aciklama'), type="textarea") }}
-  <div class="form-actions"><button class="btn btn-primary" type="submit">İadeyi teslim al ve GKK'ya gönder</button></div>
+  {{ m.photo_multi("urun_foto", "urun_foto", "Ürün fotoğrafları", setting(ctx, "gelen_urun_foto_sayisi"), pending_photos or [], help="Ürünü farklı açılardan çekin. Kamera ile tek tek çekebilir veya galeriden birden fazla fotoğraf seçebilirsiniz.") }}
+  <div class="form-actions"><button class="btn btn-primary" type="submit" data-gate>İadeyi teslim al ve GKK'ya gönder</button><span class="muted" data-gate-note hidden>Önce zorunlu ürün fotoğraflarını yükleyin.</span></div>
 </form>
 {% endblock %}

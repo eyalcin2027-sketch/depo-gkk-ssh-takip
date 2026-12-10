@@ -19,6 +19,20 @@ env.filters["dt"] = fmt_dt
 env.globals["rec_no"] = rec_no
 env.globals["ACTIONS"] = ACTIONS
 
+
+def _photos(ctx, entity_type, entity_id):
+    from .files import photos_of
+    return photos_of(ctx.db, entity_type, entity_id)
+
+
+def _setting(ctx, key):
+    from .utils import get_setting
+    return get_setting(ctx.db, key)
+
+
+env.globals["photos"] = _photos
+env.globals["setting"] = _setting
+
 # Durum -> (yazı, renk)
 STATUS = {
     "insp": {"BEKLIYOR": ("Kontrol bekliyor", "yellow"), "KABUL": ("Kabul", "green"),

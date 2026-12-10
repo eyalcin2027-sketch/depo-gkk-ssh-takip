@@ -71,6 +71,7 @@ Windows Görev Zamanlayıcı ile her gece çalıştırılması önerilir.
 | Aynı ad farklı stok kodu | Aynı ürün adı farklı stok koduyla gelirse | uyar: yükleyene satırlar listelenerek uyarı verilir, ikisi de ayrı ürün olarak alınır (Emine kararı) |
 | Ürün ölçü birimi | Ürün Excel sütun başlıkları → birim | Ürün listesindeki BİRİM sütunu; satın alma raporunda birim yoksa ürünün birimi kullanılır |
 | Doküman dosya isimlendirme / arşiv eşleştirme | Teknik doküman otomatik eşleştirme kuralı | Dosya adında stok kodu (ayrı kelime olarak) veya klasör adı = stok kodu. Gerçek imalat dosyalarında stok kodu olmadığı için dosyalar listeden elle ürüne atanır. Dosya adındaki _V02 gibi işaretler revizyon önerisi olarak gösterilir. ZIP ve RAR kabul edilir. |
+| Gelen ürün fotoğrafı | Gelen ürün kabulünde zorunlu en az ürün fotoğrafı sayısı | 3 (satın alma teslim alma, iade ve SSH kabulünde her kayıt için; kamera veya galeriden; SSH etiket fotoğrafı ayrıdır) (Emine kararı) |
 | GKK'da doküman eksikse | "uyar" / "engelle" | uyar (kontrolör dokümansız kontrolü onaylamak zorunda) |
 | Ürüne özel GKK kontrol kriterleri | GKK genel kontrol kriterleri | Boş |
 | GKK ret sonrası süreç | GKK ret sonrası takip seçenekleri | Boş (yalnızca serbest takip notu; otomatik karar yok) |

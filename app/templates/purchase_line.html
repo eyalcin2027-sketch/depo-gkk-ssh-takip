@@ -28,18 +28,20 @@
     {{ m.field("İrsaliye numarası", "irsaliye", values.get('irsaliye', '')) }}
     {{ m.field("Açıklama", "aciklama", values.get('aciklama', ''), type="textarea") }}
   </div>
-  <div class="form-actions"><button class="btn btn-primary" type="submit">Teslim al ve GKK'ya gönder</button></div>
+  {{ m.photo_multi("urun_foto", "urun_foto", "Ürün fotoğrafları", setting(ctx, "gelen_urun_foto_sayisi"), pending_photos or [], help="Ürünü farklı açılardan çekin. Kamera ile tek tek çekebilir veya galeriden birden fazla fotoğraf seçebilirsiniz.") }}
+  <div class="form-actions"><button class="btn btn-primary" type="submit" data-gate>Teslim al ve GKK'ya gönder</button><span class="muted" data-gate-note hidden>Önce zorunlu ürün fotoğraflarını yükleyin.</span></div>
 </form>
 {% endif %}
 
 <h2>Teslimatlar</h2>
-<div class="table-wrap"><table class="tbl"><thead><tr><th>Teslimat no</th><th>Geliş tarihi</th><th class="num">Miktar</th><th>Geliş şekli</th><th>İrsaliye</th><th>Teslim alan</th><th>Kayıt zamanı</th><th>GKK</th><th>Stok girişi</th></tr></thead><tbody>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Teslimat no</th><th>Geliş tarihi</th><th class="num">Miktar</th><th>Geliş şekli</th><th>İrsaliye</th><th>Teslim alan</th><th>Kayıt zamanı</th><th>GKK</th><th>Stok girişi</th><th>Fotoğraflar</th></tr></thead><tbody>
 {% for d in l.deliveries %}
 <tr><td data-label="Teslimat no">{{ rec_no("TES", d.id) }}</td><td data-label="Geliş tarihi">{{ d.arrival_date|d }}</td><td data-label="Miktar" class="num">{{ d.qty|num }} {{ l.unit }}</td>
 <td data-label="Geliş şekli">{{ d.arrival_method }}</td><td data-label="İrsaliye">{{ d.waybill_no or '—' }}</td><td data-label="Teslim alan">{{ d.receiver.full_name }}</td>
 <td data-label="Kayıt zamanı">{{ d.created_at|dt }}</td>
 <td data-label="GKK">{% if d.inspection %}<a href="/gkk/kayit/{{ d.inspection.id }}">{{ rec_no("GKK", d.inspection.id) }}</a> {{ m.cell(badge("insp", d.inspection.status)) }}{% endif %}</td>
-<td data-label="Stok girişi">{% if d.inspection and d.inspection.status in ('KABUL','KISMI') %}{{ m.cell(badge("stock", d.inspection.stock_entry_done)) }}{% else %}—{% endif %}</td></tr>
-{% else %}<tr class="empty"><td colspan="9">Henüz teslimat yok.</td></tr>{% endfor %}
+<td data-label="Stok girişi">{% if d.inspection and d.inspection.status in ('KABUL','KISMI') %}{{ m.cell(badge("stock", d.inspection.stock_entry_done)) }}{% else %}—{% endif %}</td>
+<td data-label="Fotoğraflar">{% set ph = photos(ctx, "purchase_delivery", d.id) %}{% for f in ph %}<a href="/dosya/{{ f.id }}" target="_blank">Foto {{ loop.index }}</a>{{ " " if not loop.last }}{% else %}—{% endfor %}</td></tr>
+{% else %}<tr class="empty"><td colspan="10">Henüz teslimat yok.</td></tr>{% endfor %}
 </tbody></table></div>
 {% endblock %}

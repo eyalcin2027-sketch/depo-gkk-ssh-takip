@@ -10,6 +10,7 @@
          ("Tedarikçi / gönderen", i.counterparty), ("Stok kodu", i.stock_code), ("Ürün adı", i.product_name),
          ("Teslim alınan miktar", (i.qty|num) ~ " " ~ i.unit), ("Geliş tarihi", i.arrival_date|d),
          ("Kayıt", (link("Teslimat kaydı", "/gelen/satinalma/kalem/" ~ i.delivery.line_id) if i.delivery else link("İade kaydı", "/gelen/iade/" ~ i.return_id)))]) }}
+{{ m.photo_gallery(photos(ctx, "purchase_delivery", i.delivery_id) if i.delivery_id else photos(ctx, "return_receipt", i.return_id), "Teslim alırken çekilen ürün fotoğrafları") }}
 </div>
 
 <div class="panel">

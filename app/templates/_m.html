@@ -124,3 +124,26 @@
   {% if help %}<small class="help">{{ help }}</small>{% endif %}
 </div>
 {%- endmacro %}
+
+
+{# Birden çok ürün fotoğrafı: kamera ile tek tek çekim veya galeriden çoklu seçim. Sunucu en az `minimum` adet ister. #}
+{% macro photo_multi(name, purpose, label, minimum=3, existing=[], help="") -%}
+<div class="field upload-box upload-multi{{ ' req' if minimum }}" data-upload-multi data-purpose="{{ purpose }}" data-name="{{ name }}" data-min="{{ minimum }}">
+  <span class="lbl">{{ label }}{% if minimum %} <b class="star">*</b> <span class="muted">(en az {{ minimum }} adet)</span>{% endif %}</span>
+  <div class="upload-buttons">
+    <label class="btn"><input type="file" accept="image/*" capture="environment" hidden data-file> 📷 Fotoğraf çek</label>
+    <label class="btn"><input type="file" accept="image/*" multiple hidden data-file> 🖼 Galeriden seç</label>
+  </div>
+  <ul class="photo-list" data-photo-list>
+    {% for fid in existing if fid %}<li data-id="{{ fid }}"><input type="hidden" name="{{ name }}" value="{{ fid }}"><a href="/dosya/{{ fid }}" target="_blank"><img src="/dosya/{{ fid }}" alt="Ürün fotoğrafı"></a><button type="button" class="btn btn-sm" data-remove aria-label="Fotoğrafı kaldır">✕</button></li>{% endfor %}
+  </ul>
+  <div class="upload-status muted" aria-live="polite" data-count-status></div>
+  {% if help %}<small class="help">{{ help }}</small>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro photo_gallery(files, title="Ürün fotoğrafları") -%}
+{% if files %}<div class="photo-gallery"><div class="lbl">{{ title }} ({{ files|length }})</div>
+  <ul class="photo-list">{% for f in files %}<li><a href="/dosya/{{ f.id }}" target="_blank" title="{{ f.original_name }}"><img src="/dosya/{{ f.id }}" alt="{{ f.original_name }}" loading="lazy"></a></li>{% endfor %}</ul>
+</div>{% endif %}
+{%- endmacro %}

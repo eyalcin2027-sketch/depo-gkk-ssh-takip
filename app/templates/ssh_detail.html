@@ -12,6 +12,7 @@
          ("Şu an kimde", holder), ("Fabrikada kalma süresi", days ~ " gün"), ("Açıklama", r.note or None)]) }}
 {% if r.label_info %}<h3>Etiketteki teknik bilgiler</h3><p style="white-space:pre-wrap">{{ r.label_info }}</p>{% endif %}
 {% if r.label_photo_id %}<h3>Orijinal etiket fotoğrafı</h3><a href="/dosya/{{ r.label_photo_id }}" target="_blank" rel="noopener"><img class="thumb" src="/dosya/{{ r.label_photo_id }}" alt="Etiket fotoğrafı"></a>{% endif %}
+{{ m.photo_gallery(photos(ctx, "ssh_receipt", r.id)) }}
 {% if ocr_fields %}<h3>OCR ile okunan değerler (öneri)</h3><p class="muted">{% for k, v in ocr_fields.items() %}{{ k }}: {{ v }}{{ "; " if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
 

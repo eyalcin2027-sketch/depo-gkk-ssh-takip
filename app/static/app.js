@@ -30,7 +30,9 @@
   function refreshGates(form) {
     if (!form) return;
     const boxes = [...form.querySelectorAll("[data-upload]")].filter(b => b.hasAttribute("data-required") && b.offsetParent !== null);
-    const ok = boxes.every(b => b.querySelector("input[type=hidden]").value);
+    const multis = [...form.querySelectorAll("[data-upload-multi]")].filter(b => b.offsetParent !== null);
+    const ok = boxes.every(b => b.querySelector("input[type=hidden]").value) &&
+      multis.every(b => b.querySelectorAll("[data-photo-list] input[type=hidden]").length >= (parseInt(b.dataset.min, 10) || 0));
     form.querySelectorAll("[data-gate]").forEach(btn => {
       btn.disabled = !ok;
       btn.title = ok ? "" : "Önce zorunlu dosyayı yükleyin";
@@ -80,6 +82,64 @@
       };
       xhr.send(fd);
     }));
+  });
+
+  // Çoklu ürün fotoğrafı: her dosya ayrı yüklenir, listeye eklenir; en az data-min adet gerekir
+  document.querySelectorAll("[data-upload-multi]").forEach(box => {
+    const list = box.querySelector("[data-photo-list]");
+    const status = box.querySelector("[data-count-status]");
+    const min = parseInt(box.dataset.min, 10) || 0;
+    let busy = 0, lastErr = "";
+    const update = () => {
+      const n = list.querySelectorAll("input[type=hidden]").length;
+      let t = n + " fotoğraf yüklendi";
+      if (min) t += n >= min ? " ✔" : " – en az " + min + " gerekli (" + (min - n) + " eksik)";
+      if (busy) t += " · " + busy + " yükleniyor...";
+      if (lastErr) t += " · ✖ " + lastErr;
+      status.textContent = t;
+      status.className = "upload-status " + (n >= min && !lastErr ? "ok" : (lastErr ? "err" : "muted"));
+      refreshGates(box.closest("form"));
+    };
+    const add = (id, url) => {
+      const li = document.createElement("li");
+      li.dataset.id = id;
+      li.innerHTML = '<input type="hidden"><a target="_blank"><img alt="Ürün fotoğrafı"></a>' +
+        '<button type="button" class="btn btn-sm" data-remove aria-label="Fotoğrafı kaldır">✕</button>';
+      const h = li.querySelector("input"); h.name = box.dataset.name; h.value = id;
+      li.querySelector("a").href = url; li.querySelector("img").src = url;
+      list.appendChild(li);
+    };
+    list.addEventListener("click", e => {
+      const b = e.target.closest("[data-remove]");
+      if (b) { b.closest("li").remove(); update(); }
+    });
+    const send = file => new Promise(resolve => {
+      const fd = new FormData();
+      fd.append("dosya", file);
+      fd.append("amac", box.dataset.purpose);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/dosya");
+      xhr.setRequestHeader("X-CSRF-Token", csrf);
+      xhr.setRequestHeader("Accept", "application/json");
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText); } catch (e) {}
+        if (xhr.status === 200 && data.id) add(data.id, "/dosya/" + data.id);
+        else lastErr = file.name + ": " + (data.hata || "yüklenemedi");
+        resolve();
+      };
+      xhr.onerror = () => { lastErr = file.name + ": bağlantı hatası"; resolve(); };
+      xhr.send(fd);
+    });
+    box.querySelectorAll("input[data-file]").forEach(inp => inp.addEventListener("change", async () => {
+      const files = [...(inp.files || [])];
+      inp.value = "";
+      if (!files.length) return;
+      lastErr = "";
+      busy += files.length; update();
+      for (const f of files) { await send(f); busy--; update(); }
+    }));
+    update();
   });
   document.querySelectorAll("form").forEach(refreshGates);
 

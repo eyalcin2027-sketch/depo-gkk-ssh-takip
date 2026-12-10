@@ -37,6 +37,8 @@ async def settings_save(ctx: Ctx = Depends(login_required)):
         return redirect("/ayarlar", ctx.request, f"{SETTING_LABELS.get(key)}: biçim hatalı (beklenen: {type(default).__name__}).", "error")
     if key == "gkk_dokuman_eksik_davranisi" and val not in ("uyar", "engelle"):
         return redirect("/ayarlar", ctx.request, "Değer \"uyar\" veya \"engelle\" olmalıdır.", "error")
+    if key == "gelen_urun_foto_sayisi" and not (0 <= val <= 20):
+        return redirect("/ayarlar", ctx.request, "Değer 0 ile 20 arasında olmalıdır.", "error")
     if key == "urun_ayni_ad_farkli_kod" and val not in ("uyar", "hata"):
         return redirect("/ayarlar", ctx.request, "Değer \"uyar\" veya \"hata\" olmalıdır.", "error")
     if key == "urun_excel_kodsuz_satir" and val not in ("hata", "atla"):

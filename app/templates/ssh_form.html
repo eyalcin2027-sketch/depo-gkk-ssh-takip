@@ -39,7 +39,8 @@
       <div class="field"><span class="lbl">Teslim alan personel</span><input value="{{ user.full_name }}" disabled></div>
     </div>
     {{ m.field("Açıklama", "aciklama", values.get('aciklama'), type="textarea") }}
-    <div class="form-actions"><button class="btn btn-primary" type="submit">SSH ürününü kabul et</button></div>
+    {{ m.photo_multi("urun_foto", "urun_foto", "Ürün fotoğrafları", setting(ctx, "gelen_urun_foto_sayisi"), pending_photos or [], help="Ürünü farklı açılardan çekin. Kamera ile tek tek çekebilir veya galeriden birden fazla fotoğraf seçebilirsiniz.") }}
+    <div class="form-actions"><button class="btn btn-primary" type="submit" data-gate>SSH ürününü kabul et</button><span class="muted" data-gate-note hidden>Önce zorunlu ürün fotoğraflarını yükleyin.</span></div>
   </div>
 </form>
 {% endblock %}

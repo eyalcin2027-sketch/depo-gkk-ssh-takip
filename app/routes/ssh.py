@@ -4,11 +4,11 @@ import json
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 
-from ..files import attach_pending
+from ..files import attach_pending, attach_photos
 from ..models import (Customer, MaterialShipment, MaterialShipmentItem, SshHandover, SshReceipt, SshShipment,
                       StoredFile, User, utcnow)
 from ..security import Ctx, Forbidden, login_required
-from ..utils import UserError, clean, fmt_date, fmt_num, parse_date, rec_no, today_local
+from ..utils import UserError, clean, fmt_date, fmt_num, get_setting, parse_date, rec_no, today_local
 from ..web import C, Listing, R, badge, date_range, link, redirect, render
 from .common import check_choice, choices, get_or_404, read_form
 
@@ -68,11 +68,12 @@ def home(ctx: Ctx = Depends(login_required)):
     return redirect("/gelen/ssh/yeni" if ctx.can("gelen.ssh", "olustur") else "/gelen/ssh/kayitlar")
 
 
-def _form(ctx, token, values=None, error=None):
+def _form(ctx, token, values=None, error=None, pending_photos=None):
     customers = ctx.db.execute(select(Customer).where(Customer.is_active.is_(True)).order_by(Customer.name)).scalars().all()
     return render(ctx, "ssh_form.html", title="SSH Servis Ürünleri", tabs=IN_TABS, token=token, values=values or {},
                   ch=choices(ctx.db), customers=[(c.id, c.name) for c in customers],
-                  today=today_local().isoformat(), error=error)
+                  today=today_local().isoformat(), error=error,
+                  pending_photos=pending_photos or [])
 
 
 @router.get("/gelen/ssh/yeni")
@@ -123,16 +124,18 @@ async def create(ctx: Ctx = Depends(login_required)):
         sf = attach_pending(db, form.get("etiket_foto"), "ssh_etiket", ctx.user.id, "ssh_receipt", r.id)
         if sf:
             r.label_photo_id = sf.id
+        photos = attach_photos(db, form, "urun_foto", ctx.user.id, "ssh_receipt", r.id,
+                               get_setting(db, "gelen_urun_foto_sayisi"))
         db.flush()
     except UserError as e:
         db.rollback()
         values.pop("etiket_foto", None)
-        return _form(ctx, form.get("form_token"), values, str(e))
+        return _form(ctx, form.get("form_token"), values, str(e), form.getlist("urun_foto"))
     ocr_fields = json.loads(r.ocr_fields_json or "{}")
     ctx.audit("URUN_KABULU", "ssh_receipt", r.id, ssh_no(r), None,
               {"kategori": "SSH", "musteri": cust.name, "urun_kodu": r.product_code, "seri_no": r.serial_no,
                "ocr_seri_no": ocr_fields.get("seri_no"), "seri_no_dogrulandi": True, "gelis_tarihi": arrival,
-               "etiket_fotografi": bool(r.label_photo_id)})
+               "etiket_fotografi": bool(r.label_photo_id), "urun_fotografi": len(photos)})
     db.commit()
     return redirect(f"/ssh/kayit/{r.id}", ctx.request, f"SSH ürünü {ssh_no(r)} numarasıyla kabul edildi.")
 

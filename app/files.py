@@ -24,6 +24,7 @@ PURPOSES = {
     "atik_belge": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "hurda_belge": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "gkk_foto": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
+    "urun_foto": (IMAGE_EXT, "Ürün fotoğrafı"),
 }
 
 MAGIC = {
@@ -121,3 +122,30 @@ def attach_pending(db, file_id, purpose, user_id, entity_type, entity_id, requir
     sf.entity_type = entity_type
     sf.entity_id = entity_id
     return sf
+
+
+def attach_photos(db, form, name, user_id, entity_type, entity_id, minimum):
+    """Gelen ürün fotoğraflarını kayda bağlar. En az `minimum` farklı fotoğraf zorunludur (sunucu kontrolü)."""
+    from .models import Attachment
+    ids = []
+    for v in form.getlist(name):
+        if v and v not in ids:
+            ids.append(v)
+    if len(ids) < minimum:
+        raise UserError(f"Her ürün için en az {minimum} ürün fotoğrafı yüklenmelidir (yüklenen: {len(ids)}).")
+    if len(ids) > 30:
+        raise UserError("En fazla 30 ürün fotoğrafı yüklenebilir.")
+    out = []
+    for fid in ids:
+        sf = attach_pending(db, fid, "urun_foto", user_id, entity_type, entity_id, required=True)
+        db.add(Attachment(entity_type=entity_type, entity_id=entity_id, file_id=sf.id))
+        out.append(sf)
+    return out
+
+
+def photos_of(db, entity_type, entity_id):
+    from sqlalchemy import select
+    from .models import Attachment
+    return db.execute(select(StoredFile).join(Attachment, Attachment.file_id == StoredFile.id)
+                      .where(Attachment.entity_type == entity_type, Attachment.entity_id == entity_id,
+                             StoredFile.purpose == "urun_foto").order_by(StoredFile.id)).scalars().all()

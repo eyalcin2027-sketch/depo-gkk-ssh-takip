@@ -2,9 +2,10 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy import or_, select
 
+from ..files import attach_photos
 from ..models import Customer, Inspection, Product, ReturnReceipt
 from ..security import Ctx, login_required
-from ..utils import UserError, clean, fmt_date, fmt_num, parse_date, parse_decimal, rec_no, today_local
+from ..utils import UserError, clean, fmt_date, fmt_num, get_setting, parse_date, parse_decimal, rec_no, today_local
 from ..web import C, Listing, R, badge, date_range, link, redirect, render
 from .common import check_choice, choices, get_or_404, read_form
 from .gkk import insp_cols, insp_rows, insp_search, insp_sort
@@ -47,10 +48,11 @@ def home(ctx: Ctx = Depends(login_required)):
     return redirect("/gelen/iade/yeni" if ctx.can("gelen.iade", "olustur") else "/gelen/iade/kayitlar")
 
 
-def _form(ctx, token, values=None, error=None):
+def _form(ctx, token, values=None, error=None, pending_photos=None):
     customers = ctx.db.execute(select(Customer.name).where(Customer.is_active.is_(True)).order_by(Customer.name)).scalars().all()
     return render(ctx, "return_form.html", title="İade Ürünleri", tabs=TABS, token=token, values=values or {},
-                  ch=choices(ctx.db), customers=customers, today=today_local().isoformat(), error=error)
+                  ch=choices(ctx.db), customers=customers, today=today_local().isoformat(), error=error,
+                  pending_photos=pending_photos or [])
 
 
 @router.get("/gelen/iade/yeni")
@@ -82,16 +84,18 @@ async def create(ctx: Ctx = Depends(login_required)):
                           note=clean(form.get("aciklama"), 4000), received_by=ctx.user.id)
         db.add(r)
         db.flush()
+        photos = attach_photos(db, form, "urun_foto", ctx.user.id, "return_receipt", r.id,
+                               get_setting(db, "gelen_urun_foto_sayisi"))
         insp = Inspection(source="IADE", return_id=r.id, product_id=p.id, stock_code=p.stock_code, product_name=p.name,
                           counterparty=who, qty=qty, unit=unit, arrival_date=arrival)
         db.add(insp)
         db.flush()
     except UserError as e:
         db.rollback()
-        return _form(ctx, form.get("form_token"), dict(form), str(e))
+        return _form(ctx, form.get("form_token"), dict(form), str(e), form.getlist("urun_foto"))
     ctx.audit("URUN_KABULU", "return_receipt", r.id, rec_no("IAD", r.id), None,
               {"kategori": "İade", "iade_eden": who, "stok_kodu": p.stock_code, "miktar": qty, "gelis_tarihi": arrival,
-               "gkk_kaydi": rec_no("GKK", insp.id)})
+               "gkk_kaydi": rec_no("GKK", insp.id), "urun_fotografi": len(photos)})
     db.commit()
     return redirect(f"/gelen/iade/{r.id}", ctx.request,
                     f"İade kaydedildi ve {rec_no('GKK', insp.id)} numarasıyla GKK ekranına gönderildi.")

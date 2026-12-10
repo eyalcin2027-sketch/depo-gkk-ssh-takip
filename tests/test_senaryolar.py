@@ -227,11 +227,20 @@ def test_06_satinalma_excel_aktarim(admin):
     assert line("P-3", "1").stock_code == "00123"
 
 
-def receive(w, l, qty, d=None):
+def photos(w, n=3):
+    ids = []
+    for i in range(n):
+        r = w.upload("urun_foto", f"urun_{i + 1}.jpg", O.jpg_bytes())
+        assert r.status_code == 200, r.text
+        ids.append(str(r.json()["id"]))
+    return ids
+
+
+def receive(w, l, qty, d=None, foto=3):
     tok = w.token(f"/gelen/satinalma/kalem/{l.id}")
     return w.post(f"/gelen/satinalma/kalem/{l.id}/teslim",
                   data={"form_token": tok, "miktar": str(qty), "gelis_tarihi": (d or TODAY).isoformat(),
-                        "gelis_sekli": "Kargo", "irsaliye": f"IRS-{qty}"})
+                        "gelis_sekli": "Kargo", "irsaliye": f"IRS-{qty}", "urun_foto": photos(w, foto)})
 
 
 def test_07_100_adetten_60_teslim(admin):
@@ -406,7 +415,7 @@ def test_20_iade_gkk_ya_duser(admin):
     tok = admin.token("/gelen/iade/yeni")
     r = admin.post("/gelen/iade/yeni", data={"form_token": tok, "iade_eden": "Müşteri X", "stok_kodu": "KS-200 – Kasa gövde",
                                               "miktar": "3", "birim": "Adet", "gelis_tarihi": TODAY.isoformat(),
-                                              "gelis_sekli": "Kargo", "neden": "Hasarlı"})
+                                              "gelis_sekli": "Kargo", "neden": "Hasarlı", "urun_foto": photos(admin)})
     ret = one(ReturnReceipt)
     i = one(Inspection, Inspection.return_id == ret.id)
     assert i.status == "BEKLIYOR" and i.source == "IADE"
@@ -414,7 +423,8 @@ def test_20_iade_gkk_ya_duser(admin):
     # pasif ürün iade edilemez
     tok = admin.token("/gelen/iade/yeni")
     r = admin.post("/gelen/iade/yeni", data={"form_token": tok, "iade_eden": "X", "stok_kodu": "MLZ-2", "miktar": "1",
-                                              "gelis_tarihi": TODAY.isoformat(), "gelis_sekli": "Kargo"})
+                                              "gelis_tarihi": TODAY.isoformat(), "gelis_sekli": "Kargo",
+                                              "urun_foto": photos(admin)})
     assert "pasif" in r.text
     assert len(q(ReturnReceipt)) == 1
 
@@ -466,7 +476,7 @@ def test_22_seri_no_manuel_dogrulama(admin):
     base = {"musteri": str(cust), "gonderen": "ABC Enerji", "urun_kodu": "PRD-77", "urun_adi": "BX-500",
             "seri_no": "SN123456", "uretim_tarihi": "05.2025", "gelis_tarihi": (TODAY - timedelta(days=7)).isoformat(),
             "gelis_sekli": "Kargo", "etiket_foto": str(S["label_fid"]), "ocr_metin": S["ocr"].get("metin", ""),
-            "ocr_alanlar": "{}"}
+            "ocr_alanlar": "{}", "urun_foto": photos(admin)}
     tok = admin.token("/gelen/ssh/yeni")
     r = admin.post("/gelen/ssh/yeni", data={"form_token": tok, **base})
     assert "doğrulanmadan" in r.text
@@ -663,7 +673,8 @@ def test_10b_kalandan_fazla_teslim_alinabilir(admin):
 def test_36_ayni_islem_iki_kez_kaydedilmez(admin):
     l = line("P-3", "1")
     tok = admin.token(f"/gelen/satinalma/kalem/{l.id}")
-    data = {"form_token": tok, "miktar": "2", "gelis_tarihi": TODAY.isoformat(), "gelis_sekli": "Kargo"}
+    data = {"form_token": tok, "miktar": "2", "gelis_tarihi": TODAY.isoformat(), "gelis_sekli": "Kargo",
+            "urun_foto": photos(admin)}
     admin.post(f"/gelen/satinalma/kalem/{l.id}/teslim", data=data)
     r = admin.post(f"/gelen/satinalma/kalem/{l.id}/teslim", data=data)
     assert "zaten kaydedildi" in r.text
@@ -785,3 +796,39 @@ def test_tablo_excel_ve_yetki(admin):
     assert r.status_code == 403
     r = admin.c.post("/api/tablo-excel", json=body, headers={"Accept": "application/json"})
     assert r.status_code == 403, "CSRF olmadan indirilemez"
+
+
+
+# =============================================================== ek: gelen ürünlerde en az 3 ürün fotoğrafı
+def test_gelen_urunde_uc_fotograf_zorunlu(admin):
+    from app.models import Attachment
+    l = line("P-3", "1")
+    before = line("P-3", "1").received_qty
+    r = receive(admin, l, 1, foto=2)
+    assert "en az 3 ürün fotoğrafı" in r.text
+    assert line("P-3", "1").received_qty == before, "Fotoğraf eksikse teslim kaydedilmez"
+    assert "data-photo-list" in r.text and r.text.count('<input type="hidden" name="urun_foto"') == 2, "Yüklenen fotoğraflar formda korunur"
+    r = receive(admin, l, 1, foto=3)
+    assert "teslim alındı" in r.text
+    d = q(PurchaseDelivery, PurchaseDelivery.line_id == l.id)[-1]
+    att = q(Attachment, Attachment.entity_type == "purchase_delivery", Attachment.entity_id == d.id)
+    assert len(att) == 3
+    i = one(Inspection, Inspection.delivery_id == d.id)
+    page = admin.c.get(f"/gkk/kayit/{i.id}").text
+    assert "Teslim alırken çekilen ürün fotoğrafları (3)" in page
+    # aynı fotoğraf iki kayda bağlanamaz
+    tok = admin.token("/gelen/iade/yeni")
+    r = admin.post("/gelen/iade/yeni", data={"form_token": tok, "iade_eden": "Y", "stok_kodu": "KS-200", "miktar": "1",
+                                              "gelis_tarihi": TODAY.isoformat(), "gelis_sekli": "Kargo",
+                                              "urun_foto": [str(a.file_id) for a in att]})
+    assert "başka bir kayda bağlanmış" in r.text
+    # SSH kabulünde de zorunlu; etiket fotoğrafı bunlardan ayrıdır
+    tok = admin.token("/gelen/ssh/yeni")
+    r = admin.post("/gelen/ssh/yeni", data={"form_token": tok, "musteri": "1", "gonderen": "Z", "urun_kodu": "A",
+                                             "urun_adi": "B", "seri_no": "SN-FOTO-1", "gelis_tarihi": TODAY.isoformat(),
+                                             "gelis_sekli": "Kargo", "seri_dogrulandi": "1"})
+    assert "en az 3 ürün fotoğrafı" in r.text
+    assert not q(SshReceipt, SshReceipt.serial_no == "SN-FOTO-1")
+    # yalnızca resim kabul edilir
+    r = admin.upload("urun_foto", "belge.pdf", O.pdf_bytes())
+    assert r.status_code == 400

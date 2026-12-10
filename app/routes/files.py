@@ -15,6 +15,7 @@ UPLOAD_PERMS = {
     "atik_belge": [("giden.atik", "olustur")],
     "hurda_belge": [("giden.hurda", "olustur")],
     "gkk_foto": [("gkk.bekleyen", "belge")],
+    "urun_foto": [("gelen.satinalma", "olustur"), ("gelen.iade", "olustur"), ("gelen.ssh", "olustur")],
 }
 
 GKK_VIEW = [("gkk.bekleyen", "goruntule"), ("gkk.kabul", "goruntule"), ("gkk.kismi", "goruntule"),
@@ -31,6 +32,8 @@ VIEW_PERMS = {
     "atik_belge": [("giden.atik", "goruntule"), ("rapor.atik", "goruntule")],
     "hurda_belge": [("giden.hurda", "goruntule"), ("rapor.hurda", "goruntule")],
     "gkk_foto": GKK_VIEW + [("gelen.satinalma", "goruntule"), ("gelen.iade", "goruntule"), ("rapor.uygunsuz", "goruntule")],
+    "urun_foto": GKK_VIEW + SSH_VIEW + [("gelen.satinalma", "goruntule"), ("gelen.iade", "goruntule"),
+                                        ("rapor.gelen", "goruntule"), ("rapor.uygunsuz", "goruntule")],
 }
 
 

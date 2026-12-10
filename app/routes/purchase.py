@@ -2,11 +2,11 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy import and_, or_, select
 
-from ..files import store_upload
+from ..files import attach_photos, store_upload
 from ..models import ExcelUpload, Inspection, PurchaseDelivery, PurchaseLine, utcnow
 from ..security import Ctx, login_required
 from ..services import purchase_excel
-from ..utils import D, UserError, clean, fmt_date, fmt_num, parse_date, parse_decimal, rec_no, today_local
+from ..utils import D, UserError, clean, fmt_date, fmt_num, get_setting, parse_date, parse_decimal, rec_no, today_local
 from ..web import C, Listing, R, badge, date_range, link, redirect, render
 from .common import check_choice, choices, get_or_404, read_form
 from .gkk import insp_cols, insp_rows, insp_search, insp_sort
@@ -138,6 +138,9 @@ async def receive(lid: int, ctx: Ctx = Depends(login_required)):
                              waybill_no=clean(form.get("irsaliye"), 100), note=clean(form.get("aciklama"), 4000),
                              received_by=ctx.user.id)
         db.add(d)
+        db.flush()
+        photos = attach_photos(db, form, "urun_foto", ctx.user.id, "purchase_delivery", d.id,
+                               get_setting(db, "gelen_urun_foto_sayisi"))
         l.received_qty = D(l.received_qty) + qty
         if D(l.received_qty) >= D(l.order_qty):
             l.status = "TESLIM_TAMAM"
@@ -153,11 +156,13 @@ async def receive(lid: int, ctx: Ctx = Depends(login_required)):
         l = get_or_404(db, PurchaseLine, lid)
         return render(ctx, "purchase_line.html", title=f"Sipariş {l.order_no} – {l.stock_code}", l=l,
                       st=line_status(l), remaining=D(l.order_qty) - D(l.received_qty), ch=choices(db),
-                      token=form.get("form_token"), today=today_local().isoformat(), values=dict(form), error=str(e))
+                      token=form.get("form_token"), today=today_local().isoformat(), values=dict(form), error=str(e),
+                      pending_photos=form.getlist("urun_foto"))
     ctx.audit("URUN_KABULU", "purchase_delivery", d.id, rec_no("TES", d.id), None,
               {"siparis": l.order_no, "kalem": l.line_key, "stok_kodu": l.stock_code, "miktar": qty,
                "gelis_tarihi": arrival, "gelis_sekli": method, "irsaliye": d.waybill_no,
-               "toplam_teslim": l.received_qty, "fazla_teslim": over, "gkk_kaydi": rec_no("GKK", insp.id)})
+               "toplam_teslim": l.received_qty, "fazla_teslim": over, "gkk_kaydi": rec_no("GKK", insp.id),
+               "urun_fotografi": len(photos)})
     db.commit()
     msg = f"{fmt_num(qty)} {l.unit} teslim alındı ve {rec_no('GKK', insp.id)} numarasıyla GKK ekranına gönderildi."
     if over > 0:
