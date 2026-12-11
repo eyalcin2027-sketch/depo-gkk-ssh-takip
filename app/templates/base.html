@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ title or "Ana Panel" }}{% endblock %} · Solion Gelen-Giden Ürün Takip Sistemi</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css?v=5">
+<link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body class="{{ 'has-side' if user }}" data-csrf="{{ csrf }}">
 {% if demo %}<div class="demo-band">TEST VERİSİ<span class="long"> – Bu ekrandaki kayıtlar deneme amaçlıdır, gerçek operasyon verisi değildir.</span></div>{% endif %}
 {% if user %}
 <header class="topbar">
   <button class="menu-btn" type="button" aria-label="Menüyü aç" data-menu-toggle>☰</button>
-  <a class="brand" href="/"><img src="/static/solion-logo.png" alt="Solion" class="brand-logo"><span class="brand-text">Gelen-Giden Ürün Takip Sistemi</span></a>
+  <a class="brand" href="/"><img src="/static/solion-logo.png?v=2" alt="Solion" class="brand-logo" width="146" height="29"><span class="brand-text">Gelen-Giden Ürün Takip Sistemi</span></a>
   <div class="top-user">
     <span class="uname">{{ user.full_name }}</span>
     <a class="btn btn-sm btn-ghost" href="/parola">Parola</a>

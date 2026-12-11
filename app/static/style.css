@@ -25,7 +25,7 @@ body:not(.has-side) .demo-band ~ .content { padding-top: 46px; }
 .demo-band + .topbar { top: 26px; }
 .brand { font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand:hover { text-decoration: none; }
-.brand-logo { height: 30px; width: auto; display: block; }
+.brand-logo { height: 29px; width: 146px; display: block; }
 .brand-text { font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--line); padding-left: 10px; }
 .top-user { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .menu-btn { display: none; font-size: 22px; background: none; border: 0; padding: 6px 10px; cursor: pointer; }
@@ -173,7 +173,7 @@ pre.json { background: #f8fafc; border: 1px solid var(--line); padding: 10px; bo
   .content { padding: 14px 12px 70px; }
   .top-user .uname { display: none; }
   .brand-text { display: none; }
-  .brand-logo { height: 26px; }
+  .brand-logo { height: 29px; width: 146px; }
   .demo-band .long { display: none; }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
   .btn { min-height: 44px; padding: 9px 14px; }
@@ -205,7 +205,7 @@ pre.json { background: #f8fafc; border: 1px solid var(--line); padding: 10px; bo
 .photo-gallery { margin: 8px 0; }
 .photo-list .file-icon { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: 36px; }
 .photo-gallery .lbl { font-weight: 600; font-size: 13px; color: var(--muted); }
-.login-logo { height: 44px; width: auto; display: block; margin-bottom: 10px; }
+.login-logo { height: 29px; width: 146px; display: block; margin: 0 0 14px; }
 .history { border: 1px solid var(--line); border-radius: var(--radius); background: #fff; padding: 8px 12px; margin-bottom: 8px; }
 .history > summary { cursor: pointer; padding: 4px 0; }
 .timeline { list-style: none; margin: 8px 0 6px; padding: 0 0 0 14px; border-left: 3px solid #dbe3ee; }
