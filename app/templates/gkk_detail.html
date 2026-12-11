@@ -10,8 +10,8 @@
          ("Tedarikçi / gönderen", i.counterparty), ("Stok kodu", i.stock_code), ("Ürün adı", i.product_name),
          ("Teslim alınan miktar", (i.qty|num) ~ " " ~ i.unit), ("Geliş tarihi", i.arrival_date|d),
          ("Kayıt", (link("Teslimat kaydı", "/gelen/satinalma/kalem/" ~ i.delivery.line_id) if i.delivery else link("İade kaydı", "/gelen/iade/" ~ i.return_id)))]) }}
-{{ m.photo_gallery(photos(ctx, "purchase_delivery", i.delivery_id) if i.delivery_id else photos(ctx, "return_receipt", i.return_id), "Teslim alırken çekilen ürün fotoğrafları") }}
 </div>
+<div class="panel"><h2 style="margin-top:0">Malzeme geçmişi</h2>{{ m.material_history(i, open=True) }}</div>
 
 <div class="panel">
   <h2 style="margin-top:0">Teknik dokümanlar</h2>
@@ -75,17 +75,10 @@
   </fieldset>{% endif %}
   {{ m.field("Uygunsuzluk açıklaması", "uygunsuzluk", type="textarea", help="Ret veya kısmi kabulde uygunsuzluğu açıklayın.") }}
   {% if can_upload %}
-  <div class="field upload-box"><span class="lbl">Uygunsuzluk fotoğrafı veya belge</span>
-    <div class="upload-buttons">
-      <label class="btn"><input type="file" name="kamera" accept="image/*" capture="environment" hidden> 📷 Fotoğraf çek</label>
-      <label class="btn"><input type="file" name="fotograflar" accept="image/*,application/pdf" multiple hidden> 🖼 Galeriden / dosyadan seç</label>
-    </div>
-    <div class="muted" id="secilen-dosyalar">Dosya seçilmedi.</div>
-    <small class="help">Dosyalar "Sonucu kaydet" ile birlikte yüklenir. Kayıt tamamlandı mesajı görünmeden yükleme tamamlanmış sayılmaz.</small>
-  </div>
+  {{ m.photo_multi("gkk_foto", "gkk_foto", "Kontrol / uygunsuzluk fotoğrafları veya belge", 0, accept="image/*,application/pdf", help="Fotoğraflar seçildiği anda yüklenir; kayıtta hata çıksa bile kaybolmaz. Ret ve uygunsuzluk fotoğrafları malzemenin geçmiş kaydında görünür.") }}
   {% endif %}
   {% if not rev or not files %}
-    {% if doc_rule != 'engelle' %}<label class="check"><input type="checkbox" name="dokuman_yok_onay" value="1" required> <span>Teknik doküman olmadan kontrol yaptığımı onaylıyorum.</span></label>{% endif %}
+    {% if doc_rule != 'engelle' %}<label class="check"><input type="checkbox" name="dokuman_yok_onay" value="1" required data-no-draft> <span>Teknik doküman olmadan kontrol yaptığımı onaylıyorum.</span></label>{% endif %}
   {% endif %}
   <div class="form-actions"><button class="btn btn-primary" type="submit" {{ 'disabled' if (not rev or not files) and doc_rule == 'engelle' }}>Sonucu kaydet</button></div>
 </form>
@@ -98,16 +91,15 @@
 (function(){
   const f = document.getElementById("gkk-form"); if (!f) return;
   const alan = document.getElementById("kismi-alan");
-  f.querySelectorAll("input[name=sonuc]").forEach(r => r.addEventListener("change", () => {
-    const k = f.querySelector("input[name=sonuc]:checked").value === "KISMI";
+  const sync = () => {
+    const c = f.querySelector("input[name=sonuc]:checked");
+    const k = !!c && c.value === "KISMI";
     alan.hidden = !k;
     alan.querySelectorAll("input").forEach(i => i.required = k);
-  }));
-  const list = document.getElementById("secilen-dosyalar");
-  f.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", () => {
-    const names = [...f.querySelectorAll("input[type=file]")].flatMap(i => [...i.files].map(x => x.name));
-    list.textContent = names.length ? "Seçilen: " + names.join(", ") : "Dosya seçilmedi.";
-  }));
+  };
+  f.querySelectorAll("input[name=sonuc]").forEach(r => r.addEventListener("change", sync));
+  document.addEventListener("form-restored", sync);
+  sync();
 })();
 </script>
 {% endblock %}

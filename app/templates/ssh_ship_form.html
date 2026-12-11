@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_m.html" as m with context %}
 {% block content %}
-<div class="page-head"><div><div class="crumb">Giden Ürünler</div><h1>SSH Ürün Gönderimi</h1></div></div>
+<div class="page-head"><div><div class="crumb">SSH / Giden</div><h1>SSH Ürün Gönderimi</h1></div></div>
 {{ m.tabs(tabs, "yeni") }}
 <form method="get" class="panel form">
   {{ m.select("Gönderilecek açık SSH kaydı", "kayit", opts, sel.id if sel else '', required=True, attrs='onchange="this.form.submit()"', help="Yalnızca açık (gönderilmemiş) SSH kayıtları listelenir.") }}

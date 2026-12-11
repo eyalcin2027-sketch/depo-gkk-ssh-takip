@@ -4,7 +4,7 @@ import json
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 
-from ..files import store_upload
+from ..files import attach_photos, store_upload
 from ..models import Attachment, Inspection, utcnow
 from ..security import Ctx, Forbidden, login_required
 from ..services.docs import required_revision
@@ -64,6 +64,11 @@ def insp_rows(ctx, items, mode="genel"):
                       badge("insp", i.status), fmt_dt(i.inspected_at) if i.inspected_at else None]
             if mode in ("stok", "genel"):
                 cells.append(stock_cell(ctx, i))
+            if mode == "genel":
+                rc = i.delivery if i.delivery_id else i.return_receipt
+                cells += [rc.receiver.full_name if rc else None, i.inspector.full_name if i.inspector else None,
+                          i.revision_label or ("Dokümansız (onaylı)" if i.docs_missing_ack else None),
+                          photo_count(ctx.db, i)]
         rows.append(R(cells, "row-red" if i.status == "RET" else ("row-yellow" if i.status == "BEKLIYOR" else "")))
     return rows
 
@@ -77,7 +82,20 @@ def insp_cols(mode="genel"):
         cols += [C("Kabul", num=True), C("Ret", num=True), C("Sonuç"), C("Kontrol tarihi", "kontrol")]
         if mode in ("stok", "genel"):
             cols.append(C("Stok girişi"))
+        if mode == "genel":
+            cols += [C("Teslim alan"), C("Kontrol eden"), C("Kullanılan doküman"), C("Fotoğraf", num=True)]
     return cols
+
+
+def photo_count(db, i):
+    from sqlalchemy import func
+    ent = [("inspection", i.id), ("purchase_delivery", i.delivery_id) if i.delivery_id else ("return_receipt", i.return_id)]
+    n = 0
+    for t, eid in ent:
+        if eid:
+            n += db.execute(select(func.count()).select_from(Attachment)
+                            .where(Attachment.entity_type == t, Attachment.entity_id == eid)).scalar()
+    return n
 
 
 def _list(ctx, page_key, title, where, mode, default_sort="-no", intro=""):
@@ -174,7 +192,7 @@ async def decide(iid: int, ctx: Ctx = Depends(login_required)):
             acc = parse_decimal(form.get("kabul_miktar"), "Kabul edilen miktar")
             rej = parse_decimal(form.get("ret_miktar"), "Reddedilen miktar")
             if acc + rej != qty:
-                raise UserError(f"Kabul ve ret miktarlarının toplamı ({acc + rej}) kontrol edilen miktara ({qty}) eşit olmalıdır.")
+                raise UserError(f"Kabul ve ret miktarlarının toplamı ({fmt_num(acc + rej)}) kontrol edilen miktara ({fmt_num(qty)}) eşit olmalıdır.")
         else:
             raise UserError("Lütfen kontrol sonucunu seçin: Kabul, Kısmi kabul veya Ret.")
         rev, _ = required_revision(db, i)
@@ -193,10 +211,13 @@ async def decide(iid: int, ctx: Ctx = Depends(login_required)):
             raise UserError("Tek seferde en fazla 10 dosya yüklenebilir.")
         if files and not ctx.can("gkk.bekleyen", "belge"):
             raise Forbidden()
+        if form.getlist("gkk_foto") and not ctx.can("gkk.bekleyen", "belge"):
+            raise Forbidden()
         for f in files:
             sf = await store_upload(db, f, "gkk_foto", ctx.user.id)
             sf.entity_type, sf.entity_id = "inspection", i.id
             db.add(Attachment(entity_type="inspection", entity_id=i.id, file_id=sf.id))
+        files = files + attach_photos(db, form, "gkk_foto", ctx.user.id, "inspection", i.id, 0, purpose="gkk_foto")
         i.status, i.accepted_qty, i.rejected_qty = result, acc, rej
         i.inspector_id, i.inspected_at = ctx.user.id, utcnow()
         i.nonconformity_note = clean(form.get("uygunsuzluk"), 4000)

@@ -2,7 +2,8 @@
 {% block title %}Giriş{% endblock %}
 {% block content %}
 <div class="login-box panel">
-  <h1>Depo · GKK · SSH Yönetim Sistemi</h1>
+  <img src="/static/solion-logo.png" alt="Solion" class="login-logo">
+  <h1>Solion Gelen-Giden Ürün Takip Sistemi</h1>
   <p class="muted">Devam etmek için giriş yapın.</p>
   <form method="post" action="/giris" class="form">
     <input type="hidden" name="sonra" value="{{ sonra }}">

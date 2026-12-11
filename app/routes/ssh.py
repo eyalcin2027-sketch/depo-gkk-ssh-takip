@@ -151,7 +151,7 @@ def in_records(ctx: Ctx = Depends(login_required)):
         stmt = stmt.where(SshReceipt.status == "GONDERILDI")
     stmt = date_range(ctx.request, stmt, SshReceipt.arrival_date)
     lst = Listing(ctx.request, stmt, RECEIPT_SORT, "-no", RECEIPT_SEARCH, db=ctx.db)
-    return render(ctx, "list.html", title="SSH Servis Ürünleri", crumb="Gelen Ürünler", tabs=IN_TABS, tab_active="kayit",
+    return render(ctx, "list.html", title="SSH Servis Ürünleri", crumb="SSH / Gelen", tabs=IN_TABS, tab_active="kayit",
                   lst=lst, cols=RECEIPT_COLS, rows=receipt_rows(lst.items), date_filter=True,
                   search_ph="Ürün kodu, model, seri no, gönderen",
                   filters=[("durum", "Durum", [("acik", "Açık (fabrikada / personelde)"), ("gonderildi", "Gönderildi")])])

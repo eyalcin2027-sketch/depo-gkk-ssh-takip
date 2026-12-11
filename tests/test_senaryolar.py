@@ -832,3 +832,38 @@ def test_gelen_urunde_uc_fotograf_zorunlu(admin):
     # yalnızca resim kabul edilir
     r = admin.upload("urun_foto", "belge.pdf", O.pdf_bytes())
     assert r.status_code == 400
+
+
+# =============================================================== ek: malzeme geçmişi, menü ve isim
+def test_malzeme_gecmisi_ret_fotograflari(admin):
+    l = line("P-3", "1")
+    d = q(PurchaseDelivery, PurchaseDelivery.line_id == l.id)[-1]
+    i = one(Inspection, Inspection.delivery_id == d.id)
+    ids = []
+    for n in range(2):
+        r = admin.upload("gkk_foto", f"uygunsuz_{n}.jpg", O.jpg_bytes())
+        ids.append(str(r.json()["id"]))
+    r = admin.post(f"/gkk/kayit/{i.id}/sonuc", data={"sonuc": "RET", "version": str(i.version), "uygunsuzluk": "Çizik",
+                                                    "dokuman_yok_onay": "1", "gkk_foto": ids})
+    i = one(Inspection, Inspection.id == i.id)
+    assert i.status == "RET"
+    for url in [f"/gelen/satinalma/kalem/{l.id}", f"/gkk/kayit/{i.id}", f"/tanimlar/urunler/{l.product_id}"]:
+        page = admin.c.get(url).text
+        assert "Malzeme geçmişi" in page, url
+        assert "Kontrol / ret / uygunsuzluk fotoğrafları (2)" in page, url
+        assert "Teslim alırken çekilen ürün fotoğrafları (3)" in page, url
+        assert "Doküman olmadan kontrol edildi" in page and "Sistem Yöneticisi" in page, url
+    page = admin.c.get("/gkk/gecmis").text
+    assert "Teslim alan" in page and "Kontrol eden" in page and "Kullanılan doküman" in page
+
+
+def test_menu_ve_uygulama_adi(admin):
+    page = admin.c.get("/").text
+    assert "Gelen-Giden Ürün Takip Sistemi" in page and "solion-logo.png" in page
+    nav = page[page.index("<nav>"):page.index("</nav>")]
+    gelen = nav[nav.index('data-nav-group="gelen"'):nav.index('data-nav-group="giden"')]
+    ssh = nav[nav.index('data-nav-group="ssh"'):nav.index('data-nav-group="yardimci"')]
+    assert "/gkk/bekleyen" in gelen and "/gelen/satinalma" in gelen and "/gelen/ssh" not in gelen
+    assert "/gelen/ssh" in ssh and "/giden/ssh" in ssh and "/giden/malzeme" in ssh
+    assert "<details" in nav
+    assert "Solion Gelen-Giden Ürün Takip Sistemi" in TestClient(app).get("/giris").text

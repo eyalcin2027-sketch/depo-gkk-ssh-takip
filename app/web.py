@@ -20,9 +20,11 @@ env.globals["rec_no"] = rec_no
 env.globals["ACTIONS"] = ACTIONS
 
 
-def _photos(ctx, entity_type, entity_id):
+def _photos(ctx, entity_type, entity_id, purpose="urun_foto"):
     from .files import photos_of
-    return photos_of(ctx.db, entity_type, entity_id)
+    if not entity_id:
+        return []
+    return photos_of(ctx.db, entity_type, entity_id, purpose)
 
 
 def _setting(ctx, key):

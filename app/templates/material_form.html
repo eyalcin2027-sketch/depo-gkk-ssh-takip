@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_m.html" as m with context %}
 {% block content %}
-<div class="page-head"><div><div class="crumb">Giden Ürünler</div><h1>SSH Personeline Malzeme Gönderimi</h1>
+<div class="page-head"><div><div class="crumb">SSH / Giden</div><h1>SSH Personeline Malzeme Gönderimi</h1>
 <div class="muted">Faz 1'de yalnızca gönderim kaydı tutulur.</div></div></div>
 {{ m.tabs(tabs, "yeni") }}
 <form method="post" action="/giden/malzeme/yeni" class="panel form" id="mat-form">

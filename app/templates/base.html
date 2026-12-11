@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{{ title or "Depo Yönetim" }}{% endblock %} · Depo ve GKK</title>
+<title>{% block title %}{{ title or "Ana Panel" }}{% endblock %} · Solion Gelen-Giden Ürün Takip Sistemi</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css?v=4">
+<link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body class="{{ 'has-side' if user }}" data-csrf="{{ csrf }}">
 {% if demo %}<div class="demo-band">TEST VERİSİ<span class="long"> – Bu ekrandaki kayıtlar deneme amaçlıdır, gerçek operasyon verisi değildir.</span></div>{% endif %}
 {% if user %}
 <header class="topbar">
   <button class="menu-btn" type="button" aria-label="Menüyü aç" data-menu-toggle>☰</button>
-  <a class="brand" href="/">Depo · GKK · SSH</a>
+  <a class="brand" href="/"><img src="/static/solion-logo.png" alt="Solion" class="brand-logo"><span class="brand-text">Gelen-Giden Ürün Takip Sistemi</span></a>
   <div class="top-user">
     <span class="uname">{{ user.full_name }}</span>
     <a class="btn btn-sm btn-ghost" href="/parola">Parola</a>
@@ -22,12 +22,16 @@
 <aside class="sidebar" id="sidebar">
   <nav>
   {% for g, pages in menu %}
-    <div class="nav-group">
-      <div class="nav-title">{{ g.title }}</div>
+    {% set has_active = namespace(v=false) %}
+    {% for p in pages %}{% if current_path == p.url or (p.url != '/' and current_path.startswith(p.url + '/')) %}{% set has_active.v = true %}{% endif %}{% endfor %}
+    <details class="nav-group" data-nav-group="{{ g.key }}" {{ 'open' if has_active.v }}>
+      <summary class="nav-title">{{ g.title }}</summary>
+      {% set sec = namespace(v="") %}
       {% for p in pages %}
-        <a href="{{ p.url }}" class="{{ 'active' if (current_path == p.url or (p.url != '/' and current_path.startswith(p.url + '/'))) }}">{{ p.title }}</a>
+        {% if p.section and p.section != sec.v %}<div class="nav-sub">{{ p.section }}</div>{% set sec.v = p.section %}{% endif %}
+        <a href="{{ p.url }}" class="{{ 'active' if (current_path == p.url or (p.url != '/' and current_path.startswith(p.url + '/'))) }}{{ ' in-sec' if p.section }}">{{ p.title }}</a>
       {% endfor %}
-    </div>
+    </details>
   {% endfor %}
   </nav>
 </aside>
@@ -51,7 +55,7 @@
   {% if error %}<div class="alert a-error" role="alert">{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
-<script src="/static/app.js?v=3"></script>
+<script src="/static/app.js?v=4"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_m.html" as m with context %}
 {% block content %}
-<div class="page-head"><div><div class="crumb"><a href="/giden/malzeme/kayitlar">Giden Ürünler / SSH Personeline Malzeme Gönderimi</a></div>
+<div class="page-head"><div><div class="crumb"><a href="/giden/malzeme/kayitlar">SSH / Giden / SSH Personeline Malzeme Gönderimi</a></div>
 <h1>Malzeme gönderimi {{ rec_no("MLZ", ms.id) }}</h1></div></div>
 <div class="panel">
 {{ m.dl([("SSH personeli", ms.staff.full_name), ("Gönderim tarihi", ms.ship_date|d), ("Gönderim şekli", ms.method), ("İrsaliye no", ms.waybill_no or None),

@@ -11,6 +11,7 @@
          ("GKK kaydı", link(rec_no("GKK", r.inspection.id), "/gkk/kayit/" ~ r.inspection.id) if r.inspection else None),
          ("GKK durumu", badge("insp", r.inspection.status) if r.inspection else None),
          ("Stok girişi", badge("stock", r.inspection.stock_entry_done) if r.inspection and r.inspection.status in ('KABUL','KISMI') else None)]) }}
-{{ m.photo_gallery(photos(ctx, "return_receipt", r.id)) }}
 </div>
+{% if r.inspection %}<div class="panel"><h2 style="margin-top:0">Malzeme geçmişi</h2>{{ m.material_history(r.inspection, open=True) }}</div>
+{% else %}{{ m.photo_gallery(photos(ctx, "return_receipt", r.id)) }}{% endif %}
 {% endblock %}

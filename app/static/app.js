@@ -3,6 +3,92 @@
 (function () {
   const csrf = document.body.dataset.csrf || "";
 
+  // Form taslağı: kayıt sırasında hata çıkarsa girilen bilgiler kaybolmaz.
+  // Gönderimden hemen önce değerler oturum belleğine yazılır; sayfa hata mesajıyla dönerse geri doldurulur.
+  // Hatasız açılan sayfada taslaklar silinir. Gizli güvenlik alanları ve parolalar saklanmaz.
+  (function () {
+    const KEY = "form-taslak";
+    const hasError = !!document.querySelector(".alert.a-error, .alert.a-warning[role=alert]");
+    let store = {};
+    try { store = JSON.parse(sessionStorage.getItem(KEY) || "{}"); } catch (e) {}
+    const keyOf = f => (f.getAttribute("action") || location.pathname).split("?")[0] + "#" +
+      [...document.querySelectorAll("form[method=post]")].filter(x => (x.getAttribute("action") || "") === (f.getAttribute("action") || "")).indexOf(f);
+    const skip = el => !el.name || el.hasAttribute("data-no-draft") || ["csrf", "form_token", "version"].includes(el.name) || el.type === "password" ||
+      el.type === "file" || el.type === "submit" || el.type === "button" || el.disabled;
+    const snapshot = f => {
+      const fields = [];
+      f.querySelectorAll("input, select, textarea").forEach(el => {
+        if (skip(el)) return;
+        if (el.type === "hidden" && !el.closest("[data-upload], [data-upload-multi]") && !el.dataset.keep) return;
+        if (el.type === "checkbox" || el.type === "radio") fields.push([el.name, el.value, el.checked, el.type]);
+        else if (el.tagName === "SELECT" && el.multiple) fields.push([el.name, [...el.selectedOptions].map(o => o.value), null, "multi"]);
+        else fields.push([el.name, el.value, null, el.type]);
+      });
+      const uploads = [...f.querySelectorAll("[data-upload]")].map(b => [b.dataset.name, b.querySelector("input[type=hidden]").value,
+        (b.querySelector(".upload-status") || {}).textContent || ""]);
+      const multis = [...f.querySelectorAll("[data-upload-multi]")].map(b => [b.dataset.name,
+        [...b.querySelectorAll("[data-photo-list] input[type=hidden]")].map(i => i.value)]);
+      return { t: Date.now(), fields, uploads, multis };
+    };
+    document.querySelectorAll("form[method=post]").forEach(f => {
+      if (f.dataset.noDraft !== undefined || f.action.endsWith("/giris")) return;
+      f.addEventListener("submit", () => {
+        store[keyOf(f)] = snapshot(f);
+        try { sessionStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {}
+      }, true);
+    });
+    if (!hasError) { try { sessionStorage.removeItem(KEY); } catch (e) {} return; }
+    // Sayfaya özel betikler yüklendikten sonra geri doldur
+    document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("form[method=post]").forEach(f => {
+      const d = store[keyOf(f)];
+      if (!d || Date.now() - d.t > 30 * 60 * 1000) return;
+      const used = {};
+      d.fields.forEach(([name, value, checked, type]) => {
+        const els = [...f.querySelectorAll(`[name="${CSS.escape(name)}"]`)].filter(el => !skip(el) && el.type !== "hidden");
+        if (type === "checkbox" || type === "radio") {
+          els.filter(el => el.value === value).forEach(el => { el.checked = checked; });
+          return;
+        }
+        const i = used[name] || 0; used[name] = i + 1;
+        const el = els[i];
+        if (!el) return;
+        if (type === "multi") [...el.options].forEach(o => { o.selected = value.includes(o.value); });
+        else el.value = value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      d.uploads.forEach(([name, value, text]) => {
+        const b = f.querySelector(`[data-upload][data-name="${CSS.escape(name)}"]`);
+        if (!b || !value) return;
+        const h = b.querySelector("input[type=hidden]");
+        if (h.value) return;
+        h.value = value;
+        const st = b.querySelector(".upload-status");
+        if (st) { st.className = "upload-status ok"; st.textContent = text || "✔ Yüklendi"; }
+      });
+      d.multis.forEach(([name, ids]) => {
+        const b = f.querySelector(`[data-upload-multi][data-name="${CSS.escape(name)}"]`);
+        if (!b) return;
+        const list = b.querySelector("[data-photo-list]");
+        const have = new Set([...list.querySelectorAll("input[type=hidden]")].map(i => i.value));
+        ids.filter(id => !have.has(id)).forEach(id => {
+          const li = document.createElement("li");
+          li.dataset.id = id;
+          li.innerHTML = '<input type="hidden"><a target="_blank"><img alt="Ürün fotoğrafı"></a>' +
+            '<button type="button" class="btn btn-sm" data-remove aria-label="Fotoğrafı kaldır">✕</button>';
+          const h = li.querySelector("input"); h.name = name; h.value = id;
+          li.querySelector("a").href = "/dosya/" + id; li.querySelector("img").src = "/dosya/" + id;
+          list.appendChild(li);
+        });
+        b.dispatchEvent(new Event("photos-changed"));
+      });
+      if (window.refreshGates) window.refreshGates(f);
+    });
+    document.dispatchEvent(new Event("form-restored"));
+    });
+  })();
+
   // Mobil menü
   document.querySelectorAll("[data-menu-toggle]").forEach(el =>
     el.addEventListener("click", () => document.body.classList.toggle("menu-open")));
@@ -113,6 +199,11 @@
       const b = e.target.closest("[data-remove]");
       if (b) { b.closest("li").remove(); update(); }
     });
+    box.addEventListener("photos-changed", update);
+    // PDF gibi resim olmayan dosyalar için küçük resim yerine simge göster
+    list.addEventListener("error", e => {
+      if (e.target.tagName === "IMG") { const sp = document.createElement("span"); sp.className = "file-icon"; sp.textContent = "📄"; e.target.replaceWith(sp); }
+    }, true);
     const send = file => new Promise(resolve => {
       const fd = new FormData();
       fd.append("dosya", file);
@@ -201,7 +292,13 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
     const t = new Date().toLocaleString("tr-TR");
     document.querySelectorAll("[data-print-time]").forEach(el => { el.textContent = t; });
   };
-  window.addEventListener("beforeprint", stamp);
+  window.addEventListener("beforeprint", () => {
+    stamp();
+    document.querySelectorAll("details:not([open])").forEach(d => { d.dataset.printOpened = "1"; d.open = true; });
+  });
+  window.addEventListener("afterprint", () => {
+    document.querySelectorAll("details[data-print-opened]").forEach(d => { d.open = false; delete d.dataset.printOpened; });
+  });
   document.querySelectorAll("[data-print]").forEach(b => b.addEventListener("click", () => { stamp(); window.print(); }));
 
   const cellText = td => {
@@ -254,5 +351,21 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
         setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       } finally { btn.disabled = false; }
     });
+  });
+})();
+
+// Menü grupları: açık/kapalı durumu hatırlanır (aktif sayfanın grubu her zaman açık)
+(function () {
+  const KEY = "menu-acik";
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) {}
+  document.querySelectorAll("details[data-nav-group]").forEach(d => {
+    const k = d.dataset.navGroup;
+    if (!d.open && saved[k]) d.open = true;
+    // yalnızca kullanıcının tıklaması kaydedilir (aktif sayfa nedeniyle açılan grup kaydedilmez)
+    d.querySelector("summary").addEventListener("click", () => setTimeout(() => {
+      saved[k] = d.open;
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {}
+    }, 0));
   });
 })();

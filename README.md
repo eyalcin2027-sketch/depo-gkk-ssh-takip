@@ -1,4 +1,4 @@
-# Depo, Gelen-Giden Ürün, GKK ve SSH Yönetim Sistemi – Faz 1
+# Solion Gelen-Giden Ürün Takip Sistemi – Faz 1 (depo, GKK ve SSH)
 
 ERP, MRP ve üretim planlama sistemlerinden **bağımsız** çalışan web uygulaması. Gerçek stok hareketleri
 harici sistemde yapılmaya devam eder; bu uygulama operasyonel takip, kayıt, girdi kalite kontrol,

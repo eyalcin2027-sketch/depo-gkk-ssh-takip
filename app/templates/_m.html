@@ -127,12 +127,12 @@
 
 
 {# Birden çok ürün fotoğrafı: kamera ile tek tek çekim veya galeriden çoklu seçim. Sunucu en az `minimum` adet ister. #}
-{% macro photo_multi(name, purpose, label, minimum=3, existing=[], help="") -%}
+{% macro photo_multi(name, purpose, label, minimum=3, existing=[], help="", accept="image/*") -%}
 <div class="field upload-box upload-multi{{ ' req' if minimum }}" data-upload-multi data-purpose="{{ purpose }}" data-name="{{ name }}" data-min="{{ minimum }}">
   <span class="lbl">{{ label }}{% if minimum %} <b class="star">*</b> <span class="muted">(en az {{ minimum }} adet)</span>{% endif %}</span>
   <div class="upload-buttons">
     <label class="btn"><input type="file" accept="image/*" capture="environment" hidden data-file> 📷 Fotoğraf çek</label>
-    <label class="btn"><input type="file" accept="image/*" multiple hidden data-file> 🖼 Galeriden seç</label>
+    <label class="btn"><input type="file" accept="{{ accept }}" multiple hidden data-file> 🖼 Galeriden seç</label>
   </div>
   <ul class="photo-list" data-photo-list>
     {% for fid in existing if fid %}<li data-id="{{ fid }}"><input type="hidden" name="{{ name }}" value="{{ fid }}"><a href="/dosya/{{ fid }}" target="_blank"><img src="/dosya/{{ fid }}" alt="Ürün fotoğrafı"></a><button type="button" class="btn btn-sm" data-remove aria-label="Fotoğrafı kaldır">✕</button></li>{% endfor %}
@@ -146,4 +146,47 @@
 {% if files %}<div class="photo-gallery"><div class="lbl">{{ title }} ({{ files|length }})</div>
   <ul class="photo-list">{% for f in files %}<li><a href="/dosya/{{ f.id }}" target="_blank" title="{{ f.original_name }}"><img src="/dosya/{{ f.id }}" alt="{{ f.original_name }}" loading="lazy"></a></li>{% endfor %}</ul>
 </div>{% endif %}
+{%- endmacro %}
+
+{# Malzeme geçmişi: teslim alma → GKK kontrolü (doküman, fotoğraflar) → stok girişi. Her GKK kaydı için. #}
+{% macro material_history(i, open=False) -%}
+{% set rc = i.delivery if i.delivery_id else i.return_receipt %}
+{% set rc_type = "purchase_delivery" if i.delivery_id else "return_receipt" %}
+<details class="history" {{ 'open' if open }}>
+<summary><b>{{ rec_no("GKK", i.id) }}</b> · {{ i.stock_code }} – {{ i.product_name }} · {{ i.qty|num }} {{ i.unit }} · {{ cell(badge("insp", i.status)) }}</summary>
+<ol class="timeline">
+  <li class="tl-step">
+    <div class="tl-head">📦 Teslim alındı</div>
+    {% if rc %}
+    <div><b>{{ rc.receiver.full_name }}</b> · geliş {{ rc.arrival_date|d }} · kayıt {{ rc.created_at|dt }}</div>
+    <div class="muted">{{ "Sipariş " ~ i.order_no ~ " · " if i.order_no }}{{ i.counterparty }} · {{ rc.arrival_method }}{{ " · İrsaliye: " ~ rc.waybill_no if rc.waybill_no }}</div>
+    {% if rc.note %}<div class="muted">Not: {{ rc.note }}</div>{% endif %}
+    {% endif %}
+    {{ photo_gallery(photos(ctx, rc_type, rc.id if rc else None), "Teslim alırken çekilen ürün fotoğrafları") }}
+  </li>
+  <li class="tl-step">
+    <div class="tl-head">🔍 GKK kontrolü</div>
+    {% if i.inspected_at %}
+    <div><b>{{ i.inspector.full_name if i.inspector else '—' }}</b> · {{ i.inspected_at|dt }} · {{ cell(badge("insp", i.status)) }}
+      {% if i.status == 'KISMI' %} · Kabul {{ i.accepted_qty|num }}, ret {{ i.rejected_qty|num }} {{ i.unit }}{% endif %}</div>
+    <div>Kullanılan doküman:
+      {% if i.revision %}<b>{{ i.revision.revision_label }}</b>
+        {% for f in i.revision.files %}<a href="/dosya/{{ f.file_id }}" target="_blank" rel="noopener">{{ f.file.original_name }}</a>{{ ", " if not loop.last }}{% endfor %}
+      {% elif i.docs_missing_ack %}<span class="badge b-yellow">Doküman olmadan kontrol edildi (kontrolör onayladı)</span>
+      {% else %}—{% endif %}</div>
+    {% if i.nonconformity_note %}<div>Uygunsuzluk: {{ i.nonconformity_note }}</div>{% endif %}
+    {% if i.followup_note %}<div>Ret sonrası takip: {{ i.followup_note }}</div>{% endif %}
+    {{ photo_gallery(photos(ctx, "inspection", i.id, None), "Kontrol / ret / uygunsuzluk fotoğrafları") }}
+    {% else %}<div class="muted">Henüz kontrol edilmedi.</div>{% endif %}
+  </li>
+  {% if i.status in ('KABUL', 'KISMI') %}
+  <li class="tl-step">
+    <div class="tl-head">🏷 Stok girişi</div>
+    {% if i.stock_entry_done %}<div><b>{{ i.stock_user.full_name if i.stock_user else '—' }}</b> · {{ i.stock_entry_at|dt }}{{ " · Ref: " ~ i.stock_entry_ref if i.stock_entry_ref }}</div>
+    {% else %}<div class="muted">Stoğa alınmayı bekliyor.</div>{% endif %}
+  </li>
+  {% endif %}
+</ol>
+<div><a href="/gkk/kayit/{{ i.id }}">GKK kaydını aç</a></div>
+</details>
 {%- endmacro %}

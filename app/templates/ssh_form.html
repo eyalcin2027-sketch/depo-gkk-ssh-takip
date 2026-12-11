@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_m.html" as m with context %}
 {% block content %}
-<div class="page-head"><div><div class="crumb">Gelen Ürünler</div><h1>SSH Servis Ürünleri</h1></div></div>
+<div class="page-head"><div><div class="crumb">SSH / Gelen</div><h1>SSH Ürün Kabulü</h1></div></div>
 {{ m.tabs(tabs, "yeni") }}
 <form method="post" action="/gelen/ssh/yeni" class="form" id="ssh-form">
   {{ m.hidden(ctx, token) }}
@@ -27,7 +27,7 @@
     </div>
     {{ m.field("Etikette bulunan teknik bilgiler", "etiket_bilgi", values.get('etiket_bilgi'), type="textarea", attrs='data-ocr="_metin"') }}
     <label class="check" style="background:#fffbeb;border:1px solid #fcd34d;padding:10px;border-radius:6px">
-      <input type="checkbox" name="seri_dogrulandi" value="1" required>
+      <input type="checkbox" name="seri_dogrulandi" value="1" required data-no-draft>
       <span><b>Seri numarasını ürün etiketiyle karşılaştırdım ve doğruladım.</b> <b class="star">*</b><br><small class="muted">Seri numarası doğrulanmadan kabul tamamlanamaz.</small></span>
     </label>
   </div>

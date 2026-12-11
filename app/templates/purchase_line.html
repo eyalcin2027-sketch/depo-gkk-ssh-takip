@@ -44,4 +44,8 @@
 <td data-label="Fotoğraflar">{% set ph = photos(ctx, "purchase_delivery", d.id) %}{% for f in ph %}<a href="/dosya/{{ f.id }}" target="_blank">Foto {{ loop.index }}</a>{{ " " if not loop.last }}{% else %}—{% endfor %}</td></tr>
 {% else %}<tr class="empty"><td colspan="10">Henüz teslimat yok.</td></tr>{% endfor %}
 </tbody></table></div>
+{% set hist = l.deliveries|selectattr("inspection")|list %}
+{% if hist %}<h2>Malzeme geçmişi</h2>
+<p class="muted">Her teslimat için kim, ne zaman teslim aldı; GKK ne zaman, hangi dokümanla kontrol etti; çekilen tüm fotoğraflar.</p>
+{% for d in hist|reverse %}{{ m.material_history(d.inspection, open=loop.first) }}{% endfor %}{% endif %}
 {% endblock %}

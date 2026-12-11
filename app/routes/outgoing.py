@@ -97,7 +97,7 @@ def ssh_records(ctx: Ctx = Depends(login_required)):
     rows = [R([link(ssh_no(s.receipt), f"/ssh/kayit/{s.receipt_id}"), s.receipt.customer.name, s.receipt.product_name,
                s.receipt.serial_no, fmt_date(s.ship_date), s.recipient, s.method, s.tracking_no or None,
                s.days_in_factory]) for s in lst.items]
-    return render(ctx, "list.html", title="SSH Ürün Gönderimi", crumb="Giden Ürünler", tabs=tabs("/giden/ssh"),
+    return render(ctx, "list.html", title="SSH Ürün Gönderimi", crumb="SSH / Giden", tabs=tabs("/giden/ssh"),
                   tab_active="kayit", lst=lst, rows=rows, date_filter=True, search_ph="Seri no, ürün kodu, alıcı",
                   cols=[C("SSH no"), C("Müşteri"), C("Ürün"), C("Seri no"), C("Gönderim tarihi", "tarih"), C("Gönderilen"),
                         C("Gönderim şekli"), C("Kargo takip"), C("Fabrikada (gün)", num=True)])
@@ -190,7 +190,7 @@ def mat_records(ctx: Ctx = Depends(login_required)):
     rows = [R([link(rec_no("MLZ", m.id), f"/giden/malzeme/{m.id}"), fmt_date(m.ship_date), m.staff.full_name,
                len(m.items), {"lines": [f"{i.stock_code} – {fmt_num(i.qty)} {i.unit}".strip() for i in m.items[:5]]},
                m.method, m.waybill_no or None]) for m in lst.items]
-    return render(ctx, "list.html", title="SSH Personeline Malzeme Gönderimi", crumb="Giden Ürünler",
+    return render(ctx, "list.html", title="SSH Personeline Malzeme Gönderimi", crumb="SSH / Giden",
                   tabs=tabs("/giden/malzeme"), tab_active="kayit", lst=lst, rows=rows, date_filter=True,
                   search_ph="Personel, irsaliye no",
                   cols=[C("Gönderim no"), C("Gönderim tarihi", "tarih"), C("SSH personeli"), C("Kalem sayısı", num=True),

@@ -23,6 +23,7 @@ class Page:
     title: str
     url: str
     actions: list = field(default_factory=lambda: ["goruntule"])
+    section: str = ""  # menüde alt başlık (yalnızca görünüm; yetki anahtarı değişmez)
 
 
 @dataclass
@@ -58,27 +59,29 @@ MENU = [
         Page("gelen.satinalma", "Satın Alma Ürünleri", "/gelen/satinalma",
              ["goruntule", "olustur", "duzenle", "onayla", "excel", "belge"]),
         Page("gelen.iade", "İade Ürünleri", "/gelen/iade", ["goruntule", "olustur", "duzenle", "onayla", "belge"]),
-        Page("gelen.ssh", "SSH Servis Ürünleri", "/gelen/ssh", ["goruntule", "olustur", "duzenle", "belge"]),
+        Page("gkk.bekleyen", "Kontrol Bekleyen Ürünler", "/gkk/bekleyen", ["goruntule", "onayla", "belge"],
+             section="GKK – Girdi Kalite Kontrol"),
+        Page("gkk.kabul", "Kabul Edilen Ürünler", "/gkk/kabul", V, section="GKK – Girdi Kalite Kontrol"),
+        Page("gkk.kismi", "Kısmi Kabul Edilen Ürünler", "/gkk/kismi", V, section="GKK – Girdi Kalite Kontrol"),
+        Page("gkk.ret", "Reddedilen Ürünler", "/gkk/ret", ["goruntule", "duzenle"], section="GKK – Girdi Kalite Kontrol"),
+        Page("gkk.gecmis", "Geçmiş Kontrol Kayıtları", "/gkk/gecmis", V, section="GKK – Girdi Kalite Kontrol"),
     ]),
     Group("giden", "Giden Ürünler", [
-        Page("giden.ssh", "SSH Ürün Gönderimi", "/giden/ssh", ["goruntule", "olustur", "duzenle"]),
-        Page("giden.malzeme", "SSH Personeline Malzeme Gönderimi", "/giden/malzeme", ["goruntule", "olustur", "duzenle"]),
         Page("giden.atik", "Atık Gönderimi", "/giden/atik", ["goruntule", "olustur", "duzenle", "belge"]),
         Page("giden.hurda", "Hurda Gönderimi", "/giden/hurda", ["goruntule", "olustur", "duzenle", "belge"]),
     ]),
-    Group("gkk", "GKK – Girdi Kalite Kontrol", [
-        Page("gkk.bekleyen", "Kontrol Bekleyen Ürünler", "/gkk/bekleyen", ["goruntule", "onayla", "belge"]),
-        Page("gkk.kabul", "Kabul Edilen Ürünler", "/gkk/kabul", V),
-        Page("gkk.kismi", "Kısmi Kabul Edilen Ürünler", "/gkk/kismi", V),
-        Page("gkk.ret", "Reddedilen Ürünler", "/gkk/ret", ["goruntule", "duzenle"]),
-        Page("gkk.gecmis", "Geçmiş Kontrol Kayıtları", "/gkk/gecmis", V),
-    ]),
     Group("ssh", "SSH – Satış Sonrası Hizmetler", [
-        Page("ssh.gelen", "Gelen SSH Ürünleri", "/ssh/gelen", V),
-        Page("ssh.personel", "SSH Personeline Teslim Edilen Ürünler", "/ssh/personel", V),
-        Page("ssh.gonderilen", "Gönderilen SSH Ürünleri", "/ssh/gonderilen", V),
-        Page("ssh.malzeme", "SSH Personeline Gönderilen Malzemeler", "/ssh/malzeme", V),
-        Page("ssh.gecmis", "Geçmiş Kayıtlar", "/ssh/gecmis", V),
+        Page("gelen.ssh", "SSH Ürün Kabulü (Gelen)", "/gelen/ssh", ["goruntule", "olustur", "duzenle", "belge"],
+             section="Gelen"),
+        Page("ssh.gelen", "Gelen SSH Ürünleri", "/ssh/gelen", V, section="Gelen"),
+        Page("ssh.personel", "SSH Personeline Teslim Edilen Ürünler", "/ssh/personel", V, section="Gelen"),
+        Page("giden.ssh", "SSH Ürün Gönderimi (Giden)", "/giden/ssh", ["goruntule", "olustur", "duzenle"],
+             section="Giden"),
+        Page("ssh.gonderilen", "Gönderilen SSH Ürünleri", "/ssh/gonderilen", V, section="Giden"),
+        Page("giden.malzeme", "SSH Personeline Malzeme Gönderimi", "/giden/malzeme", ["goruntule", "olustur", "duzenle"],
+             section="Giden"),
+        Page("ssh.malzeme", "SSH Personeline Gönderilen Malzemeler", "/ssh/malzeme", V, section="Giden"),
+        Page("ssh.gecmis", "SSH Geçmiş Kayıtlar", "/ssh/gecmis", V, section="Geçmiş"),
     ]),
     Group("yardimci", "Yardımcı Menüler", [
         Page("panel", "Ana Panel", "/", V),
