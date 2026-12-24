@@ -33,11 +33,18 @@ class CustomerLocation(ActiveMixin, Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
-    contact: Mapped[str] = mapped_column(String(200), default="")
+    branch_code: Mapped[str] = mapped_column(String(50), default="")
+    contact_first: Mapped[str] = mapped_column(String(100), default="")
+    contact_last: Mapped[str] = mapped_column(String(100), default="")
+    mobile: Mapped[str] = mapped_column(String(50), default="")
     phone: Mapped[str] = mapped_column(String(50), default="")
     city: Mapped[str] = mapped_column(String(60), default="")
     district: Mapped[str] = mapped_column(String(80), default="")
+    neighborhood: Mapped[str] = mapped_column(String(120), default="")
     address: Mapped[str] = mapped_column(Text, default="")
+    gps: Mapped[str] = mapped_column(String(100), default="")
+    location_type_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    location_type = relationship("ServiceDef")
     customer = relationship("Customer")
 
 
@@ -240,6 +247,7 @@ SEED = {
     "oncelik": [("Normal", "gray"), ("Acil", "red")],
     "ariza_tipi": [("Genel arıza", "gray")],
     "masraf_turu": [("Yol", "gray"), ("Konaklama", "gray"), ("Yemek", "gray"), ("Diğer", "gray")],
+    "lokasyon_tipi": [("Merkez", "gray"), ("Şube", "gray"), ("Fabrika", "gray"), ("Depo", "gray")],
     "cihaz": [("Li-ion akü", "gray"), ("Redresör", "gray")],
     "marka": [("Solion", "gray")],
 }

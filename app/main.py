@@ -23,6 +23,10 @@ from .web import redirect, render
 NEW_COLUMNS = [
     ("products", "unit", "VARCHAR(30) NOT NULL DEFAULT ''"),
     ("purchase_lines", "prior_received_qty", "NUMERIC(18, 3) NOT NULL DEFAULT 0"),
+    *[("customers", col, f"{typ} NOT NULL DEFAULT ''") for col, typ in (
+        ("mobile", "VARCHAR(50)"), ("email", "VARCHAR(200)"), ("city", "VARCHAR(60)"), ("district", "VARCHAR(80)"),
+        ("neighborhood", "VARCHAR(120)"), ("address", "TEXT"), ("postal_code", "VARCHAR(20)"), ("gps", "VARCHAR(100)"),
+        ("party_type", "VARCHAR(30)"))],
 ]
 
 

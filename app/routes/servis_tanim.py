@@ -19,7 +19,8 @@ from .common import get_or_404, read_form
 router = APIRouter()
 
 DEF_KINDS = [("servis_durumu", "Servis durumu"), ("servis_turu", "Servis türü"), ("istek_sekli", "İstek şekli"),
-             ("oncelik", "Öncelik seviyesi"), ("ariza_tipi", "Arıza tipi"), ("masraf_turu", "Masraf türü")]
+             ("oncelik", "Öncelik seviyesi"), ("ariza_tipi", "Arıza tipi"), ("masraf_turu", "Masraf türü"),
+             ("lokasyon_tipi", "Lokasyon tipi")]
 COLORS = [("gray", "Gri"), ("blue", "Mavi"), ("yellow", "Sarı"), ("green", "Yeşil"), ("red", "Kırmızı")]
 
 
@@ -45,7 +46,11 @@ TABLES = {
                                     F("color", "Renk", "choice", True, "colors", show=False),
                                     F("sort", "Sıra", "int", show=False), NOTE]),
     "lokasyonlar": dict(model=CustomerLocation, title="Müşteri Lokasyonları", one="Lokasyon", page="srv.lokasyon", sort="ad",
-                        fields=[F("customer_id", "Müşteri", "ref", True, "customer"), F("name", "Lokasyon adı", req=True)] + ADDR + [NOTE]),
+                        fields=[F("customer_id", "Müşteri", "ref", True, "customer"), F("name", "Lokasyon", req=True),
+                                F("branch_code", "Şube kodu"), F("contact_first", "Yetkili adı"), F("contact_last", "Yetkili soyadı"),
+                                F("mobile", "Cep telefonu"), F("phone", "Telefon no"), F("city", "İl"), F("district", "İlçe"),
+                                F("neighborhood", "Mahalle"), F("address", "Adres", "area"), F("gps", "GPS konum"),
+                                F("location_type_id", "Lokasyon tipi", "ref", ref="lokasyon_tipi"), NOTE]),
     "musteri-urunleri": dict(model=Machine, title="Müşteri Ürünleri", one="Ürün", page="srv.urun", sort="seri",
                              fields=[F("serial_no", "Seri no", req=True), F("customer_id", "Müşteri", "ref", True, "customer"),
                                      F("location_id", "Konum", "ref", ref="location"), F("model", "Model", req=True),
@@ -253,6 +258,8 @@ def table_list(slug: str, ctx: Ctx = Depends(login_required)):
             stmt = stmt.where(M.kind == q["liste"])
     search = [getattr(M, f["name"]) for f in cfg["fields"] if f["kind"] in ("text", "area")]
     if hasattr(M, "customer_id"):
+        if (q.get("musteri") or "").isdecimal():  # Müşteri Tanımları'ndaki "Lokasyonlar" bağlantısı
+            stmt = stmt.where(M.customer_id == int(q["musteri"]))
         stmt = stmt.outerjoin(Customer, M.customer_id == Customer.id)
         search.append(Customer.name)
     if M is Maintenance:

@@ -125,6 +125,15 @@ class Customer(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(300), unique=True, nullable=False)
     contact: Mapped[str] = mapped_column(String(200), default="")
     phone: Mapped[str] = mapped_column(String(50), default="")
+    mobile: Mapped[str] = mapped_column(String(50), default="", server_default="")
+    email: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    city: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    district: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    neighborhood: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    address: Mapped[str] = mapped_column(Text, default="", server_default="")
+    postal_code: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    gps: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    party_type: Mapped[str] = mapped_column(String(30), default="", server_default="")  # Alıcı / Satıcı
     note: Mapped[str] = mapped_column(Text, default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 

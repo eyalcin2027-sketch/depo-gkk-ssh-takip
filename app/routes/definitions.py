@@ -58,8 +58,12 @@ def product_detail(pid: int, ctx: Ctx = Depends(login_required)):
 # ------------------------------------------------------------------ basit tanımlar
 SIMPLE = {
     "musteriler": dict(model=Customer, page="musteriler", title="Müşteri Tanımları", one="Müşteri",
-                       fields=[("name", "Müşteri adı", True), ("contact", "Yetkili kişi", False),
-                               ("phone", "Telefon", False), ("note", "Açıklama", False)]),
+                       fields=[("name", "Müşteri ünvanı", True), ("contact", "Yetkili", False), ("phone", "Telefon", False),
+                               ("email", "E-posta", False), ("mobile", "Cep telefonu", False), ("city", "İl", False),
+                               ("district", "İlçe", False), ("neighborhood", "Mahalle", False), ("address", "Adres", False),
+                               ("gps", "GPS koordinatları", False), ("party_type", "Alıcı / Satıcı", False),
+                               ("postal_code", "Posta kodu", False), ("note", "Açıklama", False)],
+                       choices={"party_type": ["Alıcı", "Satıcı", "Alıcı ve Satıcı"]}, wide=True),
     "atik-turleri": dict(model=WasteType, page="atik_turleri", title="Atık Türleri", one="Atık türü",
                          fields=[("name", "Atık türü adı", True), ("note", "Açıklama", False)], hazard=True),
     "hurda-turleri": dict(model=ScrapType, page="hurda_turleri", title="Hurda Türleri", one="Hurda türü",
@@ -79,18 +83,23 @@ def simple_list(kind: str, ctx: Ctx = Depends(login_required)):
     cfg = _cfg(kind)
     ctx.require(cfg["page"])
     M = cfg["model"]
-    lst = Listing(ctx.request, select(M), {"ad": M.name}, "ad", [M.name], db=ctx.db)
+    wide = [f for f in cfg["fields"][1:] if f[0] != "note"] if cfg.get("wide") else []
+    lst = Listing(ctx.request, select(M), {"ad": M.name, "no": M.id}, "ad", [M.name] + [getattr(M, f) for f, _, _ in wide], db=ctx.db)
     cols = [C(cfg["fields"][0][1], "ad")]
+    if wide:
+        cols = [C("Kayıt no", "no"), C("Müşteri kayıt tarihi")] + cols + [C(label) for _, label, _ in wide]
     if cfg.get("hazard"):
         cols.append(C("Tehlikeli atık"))
     cols += [C("Durum"), C("İşlem")]
     rows = []
     for o in lst.items:
-        cells = [o.name]
+        cells = [o.id, fmt_dt(o.created_at), o.name] + [getattr(o, f) for f, _, _ in wide] if wide else [o.name]
         if cfg.get("hazard"):
             cells.append(badge("hazard", o.is_hazardous))
-        cells += [badge("active", o.is_active),
-                  link("Düzenle", f"/tanimlar/{kind}/{o.id}") if ctx.can(cfg["page"], "duzenle") else ""]
+        acts = [link("Lokasyonlar", f"/ssh/t/lokasyonlar?musteri={o.id}")] if M is Customer and ctx.can("srv.lokasyon") else []
+        if ctx.can(cfg["page"], "duzenle"):
+            acts.append(link("Düzenle", f"/tanimlar/{kind}/{o.id}"))
+        cells += [badge("active", o.is_active), {"many": acts} if acts else ""]
         rows.append(R(cells))
     actions = [(f"Yeni {cfg['one'].lower()}", f"/tanimlar/{kind}/yeni", "btn-primary")] if ctx.can(cfg["page"], "olustur") else []
     intro = "Tehlikeli atık sınıflandırması kalite biriminin belirlediği tanımlara göre yapılmalıdır." if cfg.get("hazard") else ""
@@ -126,7 +135,9 @@ async def simple_save(kind: str, oid: str, ctx: Ctx = Depends(login_required)):
         if creating:
             ctx.claim_form_token(form.get("form_token"))
         for f, label, req in cfg["fields"]:
-            v = clean(form.get(f), 2000)
+            v = clean(form.get(f), getattr(M, f).type.length or 2000)
+            if v and v not in cfg.get("choices", {}).get(f, [v]):
+                raise UserError(f"{label} listeden seçilmelidir.")
             if req and not v:
                 raise UserError(f"{label} zorunludur.")
             setattr(obj, f, v)

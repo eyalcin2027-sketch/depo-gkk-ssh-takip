@@ -62,6 +62,24 @@ def test_musteri_lokasyon_urun(w):
     S["m"] = one(Machine).id
 
 
+def test_musteri_ve_lokasyon_fieldco_sutunlari(w):
+    c = one(Customer, Customer.name == "Servis Müşterisi A")
+    data = {"name": c.name, "contact": "Yetkili K", "phone": "0262", "email": "a@ornek.test", "mobile": "0555", "city": "KOCAELİ",
+            "district": "GEBZE", "neighborhood": "Osman Yılmaz", "address": "Cadde 1", "gps": "40.80,29.43", "postal_code": "41400",
+            "is_active": "1"}
+    w.post(f"/tanimlar/musteriler/{c.id}", data={**data, "party_type": "Alıcı"})
+    page = w.c.get("/tanimlar/musteriler?q=a@ornek.test").text
+    for v in ("Yetkili K", "0555", "KOCAELİ", "GEBZE", "Osman Yılmaz", "Cadde 1", "40.80,29.43", "41400", "Alıcı", "Müşteri kayıt tarihi"):
+        assert v in page, v
+    r = w.post(f"/tanimlar/musteriler/{c.id}", data={**data, "party_type": "Geçersiz"})
+    assert "listeden seçilmelidir" in r.text and one(Customer, Customer.id == c.id).party_type == "Alıcı"
+    loc = one(CustomerLocation, CustomerLocation.customer_id == c.id)
+    w.post(f"/ssh/t/lokasyonlar/{loc.id}", data={"customer_id": c.id, "name": loc.name, "branch_code": "ŞB-9", "contact_first": "Ad",
+           "contact_last": "Soyadı9", "location_type_id": d("lokasyon_tipi", "Fabrika"), "gps": "41,29", "is_active": "1"})
+    page = w.c.get(f"/ssh/t/lokasyonlar?musteri={c.id}").text
+    assert "ŞB-9" in page and "Soyadı9" in page and "Fabrika" in page and "Servis Müşterisi B" not in page
+
+
 def test_is_emri_olusturma_ve_cift_gonderim(w):
     url = f"/ssh/servis/yeni?urun={S['m']}"
     data = {"form_token": w.token(url), "urun": S["m"], "type_id": d("servis_turu", "Arıza / Onarım"),

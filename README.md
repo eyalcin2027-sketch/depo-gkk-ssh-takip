@@ -87,8 +87,8 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
 - Çift kayıt engeli: tek kullanımlık form anahtarı + veritabanı kısıtları + buton kilidi. Eş zamanlı değişiklik: satır sürümü.
 - İşlem geçmişi, ürünler, teslimatlar, GKK kayıtları ve teknik revizyonlar veritabanı tetikleyicileriyle silinmeye/değiştirilmeye karşı korunur.
 - Faz 2 (SSH teknik servis) `app/models_servis.py`, `app/routes/servis.py` (iş emri, atama, ajanda, grafik) ve
-  `app/routes/servis_tanim.py` (tek yapıdan beslenen liste + form ekranları) içindedir. Yalnızca yeni tablolar ekler,
-  mevcut tablolara ve kayıtlara dokunmaz. Yeni sayfaların yetkileri yönetici dışındaki kullanıcılara ayrıca verilmelidir.
+  `app/routes/servis_tanim.py` (tek yapıdan beslenen liste + form ekranları) içindedir. Yeni tablolar ve müşteri
+  tablosuna yeni (boş) sütunlar ekler; mevcut kayıtlar korunur. Müşteriler tek listededir (Emine kararı). Yeni sayfaların yetkileri yönetici dışındaki kullanıcılara ayrıca verilmelidir.
 - Personel stokları ve mevcut ekranlarla çakışan Fieldco sekmeleri (depo/stok, sipariş, dokümanlar, raporlar vb.) henüz eklenmedi.
 
 ## Klasör yapısı
