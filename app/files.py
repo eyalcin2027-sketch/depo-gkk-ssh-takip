@@ -24,6 +24,7 @@ PURPOSES = {
     "atik_belge": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "hurda_belge": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "gkk_foto": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
+    "servis_dosya": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "urun_foto": (IMAGE_EXT, "Ürün fotoğrafı"),
 }
 

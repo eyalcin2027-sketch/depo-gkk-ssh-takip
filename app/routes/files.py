@@ -15,6 +15,7 @@ UPLOAD_PERMS = {
     "atik_belge": [("giden.atik", "olustur")],
     "hurda_belge": [("giden.hurda", "olustur")],
     "gkk_foto": [("gkk.bekleyen", "belge")],
+    "servis_dosya": [("srv.servis", "belge")],
     "urun_foto": [("gelen.satinalma", "olustur"), ("gelen.iade", "olustur"), ("gelen.ssh", "olustur")],
 }
 
@@ -28,6 +29,7 @@ VIEW_PERMS = {
     "dokuman_zip": [("dokuman", "goruntule")],
     "dokuman": [("dokuman", "goruntule"), ("gelen.satinalma", "goruntule")] + GKK_VIEW,
     "ssh_etiket": SSH_VIEW,
+    "servis_dosya": [("srv.servis", "goruntule")],
     "tehlikeli_form": [("giden.atik", "goruntule"), ("rapor.atik", "goruntule"), ("rapor.tehlikeli_atik", "goruntule")],
     "atik_belge": [("giden.atik", "goruntule"), ("rapor.atik", "goruntule")],
     "hurda_belge": [("giden.hurda", "goruntule"), ("rapor.hurda", "goruntule")],

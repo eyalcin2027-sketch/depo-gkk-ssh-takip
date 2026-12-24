@@ -34,6 +34,7 @@ class Group:
 
 
 V = ["goruntule"]
+CRUD = ["goruntule", "olustur", "duzenle"]
 
 REPORTS = [
     ("gelen", "Gelen ürün raporu"),
@@ -82,6 +83,22 @@ MENU = [
              section="Giden"),
         Page("ssh.malzeme", "SSH Personeline Gönderilen Malzemeler", "/ssh/malzeme", V, section="Giden"),
         Page("ssh.gecmis", "SSH Geçmiş Kayıtlar", "/ssh/gecmis", V, section="Geçmiş"),
+        Page("srv.servis", "Servis Listesi ve İş Emri", "/ssh/servis", ["goruntule", "olustur", "duzenle", "onayla", "belge"],
+             section="Teknik Servis"),
+        Page("srv.atama", "Personel Atama", "/ssh/atama", ["goruntule", "duzenle"], section="Teknik Servis"),
+        Page("srv.ajanda", "Ajanda", "/ssh/ajanda", V, section="Teknik Servis"),
+        *[Page(k, t, f"/ssh/t/{u}", CRUD, section="Teknik Servis") for k, t, u in (
+            ("srv.bakim", "Periyodik Bakım", "periyodik-bakim"), ("srv.mesai", "Personel Mesai Takip", "mesai"),
+            ("srv.masraf", "Masraflar", "masraflar"), ("srv.urun", "Müşteri Ürünleri", "musteri-urunleri"))],
+        Page("srv.grafik", "Servis Grafikleri", "/ssh/grafikler", V, section="Teknik Servis"),
+        *[Page(k, t, f"/ssh/t/{u}", CRUD, section="Servis Tanımları") for k, t, u in (
+            ("srv.tanimlar", "Tanım Listeleri", "tanim-listeleri"), ("srv.lokasyon", "Müşteri Lokasyonları", "lokasyonlar"),
+            ("srv.bolge", "Servisler (Bölgeler)", "servisler"), ("srv.iscilik", "İşçilikler", "iscilikler"),
+            ("srv.yol", "Yol Ücretleri", "yol-ucretleri"), ("srv.ariza", "Arızalar", "arizalar"),
+            ("srv.yapilan", "Yapılanlar Tanımları", "yapilanlar"), ("srv.aksesuar", "Aksesuarlar", "aksesuarlar"),
+            ("srv.cihaz", "Cihazlar", "cihazlar"), ("srv.marka", "Markalar", "markalar"),
+            ("srv.departman", "Departmanlar", "departmanlar"), ("srv.dis_servis", "Dış Servis Tanımları", "dis-servisler"),
+            ("srv.haber", "Haberler", "haberler"))],
     ]),
     Group("yardimci", "Yardımcı Menüler", [
         Page("panel", "Ana Panel", "/", V),

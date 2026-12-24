@@ -1,0 +1,256 @@
+"""Faz 2 – SSH teknik servis tabloları (iş emri, planlama ve tanımlar).
+
+Yalnızca yeni tablolar eklenir; Faz 1 tablolarına yabancı anahtarla bağlanır. Kayıtlar silinmez, pasife alınır.
+"""
+from datetime import datetime
+
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+from .models import MONEY, QTY, TimestampMixin
+
+
+class ActiveMixin(TimestampMixin):
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
+class ServiceDef(ActiveMixin, Base):
+    """Basit seçim listeleri (servis durumu, servis türü, marka, cihaz, departman ...)."""
+    __tablename__ = "srv_defs"
+    __table_args__ = (UniqueConstraint("kind", "name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    color: Mapped[str] = mapped_column(String(10), default="gray")
+    sort: Mapped[int] = mapped_column(Integer, default=100)
+
+
+class CustomerLocation(ActiveMixin, Base):
+    __tablename__ = "customer_locations"
+    __table_args__ = (UniqueConstraint("customer_id", "name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    contact: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(50), default="")
+    city: Mapped[str] = mapped_column(String(60), default="")
+    district: Mapped[str] = mapped_column(String(80), default="")
+    address: Mapped[str] = mapped_column(Text, default="")
+    customer = relationship("Customer")
+
+
+class ServiceRegion(ActiveMixin, Base):
+    """Servis veren bölge/merkez (ör. fabrika, müşteri lokasyonu, dış servis)."""
+    __tablename__ = "srv_regions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    company: Mapped[str] = mapped_column(String(300), default="")
+    contact: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(50), default="")
+    city: Mapped[str] = mapped_column(String(60), default="")
+    district: Mapped[str] = mapped_column(String(80), default="")
+    address: Mapped[str] = mapped_column(Text, default="")
+
+
+class Labor(ActiveMixin, Base):
+    __tablename__ = "srv_labors"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(50), default="")
+    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    price: Mapped[object | None] = mapped_column(MONEY)
+    currency: Mapped[str] = mapped_column(String(10), default="")
+
+
+class Vehicle(ActiveMixin, Base):
+    __tablename__ = "srv_vehicles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    plate: Mapped[str] = mapped_column(String(30), default="")
+    price: Mapped[object | None] = mapped_column(MONEY)  # km başı ücret
+    currency: Mapped[str] = mapped_column(String(10), default="")
+    km: Mapped[object | None] = mapped_column(QTY)
+
+
+class Fault(ActiveMixin, Base):
+    __tablename__ = "srv_faults"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    type_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    brand_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    type = relationship("ServiceDef", foreign_keys=[type_id])
+    brand = relationship("ServiceDef", foreign_keys=[brand_id])
+    device = relationship("ServiceDef", foreign_keys=[device_id])
+
+
+class Accessory(ActiveMixin, Base):
+    __tablename__ = "srv_accessories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    brand_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    brand = relationship("ServiceDef", foreign_keys=[brand_id])
+    device = relationship("ServiceDef", foreign_keys=[device_id])
+
+
+class News(ActiveMixin, Base):
+    __tablename__ = "srv_news"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    publish_date: Mapped[object] = mapped_column(Date, nullable=False)
+    end_date: Mapped[object | None] = mapped_column(Date)
+
+
+class Machine(ActiveMixin, Base):
+    """Müşterideki seri numaralı ürün (iş emirleri bu ürüne açılır)."""
+    __tablename__ = "srv_machines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    serial_no: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("customer_locations.id"))
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    brand_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    model: Mapped[str] = mapped_column(String(200), nullable=False)
+    stock_code: Mapped[str] = mapped_column(String(100), default="")
+    warranty_end: Mapped[object | None] = mapped_column(Date)
+    customer = relationship("Customer")
+    location = relationship("CustomerLocation")
+    device = relationship("ServiceDef", foreign_keys=[device_id])
+    brand = relationship("ServiceDef", foreign_keys=[brand_id])
+
+
+class ServiceOrder(TimestampMixin, Base):
+    """İş emri / servis kaydı. closed_at doluysa kapalıdır."""
+    __tablename__ = "srv_orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("srv_machines.id"), nullable=False, index=True)
+    # Müşteri ve konum iş emri anındaki haliyle saklanır (ürün sonra el değiştirebilir)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("customer_locations.id"))
+    status_id: Mapped[int] = mapped_column(ForeignKey("srv_defs.id"), nullable=False, index=True)
+    type_id: Mapped[int] = mapped_column(ForeignKey("srv_defs.id"), nullable=False)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    priority_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    region_id: Mapped[int | None] = mapped_column(ForeignKey("srv_regions.id"))
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    complaint: Mapped[str] = mapped_column(Text, default="")
+    done_text: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    appt_start: Mapped[datetime | None] = mapped_column(DateTime)  # yerel saat
+    appt_end: Mapped[datetime | None] = mapped_column(DateTime)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    closed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    machine = relationship("Machine")
+    customer = relationship("Customer")
+    location = relationship("CustomerLocation")
+    status = relationship("ServiceDef", foreign_keys=[status_id])
+    type = relationship("ServiceDef", foreign_keys=[type_id])
+    request = relationship("ServiceDef", foreign_keys=[request_id])
+    priority = relationship("ServiceDef", foreign_keys=[priority_id])
+    region = relationship("ServiceRegion")
+    staff = relationship("User", foreign_keys=[staff_id])
+    closer = relationship("User", foreign_keys=[closed_by])
+    creator = relationship("User", foreign_keys=[created_by])
+    lines = relationship("ServiceLine", order_by="ServiceLine.id")
+    __mapper_args__ = {"version_id_col": version}
+
+
+class ServiceLine(ActiveMixin, Base):
+    """İş emri alt kayıtları.
+
+    kind: BILDIRILEN / TESPIT (arıza), AKSESUAR, CAGRI, PARCA / ISCILIK / YOL (maliyet kalemi)
+    """
+    __tablename__ = "srv_order_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    text: Mapped[str] = mapped_column(Text, default="")
+    stock_code: Mapped[str] = mapped_column(String(100), default="")
+    qty: Mapped[object | None] = mapped_column(QTY)
+    price: Mapped[object | None] = mapped_column(MONEY)
+    discount: Mapped[object | None] = mapped_column(MONEY)  # yüzde
+    amount: Mapped[object | None] = mapped_column(MONEY)
+    currency: Mapped[str] = mapped_column(String(10), default="")
+    charge: Mapped[str] = mapped_column(String(20), default="")  # Ücretli / Garanti
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    creator = relationship("User")
+
+
+Index("ix_srv_line_order", ServiceLine.order_id, ServiceLine.kind)
+
+
+class Maintenance(ActiveMixin, Base):
+    __tablename__ = "srv_maintenances"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    planned_date: Mapped[object] = mapped_column(Date, nullable=False, index=True)
+    machine_id: Mapped[int] = mapped_column(ForeignKey("srv_machines.id"), nullable=False)
+    region_id: Mapped[int | None] = mapped_column(ForeignKey("srv_regions.id"))
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("srv_orders.id"))
+    machine = relationship("Machine")
+    region = relationship("ServiceRegion")
+    order = relationship("ServiceOrder")
+
+
+class WorkLog(ActiveMixin, Base):
+    """Personel mesai kaydı."""
+    __tablename__ = "srv_worklogs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    staff_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    place: Mapped[str] = mapped_column(String(200), default="")
+    work: Mapped[str] = mapped_column(String(300), nullable=False)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("srv_orders.id"))
+    start_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    end_at: Mapped[datetime | None] = mapped_column(DateTime)
+    route: Mapped[str] = mapped_column(String(300), default="")
+    staff = relationship("User")
+    order = relationship("ServiceOrder")
+
+
+class Expense(ActiveMixin, Base):
+    __tablename__ = "srv_expenses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    expense_date: Mapped[object] = mapped_column(Date, nullable=False)
+    staff_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    type_id: Mapped[int] = mapped_column(ForeignKey("srv_defs.id"), nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"))
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("srv_orders.id"))
+    amount: Mapped[object] = mapped_column(MONEY, nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    staff = relationship("User")
+    type = relationship("ServiceDef")
+    customer = relationship("Customer")
+    order = relationship("ServiceOrder")
+
+
+# İlk kurulumda eklenen seçim listeleri (Fieldco'daki kullanımla aynı adlar); ekrandan değiştirilebilir.
+SEED = {
+    "servis_durumu": [("İş Beklemede", "blue"), ("Planlama Yapıldı", "yellow"), ("İş Başlangıcı", "blue"),
+                      ("Fabrikaya Gönderilecek", "yellow"), ("Fabrikaya Alındı", "blue"),
+                      ("İşlem Sırası Bekliyor / Beklemede", "yellow"), ("İşlemde / Tamir Aşamasında", "blue"),
+                      ("Teklif Verilecek", "yellow"), ("Teklif Verildi", "yellow"), ("YEÇ Kontrol", "blue"),
+                      ("Tamir Tamamlandı", "green"), ("Tamir Edilemiyor", "red"), ("SSH Son Kontrol", "blue"),
+                      ("İrsaliye Hazırlama / Onay", "yellow"), ("Dış Saha Görevi Tamamlandı", "green"),
+                      ("Müşteriye Teslim Edildi", "green")],
+    "servis_turu": [("Arıza / Onarım", "gray"), ("Periyodik Bakım", "gray"), ("Montaj", "gray")],
+    "istek_sekli": [("Telefon", "gray"), ("E-posta", "gray"), ("WhatsApp", "gray")],
+    "oncelik": [("Normal", "gray"), ("Acil", "red")],
+    "ariza_tipi": [("Genel arıza", "gray")],
+    "masraf_turu": [("Yol", "gray"), ("Konaklama", "gray"), ("Yemek", "gray"), ("Diğer", "gray")],
+    "cihaz": [("Li-ion akü", "gray"), ("Redresör", "gray")],
+    "marka": [("Solion", "gray")],
+}
+
+
+def seed_defs(db):
+    """Hiç tanım yoksa başlangıç listelerini ekler; kullanıcı değişikliklerine dokunmaz."""
+    from sqlalchemy import select
+    if db.execute(select(ServiceDef.id).limit(1)).first() is not None:
+        return
+    for kind, items in SEED.items():
+        for i, (name, color) in enumerate(items, 1):
+            db.add(ServiceDef(kind=kind, name=name, color=color, sort=i * 10))
+    db.commit()

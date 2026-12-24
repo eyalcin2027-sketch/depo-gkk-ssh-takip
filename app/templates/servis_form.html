@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/ssh/t/{{ slug }}">{{ cfg.title }}</a></div><h1>{{ title }}</h1></div></div>
+<form method="post" class="form panel" action="/ssh/t/{{ slug }}/{{ oid or 'yeni' }}">
+  {{ m.hidden(ctx, token) }}
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
+  <div class="grid grid-2">
+  {% for f in fields if f.kind != 'area' %}
+    {% if f.options is not none %}{{ m.select(f.label, f.name, f.options, f.value, required=f.req) }}
+    {% else %}{{ m.field(f.label, f.name, f.value, type={'date': 'date', 'dt': 'datetime-local'}.get(f.kind, 'text'), required=f.req, help=f.help, attrs='inputmode="decimal"' if f.kind in ('money', 'num', 'int') else '') }}{% endif %}
+  {% endfor %}
+  </div>
+  {% for f in fields if f.kind == 'area' %}{{ m.field(f.label, f.name, f.value, type='textarea', required=f.req) }}{% endfor %}
+  {% if oid %}
+    <label class="check"><input type="checkbox" name="is_active" value="1" {{ 'checked' if active }}>
+      <span>Aktif <small class="muted">(Pasif kayıtlar geçmişte görünür, yeni işlemlerde seçilemez.)</small></span></label>
+  {% endif %}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Kaydet</button><a class="btn" href="/ssh/t/{{ slug }}">Vazgeç</a></div>
+</form>
+{% endblock %}

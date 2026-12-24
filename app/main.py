@@ -13,6 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import config
 from .db import Base, SessionLocal, engine
 from .models import DB_TRIGGERS_SQLITE, User
+from .models_servis import seed_defs
 from .security import Ctx, DuplicateSubmit, Forbidden, NotLoggedIn, hash_password
 from .utils import UserError
 from .web import redirect, render
@@ -55,6 +56,7 @@ def init_db():
                          encoding="utf-8")
         else:
             db.rollback()
+        seed_defs(db)
     finally:
         db.close()
 
@@ -68,9 +70,9 @@ def create_app():
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     from .routes import (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh,
-                         outgoing, reports, users, audit_log, settings, files)
+                         outgoing, reports, users, audit_log, settings, files, servis, servis_tanim)
     for m in (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh, outgoing,
-              reports, users, audit_log, settings, files):
+              reports, users, audit_log, settings, files, servis, servis_tanim):
         app.include_router(m.router)
 
     def _wants_json(request):

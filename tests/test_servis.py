@@ -1,0 +1,178 @@
+"""Faz 2 – SSH teknik servis ekranları. test_senaryolar ile aynı geçici veritabanını kullanır."""
+from datetime import date, timedelta
+
+import pytest
+
+from tests.test_senaryolar import O, Web, flash, one, q  # ortam değişkenlerini de ayarlar
+from app.models import AuditLog, Customer, User
+from app.models_servis import CustomerLocation, Machine, Maintenance, ServiceDef, ServiceLine, ServiceOrder
+from app.permissions import PAGES
+from app.routes.servis_tanim import TABLES
+
+T = date.today()
+S = {}
+
+
+@pytest.fixture(scope="module")
+def w():
+    w = Web()
+    w.login("yonetici", "Yonetici123!")
+    return w
+
+
+def add(w, slug, **data):
+    url = f"/ssh/t/{slug}/yeni"
+    r = w.post(url, data={"form_token": w.token(url), **data})
+    assert r.status_code == 200
+    return r
+
+
+def d(kind, name):
+    return one(ServiceDef, ServiceDef.kind == kind, ServiceDef.name == name).id
+
+
+def order(oid):
+    return one(ServiceOrder, ServiceOrder.id == oid)
+
+
+def test_tum_sayfalar_ve_formlar_acilir(w):
+    for key, p in PAGES.items():
+        if key.startswith("srv."):
+            assert w.c.get(p.url).status_code == 200, p.url
+    for slug in TABLES:
+        assert w.c.get(f"/ssh/t/{slug}/yeni").status_code == 200, slug
+        assert w.c.get(f"/ssh/t/{slug}?excel=1").headers["content-type"].startswith("application/vnd"), slug
+    assert w.c.get("/ssh/t/olmayan").status_code == 404
+
+
+def test_musteri_lokasyon_urun(w):
+    for n in ("Servis Müşterisi A", "Servis Müşterisi B"):
+        url = "/tanimlar/musteriler/yeni"
+        w.post(url, data={"form_token": w.token(url), "name": n})
+    a, b = (one(Customer, Customer.name == f"Servis Müşterisi {x}").id for x in "AB")
+    add(w, "lokasyonlar", customer_id=a, name="Gebze", city="KOCAELİ")
+    add(w, "lokasyonlar", customer_id=b, name="Merkez")
+    la, lb = (one(CustomerLocation, CustomerLocation.customer_id == x).id for x in (a, b))
+    r = add(w, "musteri-urunleri", serial_no="M1", customer_id=a, location_id=lb, model="48V")
+    assert "bu müşteriye ait değil" in r.text and not q(Machine)
+    add(w, "musteri-urunleri", serial_no="M1", customer_id=a, location_id=la, model="48V210Ah",
+        device_id=d("cihaz", "Li-ion akü"), warranty_end=T.isoformat())
+    r = add(w, "musteri-urunleri", serial_no="M1", customer_id=b, model="X")
+    assert "zaten var" in r.text and len(q(Machine)) == 1
+    S["m"] = one(Machine).id
+
+
+def test_is_emri_olusturma_ve_cift_gonderim(w):
+    url = f"/ssh/servis/yeni?urun={S['m']}"
+    data = {"form_token": w.token(url), "urun": S["m"], "type_id": d("servis_turu", "Arıza / Onarım"),
+            "status_id": d("servis_durumu", "İş Beklemede")}
+    assert "zorunludur" in w.post("/ssh/servis/yeni", data=data).text and not q(ServiceOrder)
+    data["complaint"] = "Şarj olmuyor"
+    assert "iş emri oluşturuldu" in w.post("/ssh/servis/yeni", data=data).text
+    w.post("/ssh/servis/yeni", data=data)
+    o = one(ServiceOrder)
+    assert o.location_id and o.customer_id
+    S["o"] = o.id
+    assert "Servis Müşterisi A" in w.c.get("/ssh/servis?q=M1").text
+
+
+def test_kaydet_surum_ve_randevu(w):
+    oid, url = S["o"], f"/ssh/servis/{S['o']}/kaydet"
+    u = "/kullanicilar/yeni"
+    w.post(u, data={"form_token": w.token(u), "full_name": "Servis Personeli", "username": "srvp", "password": "ServisParola1",
+                    "can_login": "1", "is_ssh_staff": "1", "perm__srv.servis__goruntule": "1"})
+    S["u"] = one(User, User.username == "srvp").id
+    v = order(oid).version
+    r = w.post(url, data={"sekme": "randevu", "version": v, "appt_start": f"{T}T10:00", "appt_end": f"{T}T09:00"})
+    assert "sonra olmalıdır" in r.text
+    w.post(url, data={"sekme": "randevu", "version": v, "appt_start": f"{T}T10:00", "appt_end": f"{T}T12:00", "staff_id": S["u"]})
+    assert order(oid).staff_id == S["u"]
+    # eski sürümle kaydetme reddedilir, başka personelin değişikliği ezilmez
+    r = w.post(url, data={"sekme": "randevu", "version": v})
+    assert "değiştirildi" in r.text and order(oid).staff_id == S["u"]
+    assert "10:00 Servis Müşterisi A" in w.c.get("/ssh/ajanda").text
+
+
+def test_maliyet_ve_satirlar(w):
+    oid = S["o"]
+    page = f"/ssh/servis/{oid}?sekme=maliyet"
+
+    def line(**data):
+        return w.post(f"/ssh/servis/{oid}/satir", data={"form_token": w.token(page), **data})
+
+    line(kind="ISCILIK", text="İşçilik", qty="2", price="50", discount="10", currency="USD", charge="Ücretli")
+    line(kind="YOL", text="Yol", qty="600", price="0,5", currency="USD", charge="Ücretli")
+    line(kind="PARCA", text="Sigorta", qty="1", price="35", currency="USD", charge="Garanti")
+    assert "390,00 USD" in w.c.get(page).text
+    assert "bulunamadı" in line(kind="PARCA", stock_code="YOK-1", qty="1", price="1", currency="USD", charge="Ücretli").text
+    assert "100" in line(kind="YOL", text="x", qty="1", price="1", discount="101", currency="USD", charge="Ücretli").text
+    x = one(ServiceLine, ServiceLine.kind == "YOL")
+    w.post(f"/ssh/servis/{oid}/satir/{x.id}/kaldir")
+    assert not one(ServiceLine, ServiceLine.id == x.id).is_active and "90,00 USD" in w.c.get(page).text
+    line(kind="TESPIT", text="Sigorta atık")
+    line(kind="CAGRI", text="Müşteri arandı")
+    assert "Sigorta atık" in w.c.get(f"/ssh/servis/{oid}?sekme=ariza").text
+
+
+def test_dosya(w):
+    oid = S["o"]
+    page = f"/ssh/servis/{oid}?sekme=dosya"
+    fid = w.upload("servis_dosya", "f.jpg", O.jpg_bytes()).json()["id"]
+    w.post(f"/ssh/servis/{oid}/dosya", data={"form_token": w.token(page), "servis_dosya": fid})
+    assert f"/dosya/{fid}" in w.c.get(page).text
+
+
+def test_atama_ve_kapatma(w):
+    oid = S["o"]
+    w.post("/ssh/atama", data={"is": oid, "personel": "yok"})
+    assert order(oid).staff_id is None
+    w.post("/ssh/atama", data={"is": oid, "personel": S["u"]})
+    assert order(oid).staff_id == S["u"] and q(AuditLog, AuditLog.action_type == "SERVIS_ATAMA")
+    assert "Yapılanlar" in str(flash(w.post(f"/ssh/servis/{oid}/kapat", data={"version": order(oid).version})))
+    o = order(oid)
+    w.post(f"/ssh/servis/{oid}/kaydet", data={"sekme": "detay", "version": o.version, "status_id": d("servis_durumu", "Tamir Tamamlandı"),
+                                              "type_id": o.type_id, "done_text": "Sigorta değişti"})
+    w.post(f"/ssh/servis/{oid}/kapat", data={"version": order(oid).version})
+    assert order(oid).closed_at
+    r = w.post(f"/ssh/servis/{oid}/kaydet", data={"sekme": "ariza", "version": order(oid).version, "complaint": "değişti"})
+    assert "Kapalı iş emri" in r.text and order(oid).complaint == "Şarj olmuyor"
+    assert "Sigorta değişti" in w.c.get(f"/ssh/servis/{oid}?sekme=kayit").text
+    w.post(f"/ssh/servis/{oid}/ac")
+    assert order(oid).closed_at is None
+    assert "Servis Personeli" in w.c.get("/ssh/grafikler?aralik=tumu").text
+
+
+def test_periyodik_bakimdan_is_emri(w):
+    add(w, "periyodik-bakim", planned_date=(T + timedelta(days=1)).isoformat(), machine_id=S["m"])
+    b = one(Maintenance).id
+    url = f"/ssh/servis/yeni?urun={S['m']}&bakim={b}"
+    data = {"urun": S["m"], "bakim": b, "complaint": "Yıllık bakım", "type_id": d("servis_turu", "Periyodik Bakım"),
+            "status_id": d("servis_durumu", "Planlama Yapıldı")}
+    w.post("/ssh/servis/yeni", data={"form_token": w.token(url), **data})
+    assert one(Maintenance).order_id
+    r = w.post("/ssh/servis/yeni", data={"form_token": w.token(url), **data})
+    assert "zaten oluşturulmuş" in r.text and len(q(ServiceOrder)) == 2
+
+
+def test_mesai_masraf_ve_tanim_kurallari(w):
+    r = add(w, "mesai", staff_id=S["u"], work="Montaj", start_at=f"{T}T10:00", end_at=f"{T}T09:00")
+    assert "sonra olmalıdır" in r.text
+    add(w, "mesai", staff_id=S["u"], work="Montaj", order_id=str(S["o"]), start_at=f"{T}T10:00", end_at=f"{T}T11:00")
+    assert f"/ssh/servis/{S['o']}" in w.c.get("/ssh/t/mesai").text
+    add(w, "masraflar", expense_date=T.isoformat(), staff_id=S["u"], type_id=d("masraf_turu", "Yol"), amount="1.250,50", currency="TRY")
+    assert "1.250,50 TRY" in w.c.get("/ssh/t/masraflar").text
+    # pasif tanım yeni işlemde seçilemez; başka sayfanın tanımı bu sayfadan düzenlenemez
+    did = d("servis_turu", "Montaj")
+    w.post(f"/ssh/t/tanim-listeleri/{did}", data={"kind": "servis_turu", "name": "Montaj", "color": "gray"})
+    assert ">Montaj</option>" not in w.c.get(f"/ssh/servis/yeni?urun={S['m']}").text
+    assert w.c.get(f"/ssh/t/markalar/{did}").status_code == 404
+
+
+def test_yetki(w):
+    u = Web()
+    u.login("srvp", "ServisParola1")
+    assert u.c.get(f"/ssh/servis/{S['o']}").status_code == 200
+    for url in ("/ssh/servis/yeni", "/ssh/atama", "/ssh/ajanda", "/ssh/t/masraflar", "/ssh/t/markalar/yeni"):
+        assert u.c.get(url).status_code == 403, url
+    for url in (f"/ssh/servis/{S['o']}/kaydet", f"/ssh/servis/{S['o']}/kapat", f"/ssh/servis/{S['o']}/satir", "/ssh/atama"):
+        assert u.post(url).status_code == 403, url
