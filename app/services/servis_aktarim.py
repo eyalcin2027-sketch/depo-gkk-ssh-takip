@@ -64,9 +64,11 @@ KINDS = {
         F("location", "Konum", False, "Lokasyon", "Lokasyon adı"), F("serial_no", "Seri no", False, "Seri numarası", "Serino"),
         MODEL, DEVICE, BRAND, F("status", "Servis durumu", False, "Durum", "Son durum"), F("type", "Servis türü", False, "Servis tipi", "Tür"),
         F("request", "İstek şekli"), F("priority", "Öncelik seviyesi", False, "Öncelik"),
-        F("staff", "Personel", False, "Teknisyen", "Servis personeli", "Atanan personel"), F("region", "Servis", False, "Bölge", "Servis adı"),
-        F("complaint", "Arıza", False, "Arıza açıklaması", "Şikayet", "Bildirilen arıza", "Servis detayı", "Müşteri şikayeti"),
-        F("done", "Yapılanlar", False, "Yapılan işlem", "Yapılan işlemler", "Yapılan iş"), NOTE]),
+        F("staff", "Personel", False, "Teknisyen", "Servis personeli", "Atanan personel"), F("region", "Servis merkezi", False, "Servis", "Bölge", "Servis adı"),
+        F("planned", "Planlama", False, "Planlama tarihi", "Randevu", "Randevu tarihi", kind="date"),
+        F("city", "Şehir", False, "İl"), F("district", "İlçe"),
+        F("complaint", "Arıza", False, "Arıza açıklaması", "Şikayet", "Servis kayıt açıklama", "Servis kayıt açıklaması", "Bildirilen arıza", "Servis detayı", "Müşteri şikayeti"),
+        F("done", "Yapılanlar", False, "Servis yapılanlar", "Yapılan işlem", "Yapılan işlemler", "Yapılan iş"), NOTE]),
     "bolgeler": dict(title="Servisler (bölgeler)", source="Hizmetler > Servisler", model=ServiceRegion, fields=[
         F("name", "Ad", True, "Servis adı", "Bölge adı", "Bölge", "Servis"), F("company", "Firma", False, "Firma adı", "Ünvan"),
         F("contact", "Yetkili"), F("phone", "Telefon", False, "Telefon no"), F("city", "İl"), F("district", "İlçe"), F("address", "Adres"), NOTE]),
@@ -388,11 +390,12 @@ class Run:
 
     def row_servisler(self, v):
         if not hasattr(self, "orders"):
-            self.orders = set(self.db.execute(select(ServiceOrder.ext_no).where(ServiceOrder.ext_no != "")).scalars())
+            self.orders = {o.ext_no: o for o in self.db.execute(select(ServiceOrder).where(ServiceOrder.ext_no != "")).scalars()}
         no = clean(v["ext_no"], 50)
         own = re.fullmatch(r"SRV-0*(\d+)", no.upper())  # bu sistemden dışa aktarılmış liste geri yüklenirse
         if no in self.orders or (own and self.db.get(ServiceOrder, int(own[1])) is not None):
-            self.same += 1
+            o = self.orders.get(no)
+            self.count(False, o is not None and self.fill_order(o, v))
             return
         if v["closed"] and v["closed"] < v["opened"]:
             if v["closed"].date() < v["opened"].date():
@@ -403,23 +406,54 @@ class Run:
             raise UserError("Kapalı iş emri yüklemek için onaylama yetkisi gerekir.")
         c = self.customer(v["customer"])
         loc = self.location(c, v["location"])
+        self.place(loc, v)
         m = self.machine(v["serial_no"] or f"SERİ-YOK-{no}", c, loc, v)[0]
         note = [v["note"]] if v["note"] else []
         u = self.staff.get(name_key(v["staff"]))
         if v["staff"] and u is None:
             self.unknown[v["staff"]] += 1
             note.append(f"Listedeki personel: {v['staff']}")
-        self.add(ServiceOrder(ext_no=no, machine_id=m.id, customer_id=c.id, location_id=loc.id if loc else None,
+        o = self.add(ServiceOrder(ext_no=no, machine_id=m.id, customer_id=c.id, location_id=loc.id if loc else None,
                               status_id=self.definition("servis_durumu", v["status"] or ("Müşteriye Teslim Edildi" if closed else "İş Beklemede"),
                                                         "Servis durumu"),
                               type_id=self.definition("servis_turu", v["type"] or "Arıza / Onarım", "Servis türü"),
                               request_id=self.definition("istek_sekli", v["request"], "İstek şekli"),
                               priority_id=self.definition("oncelik", v["priority"], "Öncelik"), region_id=self.region(v["region"]),
-                              staff_id=u.id if u else None, complaint=v["complaint"] or "Belirtilmemiş", done_text=v["done"],
+                              staff_id=u.id if u else None, appt_start=v["planned"], complaint=v["complaint"] or "Belirtilmemiş", done_text=v["done"],
                               note="\n".join(note), created_at=_utc(v["opened"]), closed_at=_utc(closed) if closed else None,
                               closed_by=self.user_id if closed else None, created_by=self.user_id))
-        self.orders.add(no)
+        self.put(self.orders, no, o)
         self.new += 1
+
+    def place(self, loc, v):
+        return loc is not None and self.set(loc, city=v["city"], district=v["district"])
+
+    def fill_order(self, o, v):
+        """Daha önce yüklenmiş servis kaydının yalnızca boş alanları tamamlanır; durum ve kapanış değişmez."""
+        if o.closed_at and not self.can("srv.servis", "onayla"):
+            return False
+        changed = False
+        if name_key(o.customer.name) == name_key(clean(v["customer"], 300)):  # müşteri sonradan değişmişse konuma dokunulmaz
+            if o.location_id is None and v["location"]:
+                changed = self.set(o, location_id=self.location(o.customer, v["location"]).id)
+            loc = self.db.get(CustomerLocation, o.location_id) if o.location_id else None
+            if loc and name_key(loc.name) == name_key(clean(v["location"], 200)):
+                changed = self.place(loc, v) or changed
+        if name_key(o.machine.serial_no) == name_key(clean(v["serial_no"], 150)):
+            for f, kind, label in (("device", "cihaz", "Cihaz"), ("brand", "marka", "Marka")):
+                if getattr(o.machine, f"{f}_id") is None:
+                    changed = self.set(o.machine, **{f"{f}_id": self.definition(kind, v[f], label)}) or changed
+        if o.complaint == "Belirtilmemiş" and v["complaint"]:
+            o.complaint, changed = v["complaint"], True
+        for f, get in (("region_id", lambda: self.region(v["region"])), ("priority_id", lambda: self.definition("oncelik", v["priority"], "Öncelik")),
+                       ("request_id", lambda: self.definition("istek_sekli", v["request"], "İstek şekli")),
+                       ("staff_id", lambda: getattr(self.staff.get(name_key(v["staff"])), "id", None)),
+                       ("appt_start", lambda: v["planned"]), ("done_text", lambda: v["done"])):
+            if getattr(o, f) in (None, ""):
+                changed = self.set(o, **{f: get()}) or changed
+        if v["staff"] and o.staff_id is None:
+            self.unknown[v["staff"]] += 1
+        return changed
 
     def row_simple(self, kind, v):
         cfg = KINDS[kind]

@@ -148,6 +148,7 @@ legend { font-weight: 600; padding: 0 6px; }
 .tbl th a { color: var(--text); }
 .tbl td { padding: 8px 10px; border-bottom: 1px solid #edf0f3; vertical-align: top; }
 .tbl tr:hover td { background: #f8fafc; }
+.clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 160px; max-width: 280px; overflow-wrap: anywhere; }
 .tbl .num { text-align: right; white-space: nowrap; }
 .tbl tr.empty td { text-align: center; color: var(--muted); padding: 24px; }
 .tbl tr.row-red td:first-child { box-shadow: inset 4px 0 0 var(--red); }

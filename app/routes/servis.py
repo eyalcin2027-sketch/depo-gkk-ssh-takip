@@ -100,21 +100,25 @@ def order_list(ctx: Ctx = Depends(login_required)):
         if (q.get(key) or "").isdecimal():
             stmt = stmt.where(col == int(q[key]))
     stmt = date_range(ctx.request, stmt, ServiceOrder.created_at, utc=True)
-    lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "seri": Machine.serial_no, "musteri": Customer.name}, "-no",
+    lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no, "model": Machine.model,
+                                      "musteri": Customer.name, "planlama": ServiceOrder.appt_start, "bitis": ServiceOrder.closed_at}, "-no",
                   [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.done_text, ServiceOrder.ext_no], db=ctx.db)
-    rows = [R([link(order_no(o), f"/ssh/servis/{o.id}"), fmt_dt(o.created_at), o.machine.serial_no,
+    # Sütunların adı ve sırası Fieldco'daki Servis Listesi ile aynıdır (Emine isteği)
+    rows = [R([totals(o), link(order_no(o), f"/ssh/servis/{o.id}"), fmt_dt(o.created_at), o.machine.serial_no,
                o.machine.device.name if o.machine.device else "", o.machine.model, status_badge(o), o.customer.name,
-               o.location.name if o.location else "", o.location.city if o.location else "",
-               o.staff.full_name if o.staff else "", fmt_local(o.appt_start) if o.appt_start else "", o.type.name,
-               o.priority.name if o.priority else "", totals(o), fmt_dt(o.closed_at) if o.closed_at else ""]) for o in lst.items]
+               o.location.name if o.location else "", o.location.city if o.location else "", o.location.district if o.location else "",
+               o.staff.full_name if o.staff else "", fmt_local(o.appt_start) if o.appt_start else "", o.region.name if o.region else "",
+               {"text": o.complaint, "clip": True}, {"text": o.done_text, "clip": True}, o.type.name, o.priority.name if o.priority else "",
+               o.machine.brand.name if o.machine.brand else "", fmt_dt(o.closed_at) if o.closed_at else ""]) for o in lst.items]
     tabs = _list_tabs(ctx.db)
     actions = [("İş emri oluştur", "/ssh/servis/yeni", "btn-primary")] if ctx.can("srv.servis", "olustur") else []
     actions += excel_action(ctx, "servisler")
     return render(ctx, "list.html", title="Servis Listesi", crumb="SSH – Teknik Servis", tabs=tabs, tab_active=view, lst=lst,
                   rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, model, müşteri, açıklama", keep={"gorunum": view},
-                  cols=[C("Kayıt no", "no"), C("Kayıt tarihi"), C("Seri no", "seri"), C("Ürün kategori"), C("Model"),
-                        C("Servis durumu"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("Personel"), C("Randevu"),
-                        C("Servis türü"), C("Öncelik"), C("Tutar", num=True), C("Bitiş tarihi")],
+                  cols=[C("Tutar", num=True), C("Kayıt no", "no"), C("Kayıt tarihi", "tarih"), C("Seri no", "seri"), C("Ürün kategori"), C("Model", "model"),
+                        C("Servis durumu"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("İlçe"), C("Personel"), C("Planlama", "planlama"),
+                        C("Servis merkezi"), C("Servis kayıt açıklama"), C("Servis yapılanlar"), C("Servis türü"), C("Öncelik"), C("Marka"),
+                        C("Bitiş tarihi", "bitis")],
                   filters=[("durum", "Servis durumu", options(ctx.db, "servis_durumu")),
                            ("personel", "Personel", options(ctx.db, "staff")), ("tur", "Servis türü", options(ctx.db, "servis_turu"))])
 

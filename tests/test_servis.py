@@ -655,3 +655,34 @@ def test_excelden_yuklerken_menude_kendi_sayfasi_secili(w):
     assert re.search(r'href="/tanimlar/musteriler" class="active', page) and not re.search(r'href="/ssh/aktar" class="active', page)
     cd = w.c.get("/ssh/aktar/musteriler/sablon.xlsx").headers["content-disposition"]
     assert "filename=" in cd and ".xlsx" in cd
+
+
+def test_servis_listesi_fieldco_sutunlari(w):
+    """Sütun adları ve sırası Fieldco Servis Listesi ile aynı; eksik yüklenmiş kayıtlar yeniden yüklemede tamamlanır."""
+    head = "Kayıt No;Kayıt Tarihi;Seri No;Müşteri;Konum;Servis Durumu"
+    assert yukle(w, "servisler", head + "\n917;25.12.2026 15:30;FC-1;Fieldco Müşteri;Merkez;Servis Kaydı Alındı")[1:] == (1, 0, 0, 0)
+    o = one(ServiceOrder, ServiceOrder.ext_no == "917")
+    assert o.complaint == "Belirtilmemiş" and o.region_id is None
+    full = ("TUTAR (USD);Kayıt No;Kayıt Tarihi;Seri No;Ürün Kategori;Model;Servis Durumu;Müşteri;Konum;Şehir;İlçe;Personel;Planlama;Servis Merkezi;"
+            "Servis Kayıt Açıklama;Servis Yapılanlar;Servis Türü;Öncelik;Marka;Bitiş Tarihi\n"
+            "0,00;917;25.12.2026 15:30;FC-1;Lİ-İON AKÜ;24V105Ah;Fabrikaya Alındı;Fieldco Müşteri;Merkez;ANKARA;AKYURT;Servis Personeli;30.12.2026 08:00;"
+            "FABRİKA FC;AKÜ UYANMIYOR;Sigorta değişti FC;ARIZA / ONARIM;Normal;SOLİON FC;")
+    assert yukle(w, "servisler", full)[1:] == (0, 1, 0, 0) and yukle(w, "servisler", full)[1:] == (0, 0, 1, 0)
+    n = one(ServiceOrder, ServiceOrder.ext_no == "917")
+    assert (n.complaint, n.done_text, n.appt_start, n.staff_id) == ("AKÜ UYANMIYOR", "Sigorta değişti FC", datetime(2026, 12, 30, 8), S["u"])
+    assert n.status_id == o.status_id and n.closed_at is None  # durum yeniden yüklemede değişmez
+    page = w.c.get("/ssh/servis?gorunum=tumu&q=FC-1").text
+    heads = [re.sub(r"<[^>]+>|[▲▼↕]", "", h).strip().replace("İ", "i").lower() for h in re.findall(r"<th[^>]*>(.*?)</th>", page, re.S)]
+    assert heads == ["tutar", "kayıt no", "kayıt tarihi", "seri no", "ürün kategori", "model", "servis durumu", "müşteri", "konum", "şehir", "ilçe",
+                     "personel", "planlama", "servis merkezi", "servis kayıt açıklama", "servis yapılanlar", "servis türü", "öncelik", "marka", "bitiş tarihi"]
+    row = [re.sub(r"<[^>]+>", " ", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", page, re.S)][:20]
+    assert row[9:11] == ["ANKARA", "AKYURT"] and row[13:16] == ["FABRİKA FC", "AKÜ UYANMIYOR", "Sigorta değişti FC"] and row[18] == "SOLİON FC"
+    for k in ("tarih", "model", "planlama", "bitis"):
+        assert w.c.get(f"/ssh/servis?sirala=-{k}").status_code == 200
+    from io import BytesIO
+    from openpyxl import load_workbook
+    ws = load_workbook(BytesIO(w.c.get("/ssh/servis?gorunum=tumu&excel=1").content)).worksheets[0]
+    assert "AKÜ UYANMIYOR" in [c.value for r in ws for c in r]
+    # başka kayıt yeni ve dolu gelirse de aynı alanlar yazılır
+    assert yukle(w, "servisler", full.replace(";917;", ";918;").replace("FC-1", "FC-2"))[1:] == (1, 0, 0, 0)
+    assert one(ServiceOrder, ServiceOrder.ext_no == "918").appt_start
