@@ -807,3 +807,31 @@ def test_fieldco_eksikleri_dis_servis_dosya_form_ve_tek_acik_is(w):
     assert "TEK-1" in form and "Bobinaj" in form and "Ses yapıyor" in form and "777" not in form
     add(w, "lokasyonlar", customer_id=b, name="Ek Depo", email="depo@ornek.test", extension="123")
     assert one(CustomerLocation, CustomerLocation.name == "Ek Depo").extension == "123"
+
+
+def test_fieldco_dosyalari_aktarilir(w, tmp_path):
+    from app.db import SessionLocal
+    from app.services.fieldco_dosya import read_list, transfer
+    f = tmp_path / "liste.csv"
+    f.write_text('\ufeff"Dosya No";"Klasör";"Dosya Adı";"Açıklama"\r\n"9";"imza";"917.jpg";"Ali; ""Usta"""\r\n'
+                 '"5";"IsemriDosya";"2026/12/25/917_Sıvı-teması_1798199733.jpeg";"sıvı teması"\r\n"6";"IsemriDosya";"917_1784883056667.jpg";""\r\n'
+                 '"7";"IsemriDosya";"917_bozuk_1798199733.jpg";""\r\n"8";"IsemriDosya";"99999_x_1798199733.jpg";""\r\n', encoding="utf-8")
+    items = read_list(f)
+    asked = []
+
+    def fetch(path):
+        asked.append(path)
+        return b"<html>" if "bozuk" in path else b"\x89PNG...." if "667" in path else O.jpg_bytes()
+    oid = one(ServiceOrder, ServiceOrder.ext_no == "917").id
+    n = len(q(StoredFile))
+    res, missing, errors = transfer(SessionLocal, S["u"], items, fetch)
+    assert res["aktarılacak"] == 4 and list(missing) == ["99999"] and not asked and len(q(StoredFile)) == n
+    res, missing, errors = transfer(SessionLocal, S["u"], items, fetch, save=True)
+    assert res["aktarıldı"] == 3 and len(errors) == 1 and "bozuk" in errors[0]
+    files = {x.original_name: x for x in q(StoredFile, StoredFile.entity_type == "srv_order", StoredFile.entity_id == oid)}
+    assert files["917_Sıvı-teması_1798199733.jpeg"].note == "sıvı teması" and files["917_Sıvı-teması_1798199733.jpeg"].uploaded_at.year == 2026
+    assert files["imza_917.jpg"].note == 'Müşteri imzası: Ali; "Usta"' and "917_1784883056667.jpg.png" in files  # uzantı içerikten
+    assert "Müşteri imzası" in w.c.get(f"/ssh/servis/{oid}?sekme=dosya").text
+    asked.clear()
+    res = transfer(SessionLocal, S["u"], items, fetch, save=True)[0]
+    assert res["zaten var"] == 3 and not res["aktarıldı"] and len(asked) == 1  # yalnızca hatalı olan yeniden denenir
