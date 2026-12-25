@@ -12,7 +12,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import config
 from .db import Base, SessionLocal, engine
-from .models import DB_TRIGGERS_SQLITE, User
+from .models import DB_TRIGGERS_SQLITE, AuditLog, User, UserPermission
 from .models_servis import seed_defs
 from .security import Ctx, DuplicateSubmit, Forbidden, NotLoggedIn, hash_password
 from .utils import UserError
@@ -53,6 +53,21 @@ def _add_missing_columns():
                 conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
 
+def _merge_page_perms(db, old, new):
+    """Kaldırılan sayfanın yetkilerini, birleştirildiği sayfaya taşır (ikinci çalıştırmada yapacak iş kalmaz)."""
+    rows = db.execute(select(UserPermission).where(UserPermission.page_key == old)).scalars().all()
+    for p in rows:
+        has = select(UserPermission.id).where(UserPermission.user_id == p.user_id, UserPermission.page_key == new,
+                                              UserPermission.action == p.action)
+        if db.execute(has).first():
+            db.delete(p)
+        else:
+            p.page_key = new
+        db.add(AuditLog(username="sistem", action_type="YETKI_DEGISIKLIGI", entity_type="user", entity_id=p.user_id, record_no=p.user.username,
+                        note=f"Sayfa birleştirildi: {old} ({p.action}) yetkisi {new} sayfasına taşındı"))
+    db.commit()
+
+
 def init_db():
     config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(engine)
@@ -75,6 +90,7 @@ def init_db():
         else:
             db.rollback()
         seed_defs(db)
+        _merge_page_perms(db, "ssh.personel", "ssh.gelen")
     finally:
         db.close()
 

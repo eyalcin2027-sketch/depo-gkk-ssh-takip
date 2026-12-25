@@ -24,7 +24,7 @@ UPLOAD_PERMS = {
 GKK_VIEW = [("gkk.bekleyen", "goruntule"), ("gkk.kabul", "goruntule"), ("gkk.kismi", "goruntule"),
             ("gkk.ret", "goruntule"), ("gkk.gecmis", "goruntule")]
 SSH_VIEW = [("gelen.ssh", "goruntule"), ("giden.ssh", "goruntule"), ("ssh.gelen", "goruntule"),
-            ("ssh.personel", "goruntule"), ("ssh.gonderilen", "goruntule"), ("ssh.gecmis", "goruntule"),
+            ("ssh.gonderilen", "goruntule"), ("ssh.gecmis", "goruntule"),
             ("srv.servis", "goruntule")]
 VIEW_PERMS = {
     "urun_excel": [("excel", "goruntule")],

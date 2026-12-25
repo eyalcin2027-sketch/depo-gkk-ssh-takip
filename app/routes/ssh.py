@@ -16,11 +16,10 @@ router = APIRouter()
 
 IN_TABS = [("Yeni SSH Ürün Kabulü", "/gelen/ssh/yeni", "yeni"), ("SSH Ürün Kayıtları", "/gelen/ssh/kayitlar", "kayit")]
 SSH_TABS = [("Gelen SSH Ürünleri", "/ssh/gelen", "ssh.gelen"),
-            ("SSH Personeline Teslim Edilenler", "/ssh/personel", "ssh.personel"),
             ("Gönderilen SSH Ürünleri", "/ssh/gonderilen", "ssh.gonderilen"),
             ("SSH Personeline Gönderilen Malzemeler", "/ssh/malzeme", "ssh.malzeme"),
             ("Geçmiş Kayıtlar", "/ssh/gecmis", "ssh.gecmis")]
-VIEW_PAGES = ["gelen.ssh", "giden.ssh", "ssh.gelen", "ssh.personel", "ssh.gonderilen", "ssh.gecmis", "srv.servis"]
+VIEW_PAGES = ["gelen.ssh", "giden.ssh", "ssh.gelen", "ssh.gonderilen", "ssh.gecmis", "srv.servis"]
 
 
 def ssh_no(r):
@@ -220,27 +219,27 @@ def ssh_home(ctx: Ctx = Depends(login_required)):
 def v_in(ctx: Ctx = Depends(login_required)):
     ctx.require("ssh.gelen")
     stmt = date_range(ctx.request, select(SshReceipt).where(SshReceipt.status == "ACIK"), SshReceipt.arrival_date)
+    where = ctx.request.query_params.get("yer")
+    if where in ("depoda", "personelde"):
+        given = SshReceipt.handovers.any()
+        stmt = stmt.where(given if where == "personelde" else ~given)
     lst = Listing(ctx.request, stmt, RECEIPT_SORT, "tarih", RECEIPT_SEARCH, db=ctx.db)
+    rows = receipt_rows(lst.items)
+    for row, r in zip(rows, lst.items):
+        h = r.handovers[-1] if r.handovers else None  # ürünün şu an kimde olduğunu gösteren son teslim
+        row["cells"] += [fmt_date(h.handover_date) if h else "", h.creator.full_name if h else ""]
     return render(ctx, "list.html", title="Gelen SSH Ürünleri", crumb="SSH – Satış Sonrası Hizmetler", tabs=_tabs(ctx),
-                  tab_active="ssh.gelen", lst=lst, cols=RECEIPT_COLS, rows=receipt_rows(lst.items), date_filter=True,
+                  tab_active="ssh.gelen", lst=lst, cols=RECEIPT_COLS + [C("Personele teslim tarihi"), C("Teslim eden")], rows=rows,
+                  date_filter=True, filters=[("yer", "Nerede", [("depoda", "Depoda"), ("personelde", "SSH personelinde")])],
                   intro="Fabrikada bulunan (depoda veya SSH personelinde) SSH ürünleri. İşleme alınmayanlar Servis Listesi'nde bekler.",
                   search_ph="Ürün kodu, model, seri no, gönderen")
 
 
 @router.get("/ssh/personel")
 def v_staff(ctx: Ctx = Depends(login_required)):
-    ctx.require("ssh.personel")
-    stmt = select(SshHandover).join(SshReceipt)
-    stmt = date_range(ctx.request, stmt, SshHandover.handover_date)
-    lst = Listing(ctx.request, stmt, {"tarih": [SshHandover.handover_date, SshHandover.id]}, "-tarih",
-                  [SshReceipt.serial_no, SshReceipt.product_code], db=ctx.db)
-    rows = [R([link(ssh_no(h.receipt), f"/ssh/kayit/{h.receipt_id}"), h.receipt.customer.name, h.receipt.product_name,
-               h.receipt.serial_no, h.staff.full_name, fmt_date(h.handover_date), h.creator.full_name,
-               badge("ssh", ssh_state(h.receipt))]) for h in lst.items]
-    return render(ctx, "list.html", title="SSH Personeline Teslim Edilen Ürünler", crumb="SSH – Satış Sonrası Hizmetler",
-                  tabs=_tabs(ctx), tab_active="ssh.personel", lst=lst, rows=rows, date_filter=True,
-                  cols=[C("SSH no"), C("Müşteri"), C("Ürün"), C("Seri no"), C("Teslim edilen personel"),
-                        C("Teslim tarihi", "tarih"), C("Teslim eden"), C("Güncel durum")], search_ph="Seri no, ürün kodu")
+    """Eski sayfa Gelen SSH Ürünleri ile birleştirildi (Emine kararı); eski bağlantılar çalışmaya devam eder."""
+    ctx.require("ssh.gelen")
+    return redirect("/ssh/gelen?yer=personelde")
 
 
 @router.get("/ssh/gonderilen")

@@ -79,7 +79,6 @@ MENU = [
         Page("gelen.ssh", "SSH Ürün Kabulü (Gelen)", "/gelen/ssh", ["goruntule", "olustur", "duzenle", "belge"],
              section="Gelen"),
         Page("ssh.gelen", "Gelen SSH Ürünleri", "/ssh/gelen", V, section="Gelen"),
-        Page("ssh.personel", "SSH Personeline Teslim Edilen Ürünler", "/ssh/personel", V, section="Gelen"),
         Page("giden.ssh", "SSH Ürün Gönderimi (Giden)", "/giden/ssh", ["goruntule", "olustur", "duzenle"],
              section="Giden"),
         Page("ssh.gonderilen", "Gönderilen SSH Ürünleri", "/ssh/gonderilen", V, section="Giden"),

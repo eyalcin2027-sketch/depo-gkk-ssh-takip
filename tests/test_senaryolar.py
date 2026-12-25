@@ -499,8 +499,10 @@ def test_23_ssh_personele_teslim(admin):
     tok = admin.token(f"/ssh/kayit/{S['ssh']}")
     admin.post(f"/ssh/kayit/{S['ssh']}/teslim", data={"form_token": tok, "personel": str(ali.id),
                                                        "teslim_tarihi": TODAY.isoformat()})
-    page = admin.c.get("/ssh/personel").text
+    page = admin.c.get("/ssh/gelen?yer=personelde").text
     assert "Ali SSH" in page
+    assert "Teslim eden" in page and "SN123456" in page and "SN123456" not in admin.c.get("/ssh/gelen?yer=depoda").text
+    assert str(admin.c.get("/ssh/personel").url).endswith("/ssh/gelen?yer=personelde")  # eski bağlantı
     assert "SSH personelinde" in admin.c.get("/ssh/gelen").text
 
 
@@ -867,3 +869,22 @@ def test_menu_ve_uygulama_adi(admin):
     assert "/gelen/ssh" in ssh and "/giden/ssh" in ssh and "/giden/malzeme" in ssh
     assert "<details" in nav
     assert "Solion Gelen-Giden Ürün Takip Sistemi" in TestClient(app).get("/giris").text
+
+
+def test_birlesen_sayfa_yetkisi_tasinir():
+    """Kaldırılan ssh.personel yetkisi ssh.gelen'e taşınır, çift kayıt oluşmaz, ikinci çalıştırma bir şey değiştirmez."""
+    from app.main import _merge_page_perms
+    from app.models import User, UserPermission
+    s = db()
+    a, b = User(username="tasima1", full_name="T1"), User(username="tasima2", full_name="T2")
+    s.add_all([a, b])
+    s.flush()
+    s.add_all([UserPermission(user_id=u.id, page_key="ssh.personel", action="goruntule") for u in (a, b)]
+              + [UserPermission(user_id=b.id, page_key="ssh.gelen", action="goruntule")])
+    s.commit()
+    for _ in range(2):
+        _merge_page_perms(s, "ssh.personel", "ssh.gelen")
+    for u in (a, b):
+        assert [(p.page_key, p.action) for p in q(UserPermission, UserPermission.user_id == u.id)] == [("ssh.gelen", "goruntule")]
+        assert len(q(AuditLog, AuditLog.entity_type == "user", AuditLog.entity_id == u.id)) == 1
+    s.close()
