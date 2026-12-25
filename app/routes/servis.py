@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from ..files import attach_photos, photos_of
 from ..models import AuditLog, Customer, Product, SshReceipt, User, utcnow
-from ..models_servis import (Accessory, Fault, Labor, Machine, Maintenance, News, ServiceDef, ServiceLine, ServiceOrder,
+from ..models_servis import (Accessory, Fault, Labor, Machine, Maintenance, News, PartRequest, ServiceDef, ServiceLine, ServiceOrder,
                              ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
 from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, get_setting, local_day_bounds_utc, parse_date,
@@ -97,13 +97,7 @@ def order_list(ctx: Ctx = Depends(login_required)):
     for key, col in (("durum", ServiceOrder.status_id), ("personel", ServiceOrder.staff_id), ("tur", ServiceOrder.type_id)):
         if (q.get(key) or "").isdecimal():
             stmt = stmt.where(col == int(q[key]))
-    try:
-        if q.get("bas"):
-            stmt = stmt.where(ServiceOrder.created_at >= local_day_bounds_utc(parse_date(q["bas"]))[0])
-        if q.get("bit"):
-            stmt = stmt.where(ServiceOrder.created_at < local_day_bounds_utc(parse_date(q["bit"]))[1])
-    except UserError:
-        pass
+    stmt = date_range(ctx.request, stmt, ServiceOrder.created_at, utc=True)
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "seri": Machine.serial_no, "musteri": Customer.name}, "-no",
                   [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.done_text], db=ctx.db)
     rows = [R([link(order_no(o), f"/ssh/servis/{o.id}"), fmt_dt(o.created_at), o.machine.serial_no,
@@ -282,6 +276,7 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
                   faults=names(Fault), accessories=names(Accessory), labors=names(Labor), vehicles=names(Vehicle), done=done,
                   status=status_badge(o), total=totals(o), currencies=get_setting(db, "para_birimleri"), other=other,
                   files=photos_of(db, "srv_order", oid, None),
+                  part_requests=db.execute(select(PartRequest).where(PartRequest.order_id == oid).order_by(PartRequest.id)).scalars().all(),
                   places=places(db), place_names=dict(places(db, only_active=False)),
                   accept_files=[f for r in o.receipts for f in ([r.label_photo] if r.label_photo else []) + photos_of(db, "ssh_receipt", r.id)],
                   in_factory=_in_factory(o), all_ready=all(r.ready_at for r in _in_factory(o)), fmt_local=fmt_local, token=ctx.new_form_token(),

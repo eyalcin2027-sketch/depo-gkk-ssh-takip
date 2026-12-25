@@ -5,7 +5,7 @@ import pytest
 
 from tests.test_senaryolar import O, Web, db, flash, one, q  # ortam değişkenlerini de ayarlar
 from app.models import AuditLog, Customer, Product, SshReceipt, User
-from app.models_servis import CustomerLocation, Machine, Maintenance, ServiceDef, ServiceLine, ServiceOrder, ServiceRegion
+from app.models_servis import CustomerLocation, Machine, Maintenance, PartRequest, PartRequestItem, ServiceDef, ServiceLine, ServiceOrder, ServiceRegion, StockMove
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
 from app.services.parca_stok import balance
@@ -364,3 +364,53 @@ def test_tek_kullanici_listesi(w):
     w.post(url, data=data)
     assert one(User, User.id == S["u"]).department_id == dep
     assert "Saha Servis" not in w.c.get("/kullanicilar/yeni").text
+
+
+def test_parca_istegi(w):
+    """İstek → onay (azaltılabilir) → depo kısmi gönderim → kalan gönderim; parça personelin stoğuna eklenir."""
+    ps = q(Product, Product.is_active.is_(True))[:2]
+    new = f"/ssh/istek/yeni?is_emri={S['o']}"
+    data = {"personel": S["u"], "is_emri": f"SRV-{S['o']:06d}", "kod_0": ps[0].stock_code, "miktar_0": "5", "birim_0": "Adet",
+            "kod_1": ps[1].stock_code, "miktar_1": "2", "birim_1": "Adet"}
+    assert "listeden seçilmelidir" in w.post("/ssh/istek/yeni", data={**data, "form_token": w.token(new), "birim_1": "yok"}).text
+    assert not q(PartRequest)
+    assert "onaya gönderildi" in w.post("/ssh/istek/yeni", data={**data, "form_token": w.token(new)}).text
+    rid = one(PartRequest).id
+    url, ship = f"/ssh/istek/{rid}", "/giden/malzeme/yeni"
+    items = q(PartRequestItem)
+
+    def decide(**kw):
+        return w.post(f"{url}/karar", data={"version": one(PartRequest, PartRequest.id == rid).version, **kw})
+
+    def send(**kw):
+        return w.post(ship, data={"form_token": w.token(ship), "istek": rid, "personel": S["u"], "gonderim_tarihi": T.isoformat(),
+                                  "gonderim_sekli": "Kargo", "kod_0": ps[0].stock_code, "birim_0": "Adet", **kw})
+
+    def status():
+        return one(PartRequest, PartRequest.id == rid).status
+
+    assert "gönderim beklemiyor" in send(miktar_0="1").text  # onaysız gönderilemez
+    assert "Neden yazılmalıdır" in decide(karar="ret").text
+    assert "Hiçbir parça onaylanmadı" in decide(karar="onay", **{f"onay_{i.id}": "0" for i in items}).text
+    assert status() == "BEKLIYOR"
+    old = one(PartRequest, PartRequest.id == rid).version
+    decide(karar="onay", **{f"onay_{items[0].id}": "4", f"onay_{items[1].id}": "0"})
+    assert status() == "ONAYLANDI"
+    assert "değiştirildi" in w.post(f"{url}/karar", data={"version": old, "karar": "ret", "not": "x"}).text and status() == "ONAYLANDI"
+    page = w.c.get("/giden/malzeme/istekler").text
+    assert ps[0].stock_code in page and ps[1].stock_code not in page
+    assert 'value="4"' in w.c.get(f"{ship}?istek={rid}").text
+    n = len(q(StockMove))
+    assert "kalan miktar 4 Adet" in send(miktar_0="5").text
+    assert "kalan miktar" in send(miktar_0="1", kod_0=ps[1].stock_code).text
+    assert len(q(StockMove)) == n and status() == "ONAYLANDI"
+    send(miktar_0="3")
+    assert status() == "KISMI" and len(q(StockMove)) == n + 1
+    send(miktar_0="1")
+    assert status() == "GONDERILDI"
+    assert "gönderim beklemiyor" in send(miktar_0="1").text
+    assert "MLZ-" in w.c.get(url).text and f"PRC-{rid:06d}" in w.c.get(f"/ssh/servis/{S['o']}?sekme=maliyet").text
+    # yetkisiz kullanıcı ne isteyebilir ne onaylayabilir
+    u = Web()
+    u.login("srvp", "ServisParola1")
+    assert u.c.get("/ssh/istek/yeni").status_code == 403 and u.post(f"{url}/karar", data={"karar": "onay"}).status_code == 403

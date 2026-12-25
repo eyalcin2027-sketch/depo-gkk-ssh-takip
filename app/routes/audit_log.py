@@ -17,6 +17,7 @@ ACTION_LABELS = {
     "SERVIS_ATAMA": "Servis personel atama", "SERVIS_KAPATMA": "Servis iş emri kapatma",
     "SERVIS_YENIDEN_ACMA": "Servis iş emri yeniden açma", "SERVIS_SATIR_EKLEME": "Servis satırı ekleme",
     "SERVIS_SATIR_KALDIRMA": "Servis satırı kaldırma", "SERVIS_DOSYA": "Servis dosyası ekleme",
+    "PARCA_ISTEGI": "Parça isteği", "PARCA_ISTEGI_KARAR": "Parça isteği kararı",
     "SERVIS_STOK": "SSH stok işlemi",
     "SERVIS_SEVKE_HAZIR": "SSH ürünü sevke hazır",
     "SERVIS_KABUL_BAGLAMA": "SSH kabulünü iş emrine bağlama",

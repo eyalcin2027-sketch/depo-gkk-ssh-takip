@@ -98,6 +98,11 @@
     f.addEventListener("submit", e => {
       if (f.dataset.sending === "1") { e.preventDefault(); return; }
       f.dataset.sending = "1";
+      if (e.submitter && e.submitter.name) {  // pasifleştirilen butonun değeri gönderilmediği için gizli alanla taşınır
+        const h = document.createElement("input");
+        h.type = "hidden"; h.name = e.submitter.name; h.value = e.submitter.value;
+        f.appendChild(h);
+      }
       f.querySelectorAll("button[type=submit], button:not([type])").forEach(b => {
         b.disabled = true;
         if (b.dataset.busy !== "no") b.dataset.label = b.textContent, b.textContent = "Kaydediliyor...";

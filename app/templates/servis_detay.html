@@ -65,6 +65,9 @@
 {% for x in lines if x.kind in COST %}<tr><td data-label="Açıklama">{{ x.text }}</td><td data-label="Stok kodu">{{ x.stock_code or '—' }}{% if x.source_key %}<br><small class="muted">{{ place_names.get(x.source_key, '') }}</small>{% endif %}</td><td data-label="Tür">{{ COST[x.kind] }}</td><td data-label="Servis tipi">{{ x.charge }}</td><td data-label="Birim fiyat" class="num">{{ x.price|money }}</td><td data-label="Miktar" class="num">{{ x.qty|num }}</td><td data-label="İskonto %" class="num">{{ x.discount|num }}</td><td data-label="Tutar" class="num">{{ x.amount|money(x.currency) }}</td><td data-label="İşlem" class="no-print">{{ remove(x) }}</td></tr>
 {% else %}<tr class="empty"><td colspan="9">Maliyet kalemi yok.</td></tr>{% endfor %}</tbody></table></div>
 <p><b>Ücretli toplam:</b> {{ total or '—' }}</p>
+{% if part_requests or (can_edit and ctx.can('srv.istek', 'olustur')) %}<p><b>Parça istekleri:</b>
+{% for r in part_requests %}{% if ctx.can('srv.istek') %}<a href="/ssh/istek/{{ r.id }}">{{ rec_no("PRC", r.id) }}</a>{% else %}{{ rec_no("PRC", r.id) }}{% endif %} {{ m.cell(badge("istek", r.status)) }} {% else %}yok {% endfor %}
+{% if can_edit and ctx.can('srv.istek', 'olustur') %}<a class="btn btn-sm no-print" href="/ssh/istek/yeni?is_emri={{ o.id }}">Depodan parça iste</a>{% endif %}</p>{% endif %}
 {% if can_edit %}<form method="post" action="/ssh/servis/{{ o.id }}/satir" class="panel form">{{ m.hidden(ctx, token) }}
   <h2 style="margin-top:0">Maliyet kalemi ekle</h2>
   {{ datalist('urun-listesi', []) }}{{ datalist('kalem-listesi', labors + vehicles) }}

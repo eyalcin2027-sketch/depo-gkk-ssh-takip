@@ -443,8 +443,10 @@ class MaterialShipment(TimestampMixin, Base):
     waybill_no: Mapped[str] = mapped_column(String(100), default="")
     note: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("srv_part_requests.id"))
     staff = relationship("User", foreign_keys=[staff_id])
     creator = relationship("User", foreign_keys=[created_by])
+    request = relationship("PartRequest", back_populates="shipments")
     items = relationship("MaterialShipmentItem", back_populates="shipment", order_by="MaterialShipmentItem.id")
 
 

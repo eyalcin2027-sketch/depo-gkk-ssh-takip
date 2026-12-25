@@ -5,6 +5,7 @@
 <h1>Malzeme gönderimi {{ rec_no("MLZ", ms.id) }}</h1></div></div>
 <div class="panel">
 {{ m.dl([("SSH personeli", ms.staff.full_name), ("Gönderim tarihi", ms.ship_date|d), ("Gönderim şekli", ms.method), ("İrsaliye no", ms.waybill_no or None),
+          ("Parça isteği", link(rec_no("PRC", ms.request_id), "/ssh/istek/%d" % ms.request_id) if ms.request_id else None),
           ("Kaydeden", ms.creator.full_name), ("Kayıt zamanı", ms.created_at|dt), ("Açıklama", ms.note or None)]) }}
 </div>
 <div class="table-wrap"><table class="tbl"><thead><tr><th>Stok kodu</th><th>Ürün adı</th><th class="num">Miktar</th></tr></thead><tbody>

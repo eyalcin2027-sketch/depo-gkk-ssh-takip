@@ -90,6 +90,7 @@ MENU = [
         *[Page(k, t, f"/ssh/t/{u}", CRUD, section="Teknik Servis") for k, t, u in (
             ("srv.bakim", "Periyodik Bakım", "periyodik-bakim"), ("srv.mesai", "Personel Mesai Takip", "mesai"),
             ("srv.masraf", "Masraflar", "masraflar"), ("srv.urun", "Müşteri Ürünleri", "musteri-urunleri"))],
+        Page("srv.istek", "Parça İstekleri", "/ssh/istek", ["goruntule", "olustur", "onayla"], section="Teknik Servis"),
         Page("srv.depo", "Depo (SSH Parça Stoğu)", "/ssh/stok", V, section="Teknik Servis"),
         Page("srv.stok", "Stok İşlemleri", "/ssh/stok/islemler", ["goruntule", "olustur"], section="Teknik Servis"),
         Page("srv.grafik", "Servis Grafikleri", "/ssh/grafikler", V, section="Teknik Servis"),

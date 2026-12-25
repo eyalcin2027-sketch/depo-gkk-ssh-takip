@@ -253,6 +253,48 @@ class StockMove(TimestampMixin, Base):
     creator = relationship("User")
 
 
+class PartRequest(TimestampMixin, Base):
+    """SSH personelinin parça isteği. Onaylanan istek depoya düşer, malzeme gönderimi bu kayıttan yapılır."""
+    __tablename__ = "srv_part_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    staff_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("srv_orders.id"), index=True)
+    needed_on: Mapped[object | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, default="")
+    # BEKLIYOR → ONAYLANDI → KISMI → GONDERILDI; RET, IPTAL ve KAPATILDI (kalanı gönderilmeyecek) da son durumdur
+    status: Mapped[str] = mapped_column(String(20), default="BEKLIYOR", index=True)
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    decision_note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    staff = relationship("User", foreign_keys=[staff_id])
+    decider = relationship("User", foreign_keys=[decided_by])
+    creator = relationship("User", foreign_keys=[created_by])
+    order = relationship("ServiceOrder")
+    items = relationship("PartRequestItem", back_populates="request", order_by="PartRequestItem.id")
+    shipments = relationship("MaterialShipment", back_populates="request", order_by="MaterialShipment.id")
+    __mapper_args__ = {"version_id_col": version}
+
+
+class PartRequestItem(Base):
+    __tablename__ = "srv_part_request_items"
+    __table_args__ = (UniqueConstraint("request_id", "product_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("srv_part_requests.id"), nullable=False)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False)
+    unit: Mapped[str] = mapped_column(String(30), nullable=False)
+    qty: Mapped[object] = mapped_column(QTY, nullable=False)
+    approved_qty: Mapped[object | None] = mapped_column(QTY)
+    shipped_qty: Mapped[object] = mapped_column(QTY, default=0, nullable=False)
+    request = relationship("PartRequest", back_populates="items")
+    product = relationship("Product")
+
+    @property
+    def remaining(self):
+        return max((self.approved_qty or 0) - self.shipped_qty, 0)
+
+
 # İlk kurulumda eklenen seçim listeleri (Fieldco'daki kullanımla aynı adlar); ekrandan değiştirilebilir.
 SEED = {
     "servis_durumu": [("İş Beklemede", "blue"), ("Planlama Yapıldı", "yellow"), ("İş Başlangıcı", "blue"),

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/ssh/istek">Parça İstekleri</a></div><h1>{{ title }}</h1>
+<div class="muted">İstek onaylanınca depoya düşer.</div></div></div>
+<form method="post" action="/ssh/istek/yeni" class="panel form">
+  {{ m.hidden(ctx, token) }}
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
+  <div class="grid grid-3">
+    {{ m.select("Parçayı alacak SSH personeli", "personel", staff, values.get('personel'), required=True) }}
+    {{ m.field("İş emri", "is_emri", values.get('is_emri'), ph="SRV-000001", help="Belirli bir iş için değilse boş bırakın.") }}
+    {{ m.field("Gerekli tarih", "gerekli_tarih", values.get('gerekli_tarih'), type="date") }}
+  </div>
+  {% set qty_label = "Miktar" %}
+  {% include "_malzeme_satirlari.html" %}
+  {{ m.field("Açıklama", "aciklama", values.get('aciklama'), type="textarea") }}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Onaya gönder</button><a class="btn" href="/ssh/istek">Vazgeç</a></div>
+</form>
+{% endblock %}
+{% block scripts %}
+{% include "_malzeme_satirlari_js.html" %}
+{% endblock %}
