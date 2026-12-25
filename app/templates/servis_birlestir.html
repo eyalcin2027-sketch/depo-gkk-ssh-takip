@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">SSH – Servis Tanımları</div><h1>Müşteri Birleştir</h1>
+<div class="muted">Aynı müşteri iki kez kayıtlıysa bütün kayıtlarını tek müşteride toplar.</div></div></div>
+<form method="get" class="panel form"><div class="grid grid-2">
+  {{ m.select("Kapanacak müşteri", "kaynak", customers, q.get('kaynak', ''), required=True, help="Kayıtları taşınır, sonra pasife alınır.") }}
+  {{ m.select("Kalacak müşteri", "hedef", customers, q.get('hedef', ''), required=True, help="Boş iletişim ve adres alanları diğer kayıttan tamamlanır.") }}</div>
+  <div class="form-actions"><button class="btn">Taşınacak kayıtları göster</button></div></form>
+{% if src %}<div class="panel"><h2 style="margin-top:0">{{ src.name }} → {{ dst.name }}</h2>
+{{ m.dl(counts.items()) }}
+<div class="alert a-warning">Taşınan kayıtlar kendiliğinden geri ayrılamaz. Doğru müşterileri seçtiğinizi kontrol edin.</div>
+{% if ctx.can('srv.birlestir', 'onayla') %}<form method="post" action="/ssh/musteri-birlestir">{{ m.hidden(ctx, token) }}
+<input type="hidden" name="kaynak" value="{{ src.id }}"><input type="hidden" name="hedef" value="{{ dst.id }}"><button class="btn btn-primary">Birleştir</button></form>{% endif %}</div>{% endif %}
+{% endblock %}

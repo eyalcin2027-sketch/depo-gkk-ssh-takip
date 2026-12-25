@@ -6,7 +6,8 @@
   {{ m.hidden(ctx, token) }}
   <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
   {% for f, label, req in cfg.fields %}
-    {{ m.field(label, f, (obj[f] if obj else ''), type=('textarea' if f == 'note' else 'text'), required=req) }}
+    {% if f in (cfg.choices or {}) %}{{ m.select(label, f, cfg.choices[f], (obj[f] if obj else '') or '', required=req) }}
+    {% else %}{{ m.field(label, f, (obj[f] if obj else ''), type=('textarea' if f in ('note', 'address') else 'text'), required=req, attrs='list="iller"' if f == 'city' else '') }}{% endif %}
   {% endfor %}
   {% if cfg.hazard %}
     <label class="check"><input type="checkbox" name="is_hazardous" value="1" {{ 'checked' if obj and obj.is_hazardous }}>
@@ -18,4 +19,5 @@
   {% endif %}
   <div class="form-actions"><button class="btn btn-primary" type="submit">Kaydet</button><a class="btn" href="/tanimlar/{{ kind }}">Vazgeç</a></div>
 </form>
+{{ m.iller() }}
 {% endblock %}

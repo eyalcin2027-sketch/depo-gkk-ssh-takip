@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">SSH – Teknik Servis</div><h1>Servis Grafikleri</h1></div></div>
+<nav class="tabs" aria-label="Tarih aralığı">{% for k, t in ranges %}<a href="?aralik={{ k }}" class="{{ 'active' if k == active }}">{{ t }}</a>{% endfor %}</nav>
+<div class="tiles">{% for t, n, c in tiles %}<div class="tile t-{{ c }}"><div class="n">{{ n }}</div><div class="t">{{ t }}</div></div>{% endfor %}</div>
+<div class="chart-grid">
+{% for title, items in groups %}<section class="panel"><h2 style="margin-top:0">{{ title }}</h2>
+{% set top = items|map(attribute=1)|max if items else 1 %}{% set sum = items|sum(attribute=1) %}
+{% if items %}<table class="bars"><tbody>{% for n, c in items %}<tr title="{{ n }}: {{ c }} iş emri"><th scope="row">{{ n }}</th><td><span class="bar" style="width:{{ (100 * c / top)|round(1) }}%"></span></td><td class="num">{{ c }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="muted">Bu aralıkta kayıt yok.</p>{% endif %}</section>{% endfor %}
+{% if news %}<section class="panel"><h2 style="margin-top:0">Haberler</h2>{% for n in news %}<p><b>{{ n.name }}</b> <span class="muted">{{ n.publish_date|d }}</span><br><span style="white-space:pre-wrap">{{ n.note }}</span></p>{% endfor %}</section>{% endif %}
+</div>
+{% endblock %}

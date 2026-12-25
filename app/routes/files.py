@@ -15,19 +15,29 @@ UPLOAD_PERMS = {
     "atik_belge": [("giden.atik", "olustur")],
     "hurda_belge": [("giden.hurda", "olustur")],
     "gkk_foto": [("gkk.bekleyen", "belge")],
+    "servis_dosya": [("srv.servis", "belge"), ("srv.servis", "duzenle")],
+    "personel_imza": [("srv.servis", "goruntule"), ("kullanicilar", "duzenle")],
+    "servis_dokuman": [("srv.dokuman", "olustur"), ("srv.dokuman", "duzenle")],
+    "servis_patlak": [("srv.patlak", "olustur"), ("srv.patlak", "duzenle")],
     "urun_foto": [("gelen.satinalma", "olustur"), ("gelen.iade", "olustur"), ("gelen.ssh", "olustur")],
 }
 
 GKK_VIEW = [("gkk.bekleyen", "goruntule"), ("gkk.kabul", "goruntule"), ("gkk.kismi", "goruntule"),
             ("gkk.ret", "goruntule"), ("gkk.gecmis", "goruntule")]
 SSH_VIEW = [("gelen.ssh", "goruntule"), ("giden.ssh", "goruntule"), ("ssh.gelen", "goruntule"),
-            ("ssh.personel", "goruntule"), ("ssh.gonderilen", "goruntule"), ("ssh.gecmis", "goruntule")]
+            ("ssh.gonderilen", "goruntule"), ("ssh.gecmis", "goruntule"),
+            ("srv.servis", "goruntule")]
 VIEW_PERMS = {
     "urun_excel": [("excel", "goruntule")],
     "satinalma_excel": [("gelen.satinalma", "goruntule"), ("excel", "goruntule")],
     "dokuman_zip": [("dokuman", "goruntule")],
     "dokuman": [("dokuman", "goruntule"), ("gelen.satinalma", "goruntule")] + GKK_VIEW,
     "ssh_etiket": SSH_VIEW,
+    "servis_dosya": [("srv.servis", "goruntule")],
+    "personel_imza": [("srv.servis", "goruntule"), ("kullanicilar", "duzenle")],
+    "servis_dokuman": [("srv.dokuman", "goruntule")],
+    "servis_aktarim": [("srv.aktar", "goruntule")],
+    "servis_patlak": [("srv.patlak", "goruntule")],
     "tehlikeli_form": [("giden.atik", "goruntule"), ("rapor.atik", "goruntule"), ("rapor.tehlikeli_atik", "goruntule")],
     "atik_belge": [("giden.atik", "goruntule"), ("rapor.atik", "goruntule")],
     "hurda_belge": [("giden.hurda", "goruntule"), ("rapor.hurda", "goruntule")],
@@ -75,6 +85,6 @@ def download(file_id: int, ctx: Ctx = Depends(login_required)):
     ctx.db.rollback()
     if not path.exists():
         raise HTTPException(404)
-    inline = sf.mime.startswith("image/") or sf.mime == "application/pdf"
+    inline = sf.mime.startswith(("image/", "video/")) or sf.mime == "application/pdf"
     return FileResponse(path, media_type=sf.mime, filename=sf.original_name,
                         content_disposition_type="inline" if inline else "attachment")

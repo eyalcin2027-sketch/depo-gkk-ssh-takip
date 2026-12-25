@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/ssh/stok/islemler">Stok İşlemleri</a></div><h1>{{ title }}</h1><div class="muted">{{ intro }}</div></div></div>
+<form method="post" action="/ssh/stok/yeni" class="panel form">{{ m.hidden(ctx, token) }}
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
+  <div class="grid grid-2">
+  {{ m.select("İşlem", "kind", kinds, values.get('kind'), required=True, help="Personelden depoya iade için Transfer seçin.") }}
+  {{ m.field("Tarih", "move_date", values.get('move_date', today), type="date", required=True) }}
+  <div data-side="from">{{ m.select("Çıkan yer", "from_key", places, values.get('from_key')) }}</div>
+  <div data-side="to">{{ m.select("Giren yer", "to_key", places, values.get('to_key')) }}</div>
+  {{ m.field("Stok kodu / ürün adı", "stock_code", values.get('stock_code'), required=True, attrs='list="urun-listesi" data-product-search autocomplete="off"') }}
+  {{ m.field("Miktar (ürünün biriminde)", "qty", values.get('qty'), required=True, attrs='inputmode="decimal"') }}</div>
+  <datalist id="urun-listesi"></datalist>
+  {{ m.field("Açıklama", "note", values.get('note'), type="textarea", help="Stok çıkışında zorunludur.") }}
+  <div class="form-actions"><button class="btn btn-primary">Kaydet</button><a class="btn" href="/ssh/stok/islemler">Vazgeç</a></div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+(function () {
+  const k = document.querySelector("[name=kind]");
+  const show = () => {
+    document.querySelector("[data-side=from]").hidden = !["CIKIS", "TRANSFER"].includes(k.value);
+    document.querySelector("[data-side=to]").hidden = k.value === "CIKIS";
+  };
+  k.addEventListener("change", show); show();
+})();
+</script>{% endblock %}

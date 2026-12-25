@@ -7,11 +7,14 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from ..models import AuditLog, User, UserPermission
+from ..models_servis import ServiceDef, ServiceRegion
 from ..permissions import ACTION_ORDER, ACTIONS, PAGES, permission_tree
 from ..security import Ctx, Forbidden, hash_password, login_required, validate_password
-from ..utils import UserError, clean, fmt_dt
+from ..utils import UserError, clean, fmt_date, parse_date
 from ..web import C, Listing, R, badge, link, redirect, render
 from .common import get_or_404, read_form
+from .servis_aktar import excel_action
+from .servis_tanim import options, pick
 
 router = APIRouter()
 
@@ -24,22 +27,36 @@ def perm_labels(perms):
     return sorted(f"{PAGES[p].title} / {ACTIONS[a]}" for p, a in perms if p in PAGES)
 
 
+def user_state(u):
+    return {"kullanici_adi": u.username, "ad": u.full_name, "yonetici": u.is_admin, "aktif": u.is_active,
+            "giris": u.can_login, "ssh_personeli": u.is_ssh_staff,
+            "departman": u.department.name if u.department else None, "bolge": u.region.name if u.region else None,
+            "telefon": u.phone, "ise_baslama": fmt_date(u.hired_on) if u.hired_on else None}
+
+
 @router.get("/kullanicilar")
 def users(ctx: Ctx = Depends(login_required)):
     ctx.require("kullanicilar")
-    lst = Listing(ctx.request, select(User), {"ad": User.full_name, "kadi": User.username}, "ad",
-                  [User.full_name, User.username], db=ctx.db)
+    lst = Listing(ctx.request, select(User).outerjoin(User.department).outerjoin(User.region),
+                  {"ad": User.full_name, "kadi": User.username, "departman": ServiceDef.name, "bolge": ServiceRegion.name,
+                   "baslama": User.hired_on}, "ad",
+                  [User.full_name, User.username, User.phone, ServiceDef.name, ServiceRegion.name], db=ctx.db)
     rows = []
     for u in lst.items:
         n = len(u.permissions)
         rows.append(R([link(u.full_name, f"/kullanicilar/{u.id}") if ctx.can("kullanicilar", "duzenle") else u.full_name,
-                       u.username, "Yönetici (tüm yetkiler)" if u.is_admin else f"{n} yetki",
+                       u.username, u.department.name if u.department else "", u.region.name if u.region else "", u.phone,
+                       fmt_date(u.hired_on) if u.hired_on else "", "Yönetici (tüm yetkiler)" if u.is_admin else f"{n} yetki",
                        "Evet" if u.is_ssh_staff else "Hayır", "Evet" if u.can_login else "Hayır",
                        badge("active", u.is_active)]))
     actions = [("Yeni kullanıcı", "/kullanicilar/yeni", "btn-primary")] if ctx.can("kullanicilar", "olustur") else []
+    actions += excel_action(ctx, "kullanicilar")
+    if ctx.can("kullanicilar", "duzenle"):
+        actions.append(("SSH personel imzaları", "/ssh/imzalar", ""))
     return render(ctx, "list.html", title="Kullanıcı ve Yetki Yönetimi", lst=lst, rows=rows, head_actions=actions,
-                  cols=[C("Ad soyad", "ad"), C("Kullanıcı adı", "kadi"), C("Yetkiler"), C("SSH personeli"),
-                        C("Giriş yapabilir"), C("Durum")], search_ph="Ad veya kullanıcı adı",
+                  cols=[C("Ad soyad", "ad"), C("Kullanıcı adı", "kadi"), C("Departman", "departman"),
+                        C("Bölge", "bolge"), C("Telefon"), C("İşe başlama", "baslama"), C("Yetkiler"), C("SSH personeli"),
+                        C("Giriş yapabilir"), C("Durum")], search_ph="Ad, kullanıcı adı, telefon, departman veya bölge",
                   intro="Yetkiler departman veya rol yerine her kullanıcı için sayfa ve işlem bazında ayrı ayrı verilir.")
 
 
@@ -52,7 +69,9 @@ def _form(ctx, u, perms, token, error=None, values=None):
                               .order_by(AuditLog.id.desc()).limit(30)).scalars().all()
     return render(ctx, "user_form.html", title=("Yeni kullanıcı" if not (u and u.id) else f"{u.full_name} – kullanıcı ve yetkiler"),
                   u=u, perms=perms, tree=permission_tree(), action_order=ACTION_ORDER, token=token, error=error,
-                  values=values or {}, logs=logs)
+                  values=values or {}, logs=logs,
+                  departments=options(ctx.db, "departman", u.department_id if u else None),
+                  regions=options(ctx.db, "region", u.region_id if u else None))
 
 
 @router.get("/kullanicilar/yeni")
@@ -77,8 +96,7 @@ async def save_user(uid: str, ctx: Ctx = Depends(login_required)):
     me = ctx.user
     u = User() if creating else get_or_404(db, User, int(uid))
     old_perms = set() if creating else perm_set(db, u.id)
-    before = None if creating else {"kullanici_adi": u.username, "ad": u.full_name, "yonetici": u.is_admin,
-                                    "aktif": u.is_active, "giris": u.can_login, "ssh_personeli": u.is_ssh_staff}
+    before = None if creating else user_state(u)
     try:
         if creating:
             ctx.claim_form_token(form.get("form_token"))
@@ -100,6 +118,10 @@ async def save_user(uid: str, ctx: Ctx = Depends(login_required)):
         u.is_active = form.get("is_active") == "1" or creating
         u.can_login = form.get("can_login") == "1"
         u.is_ssh_staff = form.get("is_ssh_staff") == "1"
+        u.department_id = pick(db, "departman", form.get("department_id"), "Departman", current=u.department_id)
+        u.region_id = pick(db, "region", form.get("region_id"), "Bölge", current=u.region_id)
+        u.phone = clean(form.get("phone"), 50)
+        u.hired_on = parse_date(form.get("hired_on"), "İşe başlama tarihi", required=False)
         if me.is_admin and u.id == me.id and not (u.is_admin and u.is_active and u.can_login):
             raise UserError("Kendi yönetici yetkinizi, aktifliğinizi veya giriş izninizi kaldıramazsınız.")
         pw = form.get("password") or ""
@@ -135,8 +157,8 @@ async def save_user(uid: str, ctx: Ctx = Depends(login_required)):
     except UserError as e:
         db.rollback()
         return _form(ctx, u if not creating else None, old_perms, form.get("form_token"), str(e), dict(form))
-    after = {"kullanici_adi": u.username, "ad": u.full_name, "yonetici": u.is_admin, "aktif": u.is_active,
-             "giris": u.can_login, "ssh_personeli": u.is_ssh_staff}
+    db.refresh(u)
+    after = user_state(u)
     ctx.audit("KULLANICI_OLUSTURMA" if creating else "KULLANICI_DUZENLEME", "user", u.id, u.username, before, after,
               note="Parola değiştirildi" if pw and not creating else "")
     if old_perms != new_perms:

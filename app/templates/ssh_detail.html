@@ -4,7 +4,10 @@
 <div class="page-head"><div><div class="crumb">SSH kaydı</div>
 <h1>{{ no }} · {{ r.product_name }}</h1><div class="muted">Seri no: {{ r.serial_no }}</div></div>
 <div class="actions">{{ m.cell(badge("ssh", state)) }}
-{% if r.status == 'ACIK' and ctx.can('giden.ssh', 'olustur') %}<a class="btn btn-primary" href="/giden/ssh/yeni?kayit={{ r.id }}">Müşteriye gönder</a>{% endif %}</div></div>
+{% if r.order_id %}{% if ctx.can('srv.servis') %}<a class="btn" href="/ssh/servis/{{ r.order_id }}">İş emri {{ rec_no("SRV", r.order_id) }}</a>{% else %}<span class="badge b-blue">İş emri {{ rec_no("SRV", r.order_id) }}</span>{% endif %}
+{% elif r.status == 'ACIK' %}{% if ctx.can('srv.servis', 'olustur') %}<a class="btn btn-primary" href="/ssh/servis/yeni?kabul={{ r.id }}">İşleme al</a>{% else %}<span class="badge b-yellow">SSH iş listesinde bekliyor</span>{% endif %}{% endif %}
+{% if r.status == 'ACIK' and r.ready_at %}<span class="badge b-green">Sevke hazır</span>{% endif %}
+{% if r.status == 'ACIK' and (r.ready_at or not r.order_id) and ctx.can('giden.ssh', 'olustur') %}<a class="btn btn-primary" href="/giden/ssh/yeni?kayit={{ r.id }}">Müşteriye gönder</a>{% endif %}</div></div>
 <div class="panel">
 {{ m.dl([("Müşteri", r.customer.name), ("Ürün kodu", r.product_code), ("Ürün adı / model", r.product_name), ("Seri numarası", r.serial_no),
          ("Üretim tarihi", r.production_date or None), ("Geliş tarihi", r.arrival_date|d), ("Gönderen", r.sender), ("Geliş şekli", r.arrival_method),

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="srv-form">
+<div class="page-head"><div><div class="crumb no-print"><a href="/ssh/servis/{{ o.id }}">İş emri {{ no }}</a></div>
+<img src="/static/solion-logo.png?v=2" alt="Solion" width="146" height="29"><h1>Servis Formu</h1>
+<div class="muted">{{ no }}{{ " · Aktarılan servis no: " ~ o.ext_no if o.ext_no }}</div></div></div>
+<div class="panel">{{ m.dl([("Müşteri", o.customer.name), ("Konum", o.location.name if o.location else None),
+  ("Yetkili / telefon", (o.customer.contact ~ " " ~ o.customer.phone)|trim or None),
+  ("Ürün / model", o.machine.model), ("Seri no", o.machine.serial_no), ("Marka", o.machine.brand.name if o.machine.brand else None),
+  ("Garanti bitiş", o.machine.warranty_end|d if o.machine.warranty_end else None), ("Servis türü", o.type.name), ("Servis durumu", o.status.name),
+  ("Kayıt tarihi", o.created_at|dt), ("Randevu", fmt_local(o.appt_start) if o.appt_start else None), ("Bitiş tarihi", o.closed_at|dt if o.closed_at else None),
+  ("Servis personeli", o.staff.full_name if o.staff else None)]) }}</div>
+<h2>Bildirilen arıza</h2><p style="white-space:pre-line">{{ o.complaint }}{% for x in faults %}
+{{ x }}{% endfor %}</p>
+{% if found %}<h2>Tespit edilen arıza</h2><p>{{ found|join(", ") }}</p>{% endif %}
+<h2>Yapılanlar</h2><p style="white-space:pre-line">{{ o.done_text or "—" }}</p>
+{% if costs %}<h2>Kullanılan parça ve işçilik</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Tür</th><th>Stok kodu</th><th>Açıklama</th><th class="num">Miktar</th><th>Servis tipi</th></tr></thead><tbody>
+{% for x in costs %}<tr><td data-label="Tür">{{ COST[x.kind] }}</td><td data-label="Stok kodu">{{ x.stock_code or "—" }}</td><td data-label="Açıklama">{{ x.text }}</td><td data-label="Miktar" class="num">{{ x.qty|num }}</td><td data-label="Servis tipi">{{ x.charge }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if accessories %}<h2>Ürünle gelen aksesuarlar</h2><p>{{ accessories|join(", ") }}</p>{% endif %}
+<div class="sign"><div><b>Servis personeli</b><br>{{ o.staff.full_name if o.staff else "Ad soyad:" }}<br>{% if sign %}<img src="/dosya/{{ sign.file_id }}" alt="{{ o.staff.full_name }} imzası">{% else %}<span class="muted">İmza / tarih</span>{% endif %}
+{% if can_sign %}<a class="no-print" href="/ssh/imzalar">{{ "İmzayı değiştir" if sign else "İmza ekle" }}</a>{% endif %}</div>
+<div><b>Müşteri yetkilisi</b><br>Ad soyad:<br><span class="muted">İmza / tarih</span></div></div>
+</div>
+{% endblock %}

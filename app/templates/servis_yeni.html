@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/ssh/servis">Servis Listesi</a></div><h1>{{ title }}</h1></div>
+{% if not machine and not receipt and ctx.can('srv.urun', 'olustur') %}<div class="actions"><a class="btn" href="/ssh/t/musteri-urunleri/yeni">Yeni müşteri ürünü ekle</a></div>{% endif %}</div>
+{% if not machine and not receipt %}
+<form method="get" class="panel form">
+  {% if values.get('urun') %}<div class="alert a-warning">Müşteri ürünü bulunamadı. Listeden seçin.</div>{% endif %}
+  {{ m.select("Müşteri ürünü (seri no · model · müşteri)", "urun", machines, required=True, help="Ürün listede yoksa önce Müşteri Ürünleri sayfasından ekleyin.") }}
+  <div class="form-actions"><button class="btn btn-primary">Devam et</button></div>
+</form>
+{% else %}
+{% if receipt %}
+<div class="panel"><h2 style="margin-top:0">Depo kabulü {{ rec_no("SSH", receipt.id) }}</h2>
+{{ m.dl([("Müşteri", receipt.customer.name), ("Ürün / model", receipt.product_name), ("Seri no", receipt.serial_no), ("Ürün kodu", receipt.product_code),
+         ("Geliş tarihi", receipt.arrival_date|d), ("Gönderen", receipt.sender), ("Teslim alan", receipt.receiver.full_name),
+         ("Garanti bitiş", machine.warranty_end|d if machine and machine.warranty_end else None)]) }}
+{{ m.photo_gallery(photos(ctx, "ssh_receipt", receipt.id), "Depo kabulünde çekilen fotoğraflar") }}
+<p><a href="/ssh/kayit/{{ receipt.id }}">Kabul kaydını aç</a></p>
+{% if machine and machine.customer_id != receipt.customer_id %}<div class="alert a-warning">Bu seri numarası Müşteri Ürünleri'nde {{ machine.customer.name }} adına kayıtlı. İş emri, kabuldeki müşteriyle açılır.</div>{% endif %}
+</div>
+{% if open_orders %}<div class="alert a-warning">Bu seri numarasının açık iş emri var. Yeni iş emri açılmaz; kabulü mevcut iş emrine bağlayın.
+{% for o in open_orders %}<form method="post" action="/ssh/servis/kabul/{{ receipt.id }}/bagla" style="margin-top:8px">{{ m.hidden(ctx) }}<input type="hidden" name="is_emri" value="{{ o.id }}"><a href="/ssh/servis/{{ o.id }}">{{ order_no(o) }}</a> · {{ o.complaint|truncate(80) }} <button class="btn btn-sm btn-primary">Bu iş emrine bağla</button></form>{% endfor %}</div>{% endif %}
+{% else %}
+<div class="panel">
+{{ m.dl([("Seri no", machine.serial_no), ("Model", machine.model), ("Ürün kategori", machine.device.name if machine.device else None),
+         ("Marka", machine.brand.name if machine.brand else None), ("Müşteri", machine.customer.name),
+         ("Konum", machine.location.name if machine.location else None),
+         ("Garanti bitiş", machine.warranty_end|d if machine.warranty_end else None), ("Stok kodu", machine.stock_code or None)]) }}
+<p><a href="/ssh/servis/yeni">Başka ürün seç</a></p>
+</div>
+{% endif %}
+{% if not open_orders %}<form method="post" action="/ssh/servis/yeni" class="panel form">
+  {{ m.hidden(ctx, token) }}
+  {% if receipt %}<input type="hidden" name="kabul" value="{{ receipt.id }}">{% else %}<input type="hidden" name="urun" value="{{ machine.id }}">{% endif %}
+  <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
+  {{ m.field("Bildirilen arıza / talep", "complaint", values.get('complaint'), type="textarea", required=True) }}
+  <div class="grid grid-3">
+    {{ m.select("Servis türü", "type_id", ref.servis_turu, values.get('type_id', ref.servis_turu[0][0] if ref.servis_turu else ''), required=True) }}
+    {{ m.select("Servis durumu", "status_id", ref.servis_durumu, values.get('status_id', ref.servis_durumu[0][0] if ref.servis_durumu else ''), required=True) }}
+    {{ m.select("Öncelik", "priority_id", ref.oncelik, values.get('priority_id')) }}
+    {{ m.select("İstek nasıl geldi", "request_id", ref.istek_sekli, values.get('request_id')) }}
+    {{ m.select("Servis (bölge)", "region_id", ref.region, values.get('region_id')) }}
+    {{ m.select("Personel", "staff_id", ref.staff, values.get('staff_id')) }}
+    {{ m.field("Randevu başlangıcı", "appt_start", values.get('appt_start'), type="datetime-local") }}
+    {{ m.field("Randevu bitişi", "appt_end", values.get('appt_end'), type="datetime-local") }}
+  </div>
+  <div class="form-actions"><button class="btn btn-primary">{{ 'İşleme al ve iş emrini oluştur' if receipt else 'İş emrini oluştur' }}</button></div>
+</form>{% endif %}
+<h2>Ürün servis geçmişi</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Kayıt no</th><th>Tarih</th><th>Durum</th><th>Arıza</th><th>Yapılanlar</th></tr></thead><tbody>
+{% for h in history %}<tr><td data-label="Kayıt no"><a href="/ssh/servis/{{ h.id }}">{{ order_no(h) }}</a></td><td data-label="Tarih">{{ h.created_at|dt }}</td><td data-label="Durum">{{ m.cell(status_badge(h)) }}</td><td data-label="Arıza">{{ h.complaint }}</td><td data-label="Yapılanlar">{{ h.done_text or '—' }}</td></tr>
+{% else %}<tr class="empty"><td colspan="5">Bu ürün için önceki servis kaydı yok.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}

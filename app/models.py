@@ -35,6 +35,12 @@ class User(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     can_login: Mapped[bool] = mapped_column(Boolean, default=True)
     is_ssh_staff: Mapped[bool] = mapped_column(Boolean, default=False)
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    region_id: Mapped[int | None] = mapped_column(ForeignKey("srv_regions.id"))
+    phone: Mapped[str] = mapped_column(String(50), default="")
+    hired_on: Mapped[object | None] = mapped_column(Date)
+    department = relationship("ServiceDef")
+    region = relationship("ServiceRegion")
     permissions = relationship("UserPermission", cascade="all, delete-orphan", back_populates="user")
 
 
@@ -91,6 +97,7 @@ class StoredFile(Base):
     mime: Mapped[str] = mapped_column(String(100), default="")
     size: Mapped[int] = mapped_column(Integer, default=0)
     sha256: Mapped[str] = mapped_column(String(64), default="")
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")  # kullanıcının dosya açıklaması
     uploaded_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     uploaded_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     entity_type: Mapped[str | None] = mapped_column(String(60))
@@ -105,6 +112,15 @@ class Product(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(500), nullable=False)
     name_key: Mapped[str] = mapped_column(String(500), unique=True, nullable=False)
     unit: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    # SSH'nin doldurduğu yedek parça bilgileri; ürün Excel'i bu alanlara dokunmaz
+    category: Mapped[str] = mapped_column(String(50), default="", server_default="")
+    device: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    brand: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    features: Mapped[str] = mapped_column(Text, default="", server_default="")
+    buy_price: Mapped[object | None] = mapped_column(MONEY)
+    sell_price: Mapped[object | None] = mapped_column(MONEY)
+    currency: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    labor: Mapped[str] = mapped_column(String(200), default="", server_default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     deactivated_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -125,6 +141,15 @@ class Customer(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(300), unique=True, nullable=False)
     contact: Mapped[str] = mapped_column(String(200), default="")
     phone: Mapped[str] = mapped_column(String(50), default="")
+    mobile: Mapped[str] = mapped_column(String(50), default="", server_default="")
+    email: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    city: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    district: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    neighborhood: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    address: Mapped[str] = mapped_column(Text, default="", server_default="")
+    postal_code: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    gps: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    party_type: Mapped[str] = mapped_column(String(30), default="", server_default="")  # Alıcı / Satıcı
     note: Mapped[str] = mapped_column(Text, default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -366,8 +391,14 @@ class SshReceipt(TimestampMixin, Base):
     serial_verified_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     serial_verified_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="ACIK", index=True)
+    # SSH ürünü işleme alınca bağlanan iş emri; boşsa ürün SSH iş listesinde bekler
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("srv_orders.id"))
+    ready_at: Mapped[datetime | None] = mapped_column(DateTime)  # SSH işi bitirdi, depo gönderebilir
+    ready_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     version: Mapped[int] = mapped_column(Integer, default=1)
     customer = relationship("Customer")
+    order = relationship("ServiceOrder", back_populates="receipts")
+    ready_user = relationship("User", foreign_keys=[ready_by])
     receiver = relationship("User", foreign_keys=[received_by])
     label_photo = relationship("StoredFile")
     handovers = relationship("SshHandover", back_populates="receipt", order_by="SshHandover.id")
@@ -413,8 +444,10 @@ class MaterialShipment(TimestampMixin, Base):
     waybill_no: Mapped[str] = mapped_column(String(100), default="")
     note: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    request_id: Mapped[int | None] = mapped_column(ForeignKey("srv_part_requests.id"))
     staff = relationship("User", foreign_keys=[staff_id])
     creator = relationship("User", foreign_keys=[created_by])
+    request = relationship("PartRequest", back_populates="shipments")
     items = relationship("MaterialShipmentItem", back_populates="shipment", order_by="MaterialShipmentItem.id")
 
 

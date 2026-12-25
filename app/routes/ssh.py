@@ -1,26 +1,29 @@
-"""Gelen SSH servis ürünleri ve SSH takip ekranları (Faz 1: yalnızca takip)."""
+"""Gelen SSH servis ürünleri ve SSH takip ekranları."""
 import json
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..files import attach_pending, attach_photos
 from ..models import (Customer, MaterialShipment, MaterialShipmentItem, SshHandover, SshReceipt, SshShipment,
                       StoredFile, User, utcnow)
+from ..models_servis import Machine, ServiceOrder
 from ..security import Ctx, Forbidden, login_required
+from ..services.fabrika import expected_orders, factory_items
 from ..utils import UserError, clean, fmt_date, fmt_num, get_setting, parse_date, rec_no, today_local
 from ..web import C, Listing, R, badge, date_range, link, redirect, render
 from .common import check_choice, choices, get_or_404, read_form
+from .servis import attach_receipt
+from .servis_tanim import order_no
 
 router = APIRouter()
 
-IN_TABS = [("Yeni SSH Ürün Kabulü", "/gelen/ssh/yeni", "yeni"), ("SSH Ürün Kayıtları", "/gelen/ssh/kayitlar", "kayit")]
+IN_TABS = [("Kabul Edilecekler", "/gelen/ssh/bekleyen", "bekleyen"), ("Yeni SSH Ürün Kabulü", "/gelen/ssh/yeni", "yeni"), ("SSH Ürün Kayıtları", "/gelen/ssh/kayitlar", "kayit")]
 SSH_TABS = [("Gelen SSH Ürünleri", "/ssh/gelen", "ssh.gelen"),
-            ("SSH Personeline Teslim Edilenler", "/ssh/personel", "ssh.personel"),
             ("Gönderilen SSH Ürünleri", "/ssh/gonderilen", "ssh.gonderilen"),
             ("SSH Personeline Gönderilen Malzemeler", "/ssh/malzeme", "ssh.malzeme"),
             ("Geçmiş Kayıtlar", "/ssh/gecmis", "ssh.gecmis")]
-VIEW_PAGES = ["gelen.ssh", "giden.ssh", "ssh.gelen", "ssh.personel", "ssh.gonderilen", "ssh.gecmis"]
+VIEW_PAGES = ["gelen.ssh", "giden.ssh", "ssh.gelen", "ssh.gonderilen", "ssh.gecmis", "srv.servis"]
 
 
 def ssh_no(r):
@@ -68,9 +71,49 @@ def home(ctx: Ctx = Depends(login_required)):
     return redirect("/gelen/ssh/yeni" if ctx.can("gelen.ssh", "olustur") else "/gelen/ssh/kayitlar")
 
 
-def _form(ctx, token, values=None, error=None, pending_photos=None):
+def _expected(db, oid):
+    """Fabrikaya gelmesi beklenen iş emri (kilitli); bu arada kabul edilmiş veya durumu değişmişse hata."""
+    o = db.execute(expected_orders(db).where(ServiceOrder.id == int(oid)).with_for_update(of=ServiceOrder)).scalar_one_or_none() \
+        if str(oid).isdecimal() else None
+    if o is None:
+        raise UserError("Bu iş emrinin ürünü kabul edilmiş, iş emri kapanmış veya durumu değişmiş. Listeyi yenileyin.")
+    return o
+
+
+def _expected_by_serial(db, serial, customer_id):
+    """Depo listeden seçmeden kabul ettiyse: aynı müşteri ve seri numarası için beklenen tek iş emri."""
+    found = db.execute(expected_orders(db).where(func.upper(func.trim(Machine.serial_no)) == func.upper(func.trim(serial)),
+                                                 ServiceOrder.customer_id == customer_id)
+                       .with_for_update(of=ServiceOrder)).scalars().all()
+    return found[0] if len(found) == 1 else None
+
+
+@router.get("/gelen/ssh/bekleyen")
+def expected_list(ctx: Ctx = Depends(login_required)):
+    ctx.require("gelen.ssh")
+    db = ctx.db
+    stmt = date_range(ctx.request, expected_orders(db), ServiceOrder.created_at, utc=True)
+    lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no,
+                                      "musteri": Customer.name}, "-no",
+                  [Machine.serial_no, Machine.model, Machine.stock_code, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no], db=db)
+    can, see = ctx.can("gelen.ssh", "olustur"), ctx.can("srv.servis")
+    rows = [R([link(order_no(o), f"/ssh/servis/{o.id}") if see else order_no(o), fmt_date(o.created_at), o.customer.name,
+               o.location.name if o.location else "", o.machine.stock_code, o.machine.model, o.machine.serial_no,
+               {"text": o.complaint, "clip": True}, o.staff.full_name if o.staff else "",
+               link("Teslim al", f"/gelen/ssh/yeni?is_emri={o.id}") if can else ""]) for o in lst.items]
+    return render(ctx, "list.html", title="Kabul Edilecek SSH Ürünleri", crumb="SSH / Gelen", tabs=IN_TABS, tab_active="bekleyen",
+                  lst=lst, rows=rows, date_filter=True, search_ph="Seri no, model, müşteri, açıklama",
+                  intro="Teknik servisin \"Fabrikaya Gönderilecek\" durumundaki iş emirleri buraya kendiliğinden düşer. "
+                        "Ürün gelince Teslim al ile kabul edin; kabul o iş emrine bağlanır.",
+                  empty="Fabrikaya gelmesi beklenen ürün yok.",
+                  cols=[C("İş emri", "no"), C("Kayıt tarihi", "tarih"), C("Müşteri", "musteri"), C("Konum"), C("Ürün kodu"),
+                        C("Ürün / model"), C("Seri no", "seri"), C("Servis kayıt açıklama"), C("Personel"), C("İşlem")])
+
+
+def _form(ctx, token, values=None, error=None, pending_photos=None, order=None):
     customers = ctx.db.execute(select(Customer).where(Customer.is_active.is_(True)).order_by(Customer.name)).scalars().all()
     return render(ctx, "ssh_form.html", title="SSH Servis Ürünleri", tabs=IN_TABS, token=token, values=values or {},
+                  order=order, order_no=order_no(order) if order else "",
                   ch=choices(ctx.db), customers=[(c.id, c.name) for c in customers],
                   today=today_local().isoformat(), error=error,
                   pending_photos=pending_photos or [])
@@ -79,7 +122,15 @@ def _form(ctx, token, values=None, error=None, pending_photos=None):
 @router.get("/gelen/ssh/yeni")
 def new_form(ctx: Ctx = Depends(login_required)):
     ctx.require("gelen.ssh", "olustur")
-    return _form(ctx, ctx.new_form_token())
+    oid = ctx.request.query_params.get("is_emri")
+    if not oid:
+        return _form(ctx, ctx.new_form_token())
+    try:
+        o = _expected(ctx.db, oid)
+    except UserError as e:
+        return redirect("/gelen/ssh/bekleyen", ctx.request, str(e), "error")
+    return _form(ctx, ctx.new_form_token(), {"musteri": o.customer_id, "gonderen": o.customer.name, "urun_kodu": o.machine.stock_code,
+                                             "urun_adi": o.machine.model, "seri_no": o.machine.serial_no}, order=o)
 
 
 @router.post("/gelen/ssh/yeni")
@@ -88,13 +139,16 @@ async def create(ctx: Ctx = Depends(login_required)):
     form = await read_form(ctx)
     db = ctx.db
     values = dict(form)
+    order = None
     try:
         ctx.claim_form_token(form.get("form_token"))
+        if form.get("is_emri"):
+            order = _expected(db, form.get("is_emri"))
         try:
-            cust = db.get(Customer, int(form.get("musteri") or 0))
+            cust = order.customer if order else db.get(Customer, int(form.get("musteri") or 0))
         except ValueError:
             cust = None
-        if cust is None or not cust.is_active:
+        if cust is None or not (cust.is_active or order):
             raise UserError("Müşteri seçimi zorunludur.")
         req = {"urun_kodu": "Ürün kodu", "urun_adi": "Ürün adı veya model", "seri_no": "Seri numarası",
                "gonderen": "Gönderen firma veya kişi"}
@@ -104,6 +158,9 @@ async def create(ctx: Ctx = Depends(login_required)):
         if form.get("seri_dogrulandi") != "1":
             raise UserError("Seri numarası depocu tarafından doğrulanmadan kabul işlemi tamamlanamaz. "
                             "Seri numarasını ürün etiketiyle karşılaştırıp doğrulama kutusunu işaretleyin.")
+        if order and clean(form.get("seri_no")).upper() != order.machine.serial_no.strip().upper():
+            raise UserError(f"Seri numarası {order_no(order)} iş emrindeki ürünle ({order.machine.serial_no}) aynı değil. Etiketteki numara "
+                            "farklıysa başka bir ürün gelmiştir: Yeni SSH Ürün Kabulü sayfasından kabul edin.")
         arrival = parse_date(form.get("gelis_tarihi"), "Geliş tarihi")
         method = check_choice(form.get("gelis_sekli"), choices(db)["gelis"], "Geliş şekli")
         if form.get("etiket_foto") and not ctx.can("gelen.ssh", "belge"):
@@ -119,6 +176,7 @@ async def create(ctx: Ctx = Depends(login_required)):
             json.loads(r.ocr_fields_json)
         except ValueError:
             r.ocr_fields_json = "{}"
+        order = order or _expected_by_serial(db, r.serial_no, cust.id)
         db.add(r)
         db.flush()
         sf = attach_pending(db, form.get("etiket_foto"), "ssh_etiket", ctx.user.id, "ssh_receipt", r.id)
@@ -130,14 +188,19 @@ async def create(ctx: Ctx = Depends(login_required)):
     except UserError as e:
         db.rollback()
         values.pop("etiket_foto", None)
-        return _form(ctx, form.get("form_token"), values, str(e), form.getlist("urun_foto"))
+        return _form(ctx, form.get("form_token"), values, str(e), form.getlist("urun_foto"),
+                     db.get(ServiceOrder, int(form["is_emri"])) if str(form.get("is_emri") or "").isdecimal() else None)
     ocr_fields = json.loads(r.ocr_fields_json or "{}")
     ctx.audit("URUN_KABULU", "ssh_receipt", r.id, ssh_no(r), None,
               {"kategori": "SSH", "musteri": cust.name, "urun_kodu": r.product_code, "seri_no": r.serial_no,
                "ocr_seri_no": ocr_fields.get("seri_no"), "seri_no_dogrulandi": True, "gelis_tarihi": arrival,
-               "etiket_fotografi": bool(r.label_photo_id), "urun_fotografi": len(photos)})
+               "etiket_fotografi": bool(r.label_photo_id), "urun_fotografi": len(photos),
+               "is_emri": order_no(order) if order else None})
+    if order:
+        attach_receipt(ctx, order, r)
     db.commit()
-    return redirect(f"/ssh/kayit/{r.id}", ctx.request, f"SSH ürünü {ssh_no(r)} numarasıyla kabul edildi.")
+    return redirect(f"/ssh/kayit/{r.id}", ctx.request, f"SSH ürünü {ssh_no(r)} numarasıyla kabul edildi"
+                    + (f" ve {order_no(order)} iş emrine bağlandı." if order else "."))
 
 
 @router.get("/gelen/ssh/kayitlar")
@@ -219,28 +282,37 @@ def ssh_home(ctx: Ctx = Depends(login_required)):
 @router.get("/ssh/gelen")
 def v_in(ctx: Ctx = Depends(login_required)):
     ctx.require("ssh.gelen")
-    stmt = date_range(ctx.request, select(SshReceipt).where(SshReceipt.status == "ACIK"), SshReceipt.arrival_date)
-    lst = Listing(ctx.request, stmt, RECEIPT_SORT, "tarih", RECEIPT_SEARCH, db=ctx.db)
+    db, x = ctx.db, factory_items(ctx.db, ctx.request.query_params.get("yer")).c
+    stmt = date_range(ctx.request, select(x.tur, x.id), x.gelis)
+    lst = Listing(ctx.request, stmt, {"no": [x.tur, x.id], "kod": x.kod, "seri": x.seri, "tarih": [x.tur, x.gelis, x.id]}, "tarih",
+                  [x.kod, x.model, x.seri, x.musteri], db=db)
+    rows = []
+    for kind, oid in lst.items:
+        if kind == "K":
+            r = db.get(SshReceipt, oid)
+            row = receipt_rows([r])[0]
+            h = r.handovers[-1] if r.handovers else None  # ürünün şu an kimde olduğunu gösteren son teslim
+            row["cells"] += [fmt_date(h.handover_date) if h else "", h.creator.full_name if h else ""]
+        else:  # depo kabulü olmayan iş emri: geliş tarihi ve teslim bilgisi yoktur
+            o = db.get(ServiceOrder, oid)
+            no = rec_no("SRV", o.id)
+            row = R([link(no, f"/ssh/servis/{o.id}") if ctx.can("srv.servis") else no, o.customer.name, o.machine.stock_code, o.machine.model,
+                     o.machine.serial_no, "", {"badge": o.status.name, "color": o.status.color}, o.staff.full_name if o.staff else "", "", "", ""])
+        rows.append(row)
     return render(ctx, "list.html", title="Gelen SSH Ürünleri", crumb="SSH – Satış Sonrası Hizmetler", tabs=_tabs(ctx),
-                  tab_active="ssh.gelen", lst=lst, cols=RECEIPT_COLS, rows=receipt_rows(lst.items), date_filter=True,
-                  intro="Fabrikada bulunan (depoda veya SSH personelinde) SSH ürünleri. Faz 1'de yalnızca takip amaçlıdır.",
-                  search_ph="Ürün kodu, model, seri no, gönderen")
+                  tab_active="ssh.gelen", lst=lst, cols=RECEIPT_COLS + [C("Personele teslim tarihi"), C("Teslim eden")], rows=rows,
+                  date_filter=True, filters=[("yer", "Nerede", [("depoda", "Depoda"), ("personelde", "SSH personelinde"),
+                                                                ("isemri", "Depo kabulü yok (iş emri)")])],
+                  intro="Fabrikada bulunan (depoda veya SSH personelinde) SSH ürünleri. İşleme alınmayanlar Servis Listesi'nde bekler. "
+                        "SRV numaralılar, depo kabulü olmayan ama iş emri durumu fabrikada olan ürünlerdir.",
+                  search_ph="Ürün kodu, model, seri no, müşteri")
 
 
 @router.get("/ssh/personel")
 def v_staff(ctx: Ctx = Depends(login_required)):
-    ctx.require("ssh.personel")
-    stmt = select(SshHandover).join(SshReceipt)
-    stmt = date_range(ctx.request, stmt, SshHandover.handover_date)
-    lst = Listing(ctx.request, stmt, {"tarih": [SshHandover.handover_date, SshHandover.id]}, "-tarih",
-                  [SshReceipt.serial_no, SshReceipt.product_code], db=ctx.db)
-    rows = [R([link(ssh_no(h.receipt), f"/ssh/kayit/{h.receipt_id}"), h.receipt.customer.name, h.receipt.product_name,
-               h.receipt.serial_no, h.staff.full_name, fmt_date(h.handover_date), h.creator.full_name,
-               badge("ssh", ssh_state(h.receipt))]) for h in lst.items]
-    return render(ctx, "list.html", title="SSH Personeline Teslim Edilen Ürünler", crumb="SSH – Satış Sonrası Hizmetler",
-                  tabs=_tabs(ctx), tab_active="ssh.personel", lst=lst, rows=rows, date_filter=True,
-                  cols=[C("SSH no"), C("Müşteri"), C("Ürün"), C("Seri no"), C("Teslim edilen personel"),
-                        C("Teslim tarihi", "tarih"), C("Teslim eden"), C("Güncel durum")], search_ph="Seri no, ürün kodu")
+    """Eski sayfa Gelen SSH Ürünleri ile birleştirildi (Emine kararı); eski bağlantılar çalışmaya devam eder."""
+    ctx.require("ssh.gelen")
+    return redirect("/ssh/gelen?yer=personelde")
 
 
 @router.get("/ssh/gonderilen")
@@ -272,7 +344,7 @@ def v_material(ctx: Ctx = Depends(login_required)):
                   tabs=_tabs(ctx), tab_active="ssh.malzeme", lst=lst, rows=rows, date_filter=True,
                   cols=[C("Gönderim no"), C("Gönderim tarihi", "tarih"), C("SSH personeli"), C("Stok kodu"), C("Ürün adı"),
                         C("Miktar", num=True), C("Gönderim şekli")], search_ph="Stok kodu, ürün",
-                  intro="Faz 1'de yalnızca gönderim kayıtları tutulur. Personel üzerindeki stok ve tüketim takibi Faz 2'dedir.")
+                  intro="Gönderilen malzeme personelin SSH parça stoğuna eklenir; güncel miktarlar Depo (SSH Parça Stoğu) sayfasındadır.")
 
 
 @router.get("/ssh/gecmis")

@@ -15,7 +15,7 @@ class UserError(Exception):
 
 
 # ------------------------------------------------------------------ sayı
-def parse_decimal(value, field="Miktar", required=True, positive=True, allow_zero=False):
+def parse_decimal(value, field="Miktar", required=True, positive=True, allow_zero=False, places=3):
     """Türkçe ve İngilizce sayı biçimlerini kabul eder. Boş değer None döner."""
     if value is None or (isinstance(value, str) and value.strip() == ""):
         if required:
@@ -37,8 +37,8 @@ def parse_decimal(value, field="Miktar", required=True, positive=True, allow_zer
         raise UserError(f"{field} negatif olamaz.")
     if positive and not allow_zero and d == 0:
         raise UserError(f"{field} sıfırdan büyük olmalıdır.")
-    if d != d.quantize(Decimal("0.001")):
-        raise UserError(f"{field} en fazla 3 ondalık basamak içerebilir.")
+    if d != d.quantize(Decimal(1).scaleb(-places)):
+        raise UserError(f"{field} en fazla {places} ondalık basamak içerebilir.")
     return d
 
 
@@ -192,6 +192,8 @@ DEFAULT_SETTINGS = {
                                  "tif", "tiff", "xlsx", "xls", "docx", "doc", "txt", "nc", "sldprt", "sldasm", "slddrw"],
     "gkk_dokuman_eksik_davranisi": "uyar",
     "gelen_urun_foto_sayisi": 3,
+    "fabrikadaki_servis_durumlari": ["Fabrikaya Alındı", "İşlem Sırası Bekliyor / Beklemede", "İşlemde / Tamir Aşamasında", "YEÇ Kontrol",
+                                     "SSH Son Kontrol", "Tamir Tamamlandı", "Tamir Edilemiyor", "İrsaliye Hazırlama / Onay"],
     "gkk_kontrol_kriterleri": [],
     "gkk_ret_takip_secenekleri": [],
     "ocr_dil": "tur+eng",
@@ -220,6 +222,7 @@ SETTING_LABELS = {
     "satinalma_anahtar_alanlari": "Satın alma kalem eşleştirme anahtarı (fiş no + stok kodu)",
     "dokuman_eslestirme": "Teknik doküman otomatik eşleştirme kuralı (kesinleşmedi)",
     "dokuman_izinli_uzantilar": "Teknik dokümanda izin verilen dosya uzantıları",
+    "fabrikadaki_servis_durumlari": "Ürünün fabrikada sayıldığı servis durumları (depo kabulü olmayan açık iş emirleri için)",
     "gelen_urun_foto_sayisi": "Gelen ürün kabulünde (satın alma, iade, SSH) her kayıt için zorunlu en az ürün fotoğrafı sayısı (0: zorunlu değil)",
     "gkk_dokuman_eksik_davranisi": "GKK'da teknik doküman eksikse: \"uyar\" veya \"engelle\"",
     "gkk_kontrol_kriterleri": "GKK genel kontrol kriterleri (kesinleşmedi, boş bırakılabilir)",
@@ -268,3 +271,14 @@ def jdump(obj):
             return o.isoformat()
         return str(o)
     return json.dumps(obj, ensure_ascii=False, default=default)
+
+
+# ------------------------------------------------------------------ iller (il alanlarında öneri listesi)
+ILLER = (
+    "Adana Adıyaman Afyonkarahisar Ağrı Aksaray Amasya Ankara Antalya Ardahan Artvin Aydın Balıkesir Bartın Batman "
+    "Bayburt Bilecik Bingöl Bitlis Bolu Burdur Bursa Çanakkale Çankırı Çorum Denizli Diyarbakır Düzce Edirne Elazığ "
+    "Erzincan Erzurum Eskişehir Gaziantep Giresun Gümüşhane Hakkari Hatay Iğdır Isparta İstanbul İzmir "
+    "Kahramanmaraş Karabük Karaman Kars Kastamonu Kayseri Kırıkkale Kırklareli Kırşehir Kilis Kocaeli Konya Kütahya "
+    "Malatya Manisa Mardin Mersin Muğla Muş Nevşehir Niğde Ordu Osmaniye Rize Sakarya Samsun Siirt Sinop Sivas "
+    "Şanlıurfa Şırnak Tekirdağ Tokat Trabzon Tunceli Uşak Van Yalova Yozgat Zonguldak "
+).split()

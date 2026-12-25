@@ -1,0 +1,23 @@
+<script>
+(function () {
+  const rows = document.getElementById("rows");
+  let n = rows.children.length + 100;
+  document.getElementById("add-row").addEventListener("click", () => {
+    const tpl = rows.children[0].cloneNode(true);
+    const i = rows.children.length;
+    tpl.querySelectorAll("input, select").forEach(el => {
+      el.name = el.name.replace(/_\d+$/, "_" + i);
+      if (el.tagName === "INPUT") el.value = "";
+      el.required = false;
+    });
+    tpl.querySelectorAll(".star").forEach(s => s.remove());
+    rows.appendChild(tpl);
+    const inp = tpl.querySelector("[data-product-search]");
+    window.bindProductSearch && window.bindProductSearch(inp);
+    inp.focus();
+  });
+  rows.addEventListener("click", e => {
+    if (e.target.matches("[data-remove-row]") && rows.children.length > 1) e.target.closest(".item-row").remove();
+  });
+})();
+</script>

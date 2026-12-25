@@ -6,6 +6,20 @@
 <div class="panel">{{ m.dl([("Stok kodu (değiştirilemez)", p.stock_code), ("Stok adı", p.name), ("Oluşturma", p.created_at|dt), ("Son güncelleme", p.updated_at|dt),
   ("Pasife alınma", p.deactivated_at|dt if p.deactivated_at else None)]) }}
 {% if not p.is_active %}<p class="alert a-info" style="margin-top:10px">Pasif ürün geçmiş kayıtlarda görünür ancak yeni işlemlerde seçilemez.</p>{% endif %}</div>
+<h2>Yedek parça bilgileri</h2>
+{% if ctx.can('urunler', 'duzenle') %}
+<form method="post" action="/tanimlar/urunler/{{ p.id }}" class="panel form">{{ m.hidden(ctx) }}
+  <p class="muted">SSH tarafından doldurulur. Yeni ürün Excel'i yüklemek bu bilgileri silmez.</p>
+  <div class="grid grid-3">
+  {% for f, label, opts in (("category", "Kategori", categories), ("device", "Ürün kategori", devices), ("brand", "Marka", brands), ("labor", "İşçilik", labors)) %}
+  {{ m.select(label, f, opts + ([p[f]] if p[f] and p[f] not in opts else []), p[f]) }}{% endfor %}
+  {{ m.field("Alış fiyatı", "buy_price", p.buy_price|num if p.buy_price is not none else '', attrs='inputmode="decimal"') }}
+  {{ m.field("Satış fiyatı", "sell_price", p.sell_price|num if p.sell_price is not none else '', attrs='inputmode="decimal"') }}
+  {{ m.select("Para birimi", "currency", currencies, p.currency) }}</div>
+  {{ m.field("Özellikler", "features", p.features, type="textarea") }}
+  <div class="form-actions"><button class="btn btn-primary">Kaydet</button></div></form>
+{% else %}<div class="panel">{{ m.dl([("Kategori", p.category), ("Ürün kategori", p.device), ("Marka", p.brand), ("Özellikler", p.features), ("İşçilik", p.labor)]
+  + ([("Satış fiyatı", p.sell_price|money(p.currency)), ("Alış fiyatı", p.buy_price|money(p.currency))] if prices else [])) }}</div>{% endif %}
 <h2>Teknik revizyonlar</h2>
 {% if revs %}<ul>{% for r in revs %}<li>{% if ctx.can('dokuman') %}<a href="/dokuman/urun/{{ p.id }}">{{ r.revision_label }}</a>{% else %}{{ r.revision_label }}{% endif %} · {{ r.files|length }} dosya · {{ r.created_at|dt }}</li>{% endfor %}</ul>{% else %}<p class="muted">Yok.</p>{% endif %}
 <h2>Satın alma kalemleri</h2>

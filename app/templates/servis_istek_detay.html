@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="{{ '/ssh/istek' if ctx.can('srv.istek') else '/giden/malzeme/istekler' }}">Parça İstekleri</a></div><h1>{{ title }}</h1></div>
+<div class="actions">{{ m.cell(badge("istek", r.status)) }}{% if can_ship %}<a class="btn btn-primary" href="/giden/malzeme/yeni?istek={{ r.id }}">Malzeme gönder</a>{% endif %}</div></div>
+<div class="panel">{{ m.dl([("SSH personeli", r.staff.full_name), ("İsteyen", r.creator.full_name), ("İstek zamanı", r.created_at|dt),
+  ("İş emri", (link(rec_no("SRV", r.order_id), "/ssh/servis/%d" % r.order_id) if ctx.can('srv.servis') else rec_no("SRV", r.order_id)) if r.order_id else None),
+  ("Gerekli tarih", r.needed_on|d if r.needed_on else None), ("Açıklama", r.note or None),
+  ("Karar veren", r.decider.full_name if r.decider else None), ("Karar zamanı", r.decided_at|dt if r.decided_at else None), ("Karar notu", r.decision_note or None)]) }}</div>
+<form method="post" action="/ssh/istek/{{ r.id }}/karar" class="form" style="max-width:none">{{ m.hidden(ctx) }}<input type="hidden" name="version" value="{{ r.version }}">
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Stok kodu</th><th>Ürün adı</th><th class="num">İstenen</th><th class="num">Onaylanan</th><th class="num">Gönderilen</th><th>Birim</th></tr></thead><tbody>
+{% for i in r.items %}<tr><td data-label="Stok kodu">{{ i.product.stock_code }}</td><td data-label="Ürün adı">{{ i.product.name }}</td><td data-label="İstenen" class="num">{{ i.qty|num }}</td>
+<td data-label="Onaylanan" class="num">{% if can_decide %}<input name="onay_{{ i.id }}" value="{{ i.qty|num }}" inputmode="decimal" style="width:110px" aria-label="{{ i.product.stock_code }} onaylanan miktar">{% elif i.approved_qty is not none %}{{ i.approved_qty|num }}{% else %}—{% endif %}</td>
+<td data-label="Gönderilen" class="num">{{ i.shipped_qty|num }}</td><td data-label="Birim">{{ i.unit }}</td></tr>{% endfor %}</tbody></table></div>
+{% if can_decide or can_cancel or can_close %}<div class="panel no-print" style="margin-top:14px">
+{% if can_decide or can_close %}{{ m.field("Not / neden", "not", type="textarea", help="Reddederken zorunludur. Onaylamadığınız parçaya 0 yazın." if can_decide else "Kalan parçalar gönderilmeyecekse nedenini yazıp isteği kapatın.") }}{% endif %}
+<div class="form-actions">
+{% if can_decide %}<button class="btn btn-primary" name="karar" value="onay">Onayla</button><button class="btn" name="karar" value="ret">Reddet</button>{% endif %}
+{% if can_cancel %}<button class="btn" name="karar" value="iptal">İsteği iptal et</button>{% endif %}
+{% if can_close %}<button class="btn" name="karar" value="kapat">Kalanı göndermeden kapat</button>{% endif %}</div></div>{% endif %}
+</form>
+{% if r.shipments %}<h2>Depo gönderimleri</h2><ul>{% for s in r.shipments %}<li>{% if ctx.can('giden.malzeme') or ctx.can('ssh.malzeme') %}<a href="/giden/malzeme/{{ s.id }}">{{ rec_no("MLZ", s.id) }}</a>{% else %}{{ rec_no("MLZ", s.id) }}{% endif %} · {{ s.ship_date|d }} · {{ s.method }}</li>{% endfor %}</ul>{% endif %}
+{% endblock %}

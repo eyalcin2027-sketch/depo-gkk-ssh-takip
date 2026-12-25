@@ -12,7 +12,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import config
 from .db import Base, SessionLocal, engine
-from .models import DB_TRIGGERS_SQLITE, User
+from .models import DB_TRIGGERS_SQLITE, AuditLog, User, UserPermission
+from .models_servis import seed_defs
 from .security import Ctx, DuplicateSubmit, Forbidden, NotLoggedIn, hash_password
 from .utils import UserError
 from .web import redirect, render
@@ -22,6 +23,29 @@ from .web import redirect, render
 NEW_COLUMNS = [
     ("products", "unit", "VARCHAR(30) NOT NULL DEFAULT ''"),
     ("purchase_lines", "prior_received_qty", "NUMERIC(18, 3) NOT NULL DEFAULT 0"),
+    *[("products", col, f"{typ} NOT NULL DEFAULT ''") for col, typ in (
+        ("category", "VARCHAR(50)"), ("device", "VARCHAR(200)"), ("brand", "VARCHAR(200)"), ("features", "TEXT"),
+        ("currency", "VARCHAR(10)"), ("labor", "VARCHAR(200)"))],
+    ("products", "buy_price", "NUMERIC(18, 4)"),
+    ("products", "sell_price", "NUMERIC(18, 4)"),
+    ("ssh_receipts", "order_id", "INTEGER REFERENCES srv_orders(id)"),
+    ("ssh_receipts", "ready_at", "DATETIME" if engine.url.get_backend_name() == "sqlite" else "TIMESTAMP"),
+    ("ssh_receipts", "ready_by", "INTEGER REFERENCES users(id)"),
+    ("material_shipments", "request_id", "INTEGER REFERENCES srv_part_requests(id)"),
+    ("srv_orders", "ext_no", "VARCHAR(50) NOT NULL DEFAULT ''"),
+    ("srv_labors", "group_code", "VARCHAR(50) NOT NULL DEFAULT ''"),
+    *[("srv_labors", col, "NUMERIC(18, 4)") for col in ("extra_price", "vat", "cost_price")],
+    ("stored_files", "note", "TEXT NOT NULL DEFAULT ''"),
+    ("customer_locations", "email", "VARCHAR(200) NOT NULL DEFAULT ''"),
+    ("customer_locations", "extension", "VARCHAR(20) NOT NULL DEFAULT ''"),
+    ("users", "department_id", "INTEGER REFERENCES srv_defs(id)"),
+    ("users", "region_id", "INTEGER REFERENCES srv_regions(id)"),
+    ("users", "phone", "VARCHAR(50) NOT NULL DEFAULT ''"),
+    ("users", "hired_on", "DATE"),
+    *[("customers", col, f"{typ} NOT NULL DEFAULT ''") for col, typ in (
+        ("mobile", "VARCHAR(50)"), ("email", "VARCHAR(200)"), ("city", "VARCHAR(60)"), ("district", "VARCHAR(80)"),
+        ("neighborhood", "VARCHAR(120)"), ("address", "TEXT"), ("postal_code", "VARCHAR(20)"), ("gps", "VARCHAR(100)"),
+        ("party_type", "VARCHAR(30)"))],
 ]
 
 
@@ -32,6 +56,21 @@ def _add_missing_columns():
         for table, col, ddl in NEW_COLUMNS:
             if col not in {c["name"] for c in insp.get_columns(table)}:
                 conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+
+
+def _merge_page_perms(db, old, new):
+    """Kaldırılan sayfanın yetkilerini, birleştirildiği sayfaya taşır (ikinci çalıştırmada yapacak iş kalmaz)."""
+    rows = db.execute(select(UserPermission).where(UserPermission.page_key == old)).scalars().all()
+    for p in rows:
+        has = select(UserPermission.id).where(UserPermission.user_id == p.user_id, UserPermission.page_key == new,
+                                              UserPermission.action == p.action)
+        if db.execute(has).first():
+            db.delete(p)
+        else:
+            p.page_key = new
+        db.add(AuditLog(username="sistem", action_type="YETKI_DEGISIKLIGI", entity_type="user", entity_id=p.user_id, record_no=p.user.username,
+                        note=f"Sayfa birleştirildi: {old} ({p.action}) yetkisi {new} sayfasına taşındı"))
+    db.commit()
 
 
 def init_db():
@@ -55,6 +94,8 @@ def init_db():
                          encoding="utf-8")
         else:
             db.rollback()
+        seed_defs(db)
+        _merge_page_perms(db, "ssh.personel", "ssh.gelen")
     finally:
         db.close()
 
@@ -68,9 +109,9 @@ def create_app():
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     from .routes import (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh,
-                         outgoing, reports, users, audit_log, settings, files)
+                         outgoing, reports, users, audit_log, settings, files, servis, servis_aktar, servis_imza, servis_istek, servis_musteri, servis_stok, servis_tanim)
     for m in (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh, outgoing,
-              reports, users, audit_log, settings, files):
+              reports, users, audit_log, settings, files, servis, servis_aktar, servis_imza, servis_istek, servis_musteri, servis_stok, servis_tanim):
         app.include_router(m.router)
 
     def _wants_json(request):
