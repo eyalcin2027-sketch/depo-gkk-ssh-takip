@@ -26,7 +26,7 @@ router = APIRouter()
 
 TABS = [("detay", "Detaylar"), ("ariza", "Arızalar"), ("randevu", "Personel & Randevu"), ("maliyet", "Maliyet Kalemi"),
         ("kontrol", "Kontrol Listesi"), ("dosya", "Dosya"), ("aksesuar", "Aksesuar"), ("cagri", "Çağrı"), ("kayit", "İşlem Kayıtları")]
-COST = {"PARCA": "Parça", "ISCILIK": "İşçilik", "YOL": "Yol"}
+COST = {"PARCA": "Parça", "ISCILIK": "İşçilik", "YOL": "Yol", "DIGER": "Diğer"}
 LINE_KINDS = {"BILDIRILEN": ("ariza", "Bildirilen arıza"), "TESPIT": ("ariza", "Tespit edilen arıza"),
               "AKSESUAR": ("aksesuar", "Aksesuar"), "CAGRI": ("cagri", "Çağrı")}
 CHARGE = ["Ücretli", "Garanti"]

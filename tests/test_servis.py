@@ -665,7 +665,7 @@ def test_servis_listesi_fieldco_sutunlari(w):
     assert o.complaint == "Belirtilmemiş" and o.region_id is None
     full = ("TUTAR (USD);Kayıt No;Kayıt Tarihi;Seri No;Ürün Kategori;Model;Servis Durumu;Müşteri;Konum;Şehir;İlçe;Personel;Planlama;Servis Merkezi;"
             "Servis Kayıt Açıklama;Servis Yapılanlar;Servis Türü;Öncelik;Marka;Bitiş Tarihi\n"
-            "0,00;917;25.12.2026 15:30;FC-1;Lİ-İON AKÜ;24V105Ah;Fabrikaya Alındı;Fieldco Müşteri;Merkez;ANKARA;AKYURT;Servis Personeli;30.12.2026 08:00;"
+            "385,00;917;25.12.2026 15:30;FC-1;Lİ-İON AKÜ;24V105Ah;Fabrikaya Alındı;Fieldco Müşteri;Merkez;ANKARA;AKYURT;Servis Personeli;30.12.2026 08:00;"
             "FABRİKA FC;AKÜ UYANMIYOR;Sigorta değişti FC;ARIZA / ONARIM;Normal;SOLİON FC;")
     assert yukle(w, "servisler", full)[1:] == (0, 1, 0, 0) and yukle(w, "servisler", full)[1:] == (0, 0, 1, 0)
     n = one(ServiceOrder, ServiceOrder.ext_no == "917")
@@ -676,7 +676,7 @@ def test_servis_listesi_fieldco_sutunlari(w):
     assert heads == ["tutar", "kayıt no", "kayıt tarihi", "seri no", "ürün kategori", "model", "servis durumu", "müşteri", "konum", "şehir", "ilçe",
                      "personel", "planlama", "servis merkezi", "servis kayıt açıklama", "servis yapılanlar", "servis türü", "öncelik", "marka", "bitiş tarihi"]
     row = [re.sub(r"<[^>]+>", " ", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", page, re.S)][:20]
-    assert row[9:11] == ["ANKARA", "AKYURT"] and row[13:16] == ["FABRİKA FC", "AKÜ UYANMIYOR", "Sigorta değişti FC"] and row[18] == "SOLİON FC"
+    assert row[0] == "385,00 USD" and row[9:11] == ["ANKARA", "AKYURT"] and row[13:16] == ["FABRİKA FC", "AKÜ UYANMIYOR", "Sigorta değişti FC"] and row[18] == "SOLİON FC"
     for k in ("tarih", "model", "planlama", "bitis"):
         assert w.c.get(f"/ssh/servis?sirala=-{k}").status_code == 200
     from io import BytesIO
@@ -686,3 +686,40 @@ def test_servis_listesi_fieldco_sutunlari(w):
     # başka kayıt yeni ve dolu gelirse de aynı alanlar yazılır
     assert yukle(w, "servisler", full.replace(";917;", ";918;").replace("FC-1", "FC-2"))[1:] == (1, 0, 0, 0)
     assert one(ServiceOrder, ServiceOrder.ext_no == "918").appt_start
+
+
+def test_fieldco_tutari_ve_fabrikadaki_urunler(w):
+    o = one(ServiceOrder, ServiceOrder.ext_no == "917")
+    lines = q(ServiceLine, ServiceLine.order_id == o.id)
+    assert [(x.kind, x.amount, x.currency, x.created_at) for x in lines] == [("DIGER", 385, "USD", o.created_at)]  # yeniden yüklemede çoğalmadı
+    head = "Kayıt No;Kayıt Tarihi;Seri No;Müşteri;Servis Durumu;Tutar (USD);Bitiş Tarihi\n"
+    w.post(f"/ssh/servis/{o.id}/satir/{lines[0].id}/kaldir")
+    row917 = head + "917;25.12.2026 15:30;FC-1;Fieldco Müşteri;Servis Kaydı Alındı;385;"
+    assert yukle(w, "servisler", row917)[3] == 1 and sum(x.is_active for x in q(ServiceLine, ServiceLine.order_id == o.id)) == 0
+
+    def panel():
+        return int(re.search(r"(\d+)\s*(?:<[^>]+>\s*)+Fabrikada bulunan SSH", w.c.get("/").text)[1])
+
+    def listed(extra=""):
+        return re.search(r"Toplam (\d+) kayıt", w.c.get("/ssh/gelen" + extra).text)
+    n = panel()
+    rows = ["F1;Fabrikaya Alındı;", "F2;işlemde / tamir aşamasında;", "F3;Fabrikaya Gönderilecek;", "F4;Tamir Tamamlandı;24.12.2026", "F1;SSH Son Kontrol;"]
+    text = head + "\n".join(f"{950 + i};20.12.2026;{s};Fieldco Müşteri;{d};0;{k}" for i, (s, d, k) in enumerate(r.split(";") for r in rows))
+    assert yukle(w, "servisler", text)[1] == 5
+    assert panel() == n + 2  # gönderilecek ve kapalı sayılmaz; aynı ürünün iki açık işi bir kez sayılır
+    assert int(listed()[1]) == n + 2
+    page = w.c.get("/ssh/gelen?yer=isemri&q=F1").text
+    assert "SSH Son Kontrol" in page and "SRV-" in page
+    assert "SRV-" not in w.c.get("/ssh/gelen?yer=depoda").text.split("<tbody>")[1]
+    # depo aynı ürünü kabul edince iki kez sayılmaz
+    s = db()
+    s.add(SshReceipt(customer_id=o.customer_id, product_code="K", product_name="M", serial_no="f1", arrival_date=T, sender="x", arrival_method="Kargo",
+                     received_by=S["u"], serial_verified_by=S["u"], serial_verified_at=datetime(2026, 12, 25)))
+    s.commit()
+    s.close()
+    assert panel() == n + 2 and w.c.get("/ssh/gelen?sirala=-seri&excel=1").status_code == 200
+    from sqlalchemy.dialects import postgresql
+    from app.services.fabrika import factory_items
+    s = db()
+    str(factory_items(s).select().compile(dialect=postgresql.dialect()))
+    s.close()

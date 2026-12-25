@@ -9,13 +9,14 @@ import io
 import re
 import secrets
 from collections import Counter
+from decimal import Decimal
 from datetime import date, datetime, timezone
 
 from openpyxl import load_workbook
 from sqlalchemy import select
 
 from ..models import Customer, Product, ScrapType, User, WasteType
-from ..models_servis import (Accessory, CustomerLocation, Fault, Labor, Machine, ServiceDef, ServiceOrder, ServiceRegion)
+from ..models_servis import (FIELDCO_AMOUNT, Accessory, CustomerLocation, Fault, Labor, Machine, ServiceDef, ServiceLine, ServiceOrder, ServiceRegion)
 from ..routes.servis_tanim import ANSWER_TYPES, COLORS, DEF_KINDS, TABLES, _check
 from ..security import hash_password
 from ..utils import TZ, UserError, clean, get_setting, name_key, parse_decimal
@@ -68,7 +69,8 @@ KINDS = {
         F("planned", "Planlama", False, "Planlama tarihi", "Randevu", "Randevu tarihi", kind="date"),
         F("city", "Şehir", False, "İl"), F("district", "İlçe"),
         F("complaint", "Arıza", False, "Arıza açıklaması", "Şikayet", "Servis kayıt açıklama", "Servis kayıt açıklaması", "Bildirilen arıza", "Servis detayı", "Müşteri şikayeti"),
-        F("done", "Yapılanlar", False, "Servis yapılanlar", "Yapılan işlem", "Yapılan işlemler", "Yapılan iş"), NOTE]),
+        F("done", "Yapılanlar", False, "Servis yapılanlar", "Yapılan işlem", "Yapılan işlemler", "Yapılan iş"),
+        F("amount", "Tutar (USD)", False, "Tutar USD", kind="num", help="İş emrine ücretli maliyet kalemi olarak eklenir"), NOTE]),
     "bolgeler": dict(title="Servisler (bölgeler)", source="Hizmetler > Servisler", model=ServiceRegion, fields=[
         F("name", "Ad", True, "Servis adı", "Bölge adı", "Bölge", "Servis"), F("company", "Firma", False, "Firma adı", "Ünvan"),
         F("contact", "Yetkili"), F("phone", "Telefon", False, "Telefon no"), F("city", "İl"), F("district", "İlçe"), F("address", "Adres"), NOTE]),
@@ -422,11 +424,23 @@ class Run:
                               staff_id=u.id if u else None, appt_start=v["planned"], complaint=v["complaint"] or "Belirtilmemiş", done_text=v["done"],
                               note="\n".join(note), created_at=_utc(v["opened"]), closed_at=_utc(closed) if closed else None,
                               closed_by=self.user_id if closed else None, created_by=self.user_id))
+        self.add_amount(o, v["amount"])
         self.put(self.orders, no, o)
         self.new += 1
 
     def place(self, loc, v):
         return loc is not None and self.set(loc, city=v["city"], district=v["district"])
+
+    def add_amount(self, o, amount):
+        """Fieldco'daki toplam tutarı bir kez ekler; elle girilmiş maliyet kalemi varsa toplam iki kat olmasın diye eklemez."""
+        if not amount:
+            return False
+        for x in self.db.execute(select(ServiceLine).where(ServiceLine.order_id == o.id, ServiceLine.kind.in_(["PARCA", "ISCILIK", "YOL", "DIGER"]))).scalars():
+            if x.is_active or x.text == FIELDCO_AMOUNT:  # kullanıcının kaldırdığı tutar da geri gelmez
+                return False
+        self.add(ServiceLine(order_id=o.id, kind="DIGER", text=FIELDCO_AMOUNT, qty=1, price=amount, discount=0, amount=amount.quantize(Decimal("0.01")),
+                             currency=self.currency("USD"), charge="Ücretli", created_at=o.created_at, created_by=self.user_id))
+        return True
 
     def fill_order(self, o, v):
         """Daha önce yüklenmiş servis kaydının yalnızca boş alanları tamamlanır; durum ve kapanış değişmez."""
@@ -451,6 +465,7 @@ class Run:
                        ("appt_start", lambda: v["planned"]), ("done_text", lambda: v["done"])):
             if getattr(o, f) in (None, ""):
                 changed = self.set(o, **{f: get()}) or changed
+        changed = self.add_amount(o, v["amount"]) or changed
         if v["staff"] and o.staff_id is None:
             self.unknown[v["staff"]] += 1
         return changed

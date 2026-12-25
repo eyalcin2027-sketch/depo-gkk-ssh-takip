@@ -175,7 +175,7 @@ class ServiceOrder(TimestampMixin, Base):
 class ServiceLine(ActiveMixin, Base):
     """İş emri alt kayıtları.
 
-    kind: BILDIRILEN / TESPIT (arıza), AKSESUAR, CAGRI, PARCA / ISCILIK / YOL (maliyet kalemi)
+    kind: BILDIRILEN / TESPIT (arıza), AKSESUAR, CAGRI, PARCA / ISCILIK / YOL / DIGER (maliyet kalemi)
     """
     __tablename__ = "srv_order_lines"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -365,6 +365,8 @@ class ChecklistAnswer(TimestampMixin, Base):
     question = relationship("ChecklistQuestion")
     user = relationship("User")
 
+
+FIELDCO_AMOUNT = "Fieldco'dan aktarılan tutar"  # aktarılan servisin tutarı bu açıklamalı maliyet kalemidir
 
 # İlk kurulumda eklenen seçim listeleri (Fieldco'daki kullanımla aynı adlar); ekrandan değiştirilebilir.
 SEED = {

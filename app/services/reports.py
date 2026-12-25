@@ -259,7 +259,7 @@ def r_servis_personel(db, s, e):
 
 def r_servis_maliyet(db, s, e):
     conv = _try_converter(db)
-    kinds = {"PARCA": "Parça", "ISCILIK": "İşçilik", "YOL": "Yol"}
+    kinds = {"PARCA": "Parça", "ISCILIK": "İşçilik", "YOL": "Yol", "DIGER": "Diğer"}
     stmt = select(ServiceLine).where(ServiceLine.is_active.is_(True), ServiceLine.kind.in_(kinds))
     orders = {}
     rows = []

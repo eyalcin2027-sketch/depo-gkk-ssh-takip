@@ -6,6 +6,7 @@ from ..models import (ExcelUpload, Inspection, MaterialShipment, PurchaseDeliver
                       ScrapShipment, SshReceipt, SshShipment, WasteShipment)
 from ..models_servis import PartRequest
 from ..security import Ctx, Forbidden, login_required
+from ..services.fabrika import factory_items
 from ..utils import today_local
 from ..web import redirect, render
 
@@ -58,7 +59,7 @@ def home(ctx: Ctx = Depends(login_required)):
             "/gelen/iade/stoga-alinabilir", "yellow", "gelen.iade")
     add("Uygunsuz ürünler (ret miktarı olan)", count(db, select(Inspection.id).where(Inspection.rejected_qty > 0)),
         "/gkk/ret", "red", "gkk.ret")
-    add("Fabrikada bulunan SSH ürünleri", count(db, select(SshReceipt.id).where(SshReceipt.status == "ACIK")),
+    add("Fabrikada bulunan SSH ürünleri", count(db, select(factory_items(db).c.id)),
         "/ssh/gelen", "yellow", "ssh.gelen")
     add("SSH işleme alınacak ürünler",
         count(db, select(SshReceipt.id).where(SshReceipt.status == "ACIK", SshReceipt.order_id.is_(None))),

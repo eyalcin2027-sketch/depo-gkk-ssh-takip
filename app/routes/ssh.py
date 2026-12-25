@@ -7,7 +7,9 @@ from sqlalchemy import select
 from ..files import attach_pending, attach_photos
 from ..models import (Customer, MaterialShipment, MaterialShipmentItem, SshHandover, SshReceipt, SshShipment,
                       StoredFile, User, utcnow)
+from ..models_servis import ServiceOrder
 from ..security import Ctx, Forbidden, login_required
+from ..services.fabrika import factory_items
 from ..utils import UserError, clean, fmt_date, fmt_num, get_setting, parse_date, rec_no, today_local
 from ..web import C, Listing, R, badge, date_range, link, redirect, render
 from .common import check_choice, choices, get_or_404, read_form
@@ -218,21 +220,30 @@ def ssh_home(ctx: Ctx = Depends(login_required)):
 @router.get("/ssh/gelen")
 def v_in(ctx: Ctx = Depends(login_required)):
     ctx.require("ssh.gelen")
-    stmt = date_range(ctx.request, select(SshReceipt).where(SshReceipt.status == "ACIK"), SshReceipt.arrival_date)
-    where = ctx.request.query_params.get("yer")
-    if where in ("depoda", "personelde"):
-        given = SshReceipt.handovers.any()
-        stmt = stmt.where(given if where == "personelde" else ~given)
-    lst = Listing(ctx.request, stmt, RECEIPT_SORT, "tarih", RECEIPT_SEARCH, db=ctx.db)
-    rows = receipt_rows(lst.items)
-    for row, r in zip(rows, lst.items):
-        h = r.handovers[-1] if r.handovers else None  # ürünün şu an kimde olduğunu gösteren son teslim
-        row["cells"] += [fmt_date(h.handover_date) if h else "", h.creator.full_name if h else ""]
+    db, x = ctx.db, factory_items(ctx.db, ctx.request.query_params.get("yer")).c
+    stmt = date_range(ctx.request, select(x.tur, x.id), x.gelis)
+    lst = Listing(ctx.request, stmt, {"no": [x.tur, x.id], "kod": x.kod, "seri": x.seri, "tarih": [x.tur, x.gelis, x.id]}, "tarih",
+                  [x.kod, x.model, x.seri, x.musteri], db=db)
+    rows = []
+    for kind, oid in lst.items:
+        if kind == "K":
+            r = db.get(SshReceipt, oid)
+            row = receipt_rows([r])[0]
+            h = r.handovers[-1] if r.handovers else None  # ürünün şu an kimde olduğunu gösteren son teslim
+            row["cells"] += [fmt_date(h.handover_date) if h else "", h.creator.full_name if h else ""]
+        else:  # depo kabulü olmayan iş emri: geliş tarihi ve teslim bilgisi yoktur
+            o = db.get(ServiceOrder, oid)
+            no = rec_no("SRV", o.id)
+            row = R([link(no, f"/ssh/servis/{o.id}") if ctx.can("srv.servis") else no, o.customer.name, o.machine.stock_code, o.machine.model,
+                     o.machine.serial_no, "", {"badge": o.status.name, "color": o.status.color}, o.staff.full_name if o.staff else "", "", "", ""])
+        rows.append(row)
     return render(ctx, "list.html", title="Gelen SSH Ürünleri", crumb="SSH – Satış Sonrası Hizmetler", tabs=_tabs(ctx),
                   tab_active="ssh.gelen", lst=lst, cols=RECEIPT_COLS + [C("Personele teslim tarihi"), C("Teslim eden")], rows=rows,
-                  date_filter=True, filters=[("yer", "Nerede", [("depoda", "Depoda"), ("personelde", "SSH personelinde")])],
-                  intro="Fabrikada bulunan (depoda veya SSH personelinde) SSH ürünleri. İşleme alınmayanlar Servis Listesi'nde bekler.",
-                  search_ph="Ürün kodu, model, seri no, gönderen")
+                  date_filter=True, filters=[("yer", "Nerede", [("depoda", "Depoda"), ("personelde", "SSH personelinde"),
+                                                                ("isemri", "Depo kabulü yok (iş emri)")])],
+                  intro="Fabrikada bulunan (depoda veya SSH personelinde) SSH ürünleri. İşleme alınmayanlar Servis Listesi'nde bekler. "
+                        "SRV numaralılar, depo kabulü olmayan ama iş emri durumu fabrikada olan ürünlerdir.",
+                  search_ph="Ürün kodu, model, seri no, müşteri")
 
 
 @router.get("/ssh/personel")
