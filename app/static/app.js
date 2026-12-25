@@ -388,3 +388,32 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
     try { sessionStorage.setItem(POS, side.scrollTop); } catch (e) {}
   });
 })();
+
+// Excel yüklemesinde dosyada olmayan ürünler için toplu seçim (yalnızca yöneticinin sayfasında bulunur)
+(function () {
+  const box = document.querySelector("[data-bulk]"), confirmBox = document.querySelector("[data-bulk-confirm]");
+  if (!box || !confirmBox) return;
+  const form = box.closest("form"), used = box.querySelector("[name=toplu]"), ok = confirmBox.querySelector("[name=onay_adet]");
+  const radios = [...form.querySelectorAll('input[type=radio][name^="eksik_"]')], nf = n => n.toLocaleString("tr-TR");
+  const refresh = () => {
+    const passive = radios.filter(r => r.checked && r.value === "pasif").length;
+    const show = used.checked && passive > 0 && !radios.some(r => r.checked && r.value === "hata");
+    if (!show || ok.value !== String(passive)) ok.checked = false;  // sayı değiştiyse yeniden onaylanır
+    ok.value = passive;
+    confirmBox.hidden = !show;
+    ok.required = show;
+    const left = Number(confirmBox.dataset.active) - passive + Number(confirmBox.dataset.new);
+    confirmBox.querySelector("[data-bulk-text]").textContent =
+      `Kaydederseniz ${nf(passive)} ürün pasife alınacak. Şu an ${nf(Number(confirmBox.dataset.active))} aktif ürün var, geriye ${nf(left)} aktif ürün kalacak.`;
+    confirmBox.querySelector("[data-bulk-label]").textContent = `${nf(passive)} ürünün pasife alınmasını onaylıyorum.`;
+  };
+  box.querySelectorAll("[data-bulk-set]").forEach(b => b.addEventListener("click", () => {
+    radios.forEach(r => { r.checked = r.value === b.dataset.bulkSet; });
+    used.checked = !!b.dataset.bulkSet;
+    ok.checked = false;
+    refresh();
+  }));
+  form.addEventListener("change", e => { if (e.target.type === "radio") refresh(); });
+  document.addEventListener("DOMContentLoaded", refresh);  // hata sonrası geri yüklenen seçimler
+  window.addEventListener("pageshow", refresh);
+})();

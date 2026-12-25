@@ -4,6 +4,7 @@ Testler ayrı, geçici bir veri klasöründe çalışır; gerçek veritabanına 
 Senaryolar birbirinin devamıdır, sırayla çalıştırılmalıdır.
 """
 import io
+import json
 import os
 import re
 import sys
@@ -27,7 +28,8 @@ from app.db import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import (AuditLog, DocRevision, ExcelUpload, Inspection, MaterialShipment, OrderDocLink, Product,  # noqa: E402
                         PurchaseDelivery, PurchaseLine, ReturnReceipt, ScrapShipment, SshReceipt, SshShipment,
-                        WasteShipment, ZipUpload)
+                        User, UserPermission, WasteShipment, ZipUpload)
+from app.security import hash_password  # noqa: E402
 from tests import ornekler as O  # noqa: E402
 
 TODAY = date.today()
@@ -179,6 +181,43 @@ def test_04_eksik_urun_pasife_alma(admin):
     p = products()["MLZ-2"]
     assert p.is_active is False  # silinmedi, pasif
     S["rows_after_4"] = rows
+
+
+def test_04b_toplu_secim_yalniz_yonetici(admin):
+    """Dosyada olmayan ürünlerde toplu seçim ve "aynen kalsın" yalnızca yöneticide; toplu pasife alma onay ister."""
+    s = db()
+    s.add_all([Product(stock_code=f"TPL-{i:04d}", name=f"Toplu ürün {i}", name_key=f"TOPLU URUN {i}") for i in range(1200)])
+    s.add(User(username="topludepo", full_name="Toplu Depo", password_hash=hash_password("DepoParola1"),
+               permissions=[UserPermission(page_key="excel", action=a) for a in ("goruntule", "excel")]))
+    s.commit()
+    s.close()
+    active = lambda: sum(p.is_active for p in products().values())
+    before = active()
+    up, _ = upload_products(admin, O.product_xlsx([("TPL-YENI", "Toplu yeni ürün")]))
+    url, ids = f"/excel/{up.id}/tamamla", [m["id"] for m in json.loads(up.diff_json)["missing"]]
+    pick = lambda v: {f"eksik_{i}": v for i in ids}
+    state = lambda: one(ExcelUpload, ExcelUpload.id == up.id)
+    assert len(ids) == before and "data-bulk-set" in admin.c.get(f"/excel/{up.id}").text
+    depo = Web()
+    depo.login("topludepo", "DepoParola1")
+    page = depo.c.get(f"/excel/{up.id}").text
+    assert 'value="pasif"' in page and "data-bulk" not in page and 'value="kalsin"' not in page
+    assert depo.post(url, data=pick("pasif") | {"toplu": "1", "onay_adet": str(before)}).status_code == 403
+    depo.post(url, data=pick("kalsin"))
+    assert state().status == "INCELEMEDE"
+    for adet in ({}, {"onay_adet": "5"}):  # onaysız veya yanlış sayıyla toplu pasife alınmaz
+        assert "onay kutusunu" in admin.post(url, data=pick("pasif") | {"toplu": "1"} | adet).text
+    assert state().status == "INCELEMEDE" and active() == before
+    keep = next(m["id"] for m in json.loads(up.diff_json)["missing"] if m["kod"] == "TPL-0001")
+    admin.post(url, data=pick("kalsin") | {f"eksik_{keep}": "pasif", "toplu": "1", "onay_adet": "1"})
+    assert state().status == "TAMAMLANDI" and state().count_deactivated == 1 and "aynen kaldı" in state().result_note
+    assert active() == before and not products()["TPL-0001"].is_active and products()["TPL-YENI"].is_active
+    # toplu pasife alma, doğru sayı onaylanınca uygulanır
+    rest = [(p.stock_code, p.name) for p in products().values() if p.is_active and not p.stock_code.startswith("TPL-")]
+    up, _ = upload_products(admin, O.product_xlsx(rest))
+    ids = [m["id"] for m in json.loads(up.diff_json)["missing"]]
+    admin.post(f"/excel/{up.id}/tamamla", data=pick("pasif") | {"toplu": "1", "onay_adet": str(len(ids))})
+    assert state().count_deactivated == len(ids) == 1200
 
 
 def test_05_hatali_excel_iptal(admin):

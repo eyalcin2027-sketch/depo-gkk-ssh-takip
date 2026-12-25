@@ -5,8 +5,8 @@ from ..security import Ctx
 from ..utils import get_setting
 
 
-async def read_form(ctx: Ctx):
-    form = await ctx.request.form()
+async def read_form(ctx: Ctx, max_fields=1000):
+    form = await ctx.request.form(max_fields=max_fields)
     ctx.check_csrf(form.get("csrf"))
     return form
 

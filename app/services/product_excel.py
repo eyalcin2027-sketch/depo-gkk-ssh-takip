@@ -152,9 +152,12 @@ def apply(db, up: ExcelUpload, form, user):
     decisions = {"eksik": {}, "pasif_dosyada": {}}
     for m in diff["missing"]:
         v = form.get(f"eksik_{m['id']}")
-        if v not in ("pasif", "hata"):
+        if v not in ("pasif", "hata") and not (v == "kalsin" and user.is_admin):  # aynen bırakma yalnızca yöneticide
             raise UserError(f"{m['kod']} – {m['ad']} için karar verilmedi. Eksik ürünlerin tamamı için karar vermeden güncelleme tamamlanamaz.")
         decisions["eksik"][m["kod"]] = v
+    toplu, n = bool(form.get("toplu")), sum(v == "pasif" for v in decisions["eksik"].values())
+    if toplu and n and "hata" not in decisions["eksik"].values() and form.get("onay_adet") != str(n):
+        raise UserError(f"Toplu seçimle {n} ürün pasife alınacak. Kaydetmek için onay kutusunu işaretleyin.")
     for m in diff["passive_in_file"]:
         v = form.get(f"pasifdosya_{m['id']}") or "pasif_kalsin"
         decisions["pasif_dosyada"][m["kod"]] = v
@@ -180,6 +183,8 @@ def apply(db, up: ExcelUpload, form, user):
               note=f"Excel yüklemesi URN-XL-{up.id:05d}")
     deactivated = []
     for m in diff["missing"]:
+        if decisions["eksik"][m["kod"]] != "pasif":
+            continue
         p = db.get(Product, m["id"])
         p.is_active, p.deactivated_at, p.deactivated_by, p.updated_at = False, now, user.id, now
         deactivated.append(m["kod"])
@@ -196,8 +201,10 @@ def apply(db, up: ExcelUpload, form, user):
     up.status = "TAMAMLANDI"
     up.result_note = (f"{len(diff['new'])} yeni ürün eklendi, {len(diff['updated'])} ürün güncellendi, "
                       f"{len(deactivated)} ürün pasife alındı.")
+    if kept := len(diff["missing"]) - len(deactivated):
+        up.result_note += f" Dosyada olmayan {kept} ürün aynen kaldı."
     audit(db, user, "EXCEL_TAMAMLAMA", "excel_upload", up.id, f"URN-XL-{up.id:05d}",
-          after={"kararlar": decisions, "sonuc": up.result_note})
+          after={"kararlar": decisions, "sonuc": up.result_note} | ({"toplu_secim": "Evet"} if toplu else {}))
     return up
 
 
