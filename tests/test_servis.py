@@ -835,3 +835,94 @@ def test_fieldco_dosyalari_aktarilir(w, tmp_path):
     asked.clear()
     res = transfer(SessionLocal, S["u"], items, fetch, save=True)[0]
     assert res["zaten var"] == 3 and not res["aktarıldı"] and len(asked) == 1  # yalnızca hatalı olan yeniden denenir
+
+
+def test_excel_kayan_nokta_tutari():
+    from app.services.servis_aktarim import _values
+    row = [("x", "x")] * 2 + [("631.13", 631.1300048828125)]
+    assert str(_values("servisler", {"ext_no": 0, "opened": 3, "customer": 0, "amount": 2}, [*row, ("1.1.2026", "01.01.2026")])["amount"]) == "631.13"
+
+
+def test_fieldco_raporlari_aktarilir(w, tmp_path):
+    from app.db import SessionLocal
+    from app.models_servis import FIELDCO_AMOUNT, ServiceHistory
+    from app.services.fieldco_rapor import COST_HEAD, read_report, transfer
+    from app.utils import UserError
+    from openpyxl import Workbook
+
+    def book(name, rows):
+        wb = Workbook()
+        for r in [["İŞEMRİ LİSTESİ"], ["Tarih Aralığı"], [], *rows]:
+            wb.active.append(r)
+        wb.save(tmp_path / name)
+        return tmp_path / name
+
+    def costs(*rows):
+        return read_report(book("maliyet.xlsx", [COST_HEAD, *rows, ["TOPLAM İŞ EMRİ SAYISI: 2"]]))
+
+    o = one(ServiceOrder, ServiceOrder.ext_no == "917")
+    with SessionLocal() as s:  # yalnızca bu testin kalemleri kalsın
+        for x in s.query(ServiceLine).filter(ServiceLine.order_id == o.id):
+            x.is_active = False
+        s.add(ServiceLine(order_id=o.id, kind="DIGER", text=FIELDCO_AMOUNT, qty=1, price=135, amount=135, currency="USD", charge="Ücretli", created_by=S["u"]))
+        s.commit()
+
+    kind, rep, _ = read_report(book("gecmis.xlsx", [
+        ["Ref No.", "Servis", "Müşteri Ünvanı"], [917.0, "SSH", "Petlas"], ["Tarih", None, "Durum", "Kullanıcı"],
+        ["2026-12-24 17:25:51.0", None, "Servis Kaydı Alındı", "ALİ USTA"], ["2026-12-25 09:00:00.0", None, "İPTAL", "ALİ USTA"],
+        [99999.0, "SSH", "Yok"], ["Tarih", None, "Durum", "Kullanıcı"], ["2026-12-24 10:00:00.0", None, "İPTAL", "X"]]))
+    assert kind == "gecmis" and len(rep["917"]) == 2
+    res, missing = transfer(SessionLocal, S["u"], kind, rep)
+    assert res["eklenen durum geçmişi"] == 2 and missing == ["99999"] and not q(ServiceHistory)  # kaydet denmeden yazılmaz
+    transfer(SessionLocal, S["u"], kind, rep, save=True)
+    assert transfer(SessionLocal, S["u"], kind, rep, save=True)[0]["eklenen durum geçmişi"] == 0
+    assert len(q(ServiceHistory)) == 2 and q(ServiceHistory)[0].at.hour == 14  # yerel 17:25, UTC saklanır
+    page = w.c.get(f"/ssh/servis/{o.id}?sekme=kayit").text
+    assert "Fieldco durum geçmişi" in page and "24.12.2026 17:25" in page and "ALİ USTA" in page
+
+    part = [917.0, "Petlas", "SİGORTA 400A", "25000015", 1.0, 35.0, 35.0, "USD", 0.0, "Ücretli"]
+    labor = [917.0, "Petlas", "İşçilik", None, 2.0, 50.0, 100.0, "USD", 1.0, "Ücretli"]
+    free = [917.0, "Petlas", "İşçilik", None, 4.0, 50.0, 0.0, "USD", 1.0, "İyi Niyet Garantisi"]
+    road = [917.0, "Petlas", "YOL MASRAFI", None, 0.0, 0.5, 0.0, "TL", 3.0, "Ücretli"]
+    kind, rep, empty = costs(part, labor, free, road, [918.0, "Petlas"])
+    assert kind == "maliyet" and empty == 1 and rep["918"] == []
+
+    def active():
+        return [(x.kind, x.qty, x.discount, x.amount, x.charge) for x in
+                sorted(q(ServiceLine, ServiceLine.order_id == o.id, ServiceLine.is_active.is_(True)), key=lambda x: x.id)]
+    transfer(SessionLocal, S["u"], kind, rep, save=True)
+    assert active() == [("PARCA", 1, 0, 35, "Ücretli"), ("ISCILIK", 2, 0, 100, "Ücretli"), ("ISCILIK", 4, 100, 0, "Garanti")]  # toplam tutarın yerine
+    assert not transfer(SessionLocal, S["u"], kind, rep, save=True)[0]["eklenen maliyet kalemi"]
+    labor[6] = 50.0  # Fieldco'da değişen kalem ikinci kez eklenmez, güncellenir
+    res = transfer(SessionLocal, S["u"], *costs(part, labor, free)[:2], save=True)[0]
+    assert res["eklenen maliyet kalemi"] == 1 and ("ISCILIK", 2, 50, 50, "Ücretli") in active() and len(active()) == 3
+    with SessionLocal() as s:  # elle kalem girilmiş servise dokunulmaz
+        s.add(ServiceLine(order_id=o.id, kind="YOL", text="Elle", qty=1, price=1, amount=1, currency="USD", charge="Ücretli", created_by=S["u"]))
+        s.commit()
+    res = transfer(SessionLocal, S["u"], *costs(part)[:2], save=True)[0]
+    assert res["elle kalem girilmiş, atlanan servis"] == 1 and len(active()) == 4
+    part[7] = "XYZ"
+    with pytest.raises(UserError, match="para birimi tanınmadı"):
+        costs(part)
+
+
+def test_personel_imzasi_servis_formuna_gelir(w):
+    u = Web()
+    u.login("srvp", "ServisParola1")
+    me = one(User, User.username == "srvp")
+    others = [x for x in q(User, User.is_ssh_staff.is_(True), User.is_active.is_(True)) if x.id != me.id]
+    page = u.c.get("/ssh/imzalar").text
+    assert me.full_name in page and all(f"/ssh/imzalar/{x.id}\"" not in page for x in others)
+    fid = u.upload("personel_imza", "imza.jpg", O.jpg_bytes()).json()["id"]
+    assert u.post(f"/ssh/imzalar/{others[0].id}", data={"imza": fid}).status_code == 403  # başkasının adına imza yüklenemez
+    assert "Önce imza" in u.post(f"/ssh/imzalar/{me.id}").text
+    assert "imzası kaydedildi" in u.post(f"/ssh/imzalar/{me.id}", data={"imza": fid}).text
+    orders = q(ServiceOrder)
+    mine, other = next(o for o in orders if o.staff_id == me.id), next(o for o in orders if o.staff_id != me.id)
+    form = w.c.get(f"/ssh/servis/{mine.id}/form").text
+    assert f'src="/dosya/{fid}"' in form and form.count("İmza / tarih") == 1  # müşteri imza alanı boş kalır
+    assert f"/dosya/{fid}" not in w.c.get(f"/ssh/servis/{other.id}/form").text
+    new = w.upload("personel_imza", "yeni.jpg", O.jpg_bytes()).json()["id"]  # yönetici değiştirebilir
+    w.post(f"/ssh/imzalar/{me.id}", data={"imza": new})
+    assert f"/dosya/{new}" in w.c.get(f"/ssh/servis/{mine.id}/form").text
+    assert len(q(AuditLog, AuditLog.action_type == "PERSONEL_IMZASI")) == 2

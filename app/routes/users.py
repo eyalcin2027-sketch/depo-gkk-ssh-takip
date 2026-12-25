@@ -51,6 +51,8 @@ def users(ctx: Ctx = Depends(login_required)):
                        badge("active", u.is_active)]))
     actions = [("Yeni kullanıcı", "/kullanicilar/yeni", "btn-primary")] if ctx.can("kullanicilar", "olustur") else []
     actions += excel_action(ctx, "kullanicilar")
+    if ctx.can("kullanicilar", "duzenle"):
+        actions.append(("SSH personel imzaları", "/ssh/imzalar", ""))
     return render(ctx, "list.html", title="Kullanıcı ve Yetki Yönetimi", lst=lst, rows=rows, head_actions=actions,
                   cols=[C("Ad soyad", "ad"), C("Kullanıcı adı", "kadi"), C("Departman", "departman"),
                         C("Bölge", "bolge"), C("Telefon"), C("İşe başlama", "baslama"), C("Yetkiler"), C("SSH personeli"),

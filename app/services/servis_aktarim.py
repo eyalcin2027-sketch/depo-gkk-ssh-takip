@@ -213,6 +213,7 @@ def _values(kind, mapping, row):
         elif f["kind"] == "date":
             out[f["name"]] = _date(raw, f["label"])
         elif f["kind"] == "num":
+            raw = round(raw, 4) if isinstance(raw, float) else raw  # Fieldco Excel'indeki 631.1300048828125 gibi değerler
             out[f["name"]] = parse_decimal(raw, f["label"], allow_zero=True, places=4)
         else:
             out[f["name"]] = text

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/ssh/servis">Servis Listesi</a></div><h1>{{ title }}</h1>
+<div class="muted">İmza bir kez kaydedilir ve yalnızca o personelin atandığı iş emirlerinin servis formuna kendiliğinden gelir. Beyaz kağıda atılmış imzanın yakından çekilmiş fotoğrafını yükleyin.</div></div></div>
+{% for u, s in staff %}<form method="post" action="/ssh/imzalar/{{ u.id }}" class="panel form">{{ m.hidden(ctx) }}
+  <h2 style="margin-top:0">{{ u.full_name }}</h2>
+  {% if s %}<img class="sign-now" src="/dosya/{{ s.file_id }}" alt="{{ u.full_name }} imzası">{% else %}<p class="muted">Kayıtlı imza yok.</p>{% endif %}
+  {{ m.photo_upload("imza", "personel_imza", "Yeni imza" if s else "İmza", accept="image/*") }}
+  <div class="form-actions"><button class="btn btn-primary">İmzayı kaydet</button></div></form>
+{% else %}<p class="muted">İmza ekleyebileceğiniz SSH personeli yok. Personel, Kullanıcı ve Yetki Yönetimi sayfasında "SSH personeli" olarak işaretlenir.</p>{% endfor %}
+{% endblock %}

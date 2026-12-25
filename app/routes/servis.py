@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 
 from ..files import attach_pending, attach_photos, photos_of
 from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
-from ..models_servis import (COST_KINDS as COST, FIELDCO_AMOUNT, Accessory, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceLine, ServiceOrder,
+from ..models_servis import (COST_KINDS as COST, FIELDCO_AMOUNT, Accessory, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, StaffSignature,
                              ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
 from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
@@ -21,6 +21,7 @@ from ..services.parca_stok import move, places
 from .audit_log import ACTION_LABELS
 from .returns import active_product
 from .servis_aktar import excel_action
+from .servis_imza import can_set_signature
 from .servis_tanim import fmt_local, options, order_no, parse_dt, pick
 
 router = APIRouter()
@@ -267,6 +268,8 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
     lines = [x for x in o.lines if x.is_active]
     logs = db.execute(select(AuditLog).where(AuditLog.entity_type == "srv_order", AuditLog.entity_id == oid)
                       .order_by(AuditLog.id.desc())).scalars().all() if tab == "kayit" else []
+    history = db.execute(select(ServiceHistory).where(ServiceHistory.order_id == oid)
+                         .order_by(ServiceHistory.at.desc(), ServiceHistory.id.desc())).scalars().all() if tab == "kayit" else []
     ref = {k: options(db, k, cur) for k, cur in (("servis_durumu", o.status_id), ("servis_turu", o.type_id),
                                                  ("istek_sekli", o.request_id), ("oncelik", o.priority_id),
                                                  ("region", o.region_id), ("staff", o.staff_id))}
@@ -286,7 +289,7 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
     done = db.execute(select(ServiceDef.name).where(ServiceDef.kind == "yapilan", ServiceDef.is_active.is_(True))).scalars().all()
     other = db.execute(select(func.count(ServiceOrder.id)).where(ServiceOrder.machine_id == o.machine_id,
                                                                  ServiceOrder.id != o.id)).scalar()
-    return render(ctx, "servis_detay.html", title=f"İş emri {order_no(o)}", o=o, no=order_no(o), tab=tab, lines=lines, logs=logs,
+    return render(ctx, "servis_detay.html", title=f"İş emri {order_no(o)}", o=o, no=order_no(o), tab=tab, lines=lines, logs=logs, history=history,
                   tabs=[(t, f"/ssh/servis/{oid}?sekme={k}", k) for k, t in TABS], ref=ref, COST=COST, CHARGE=CHARGE,
                   faults=names(Fault), accessories=names(Accessory), labors=names(Labor), vehicles=names(Vehicle), done=done,
                   outside=db.execute(select(ServiceDef.name).where(ServiceDef.kind == "dis_servis", ServiceDef.is_active.is_(True))).scalars().all(),
@@ -308,7 +311,8 @@ def order_form(oid: int, ctx: Ctx = Depends(login_required)):
     ctx.require("srv.servis")
     o = get_or_404(ctx.db, ServiceOrder, oid)
     lines = [x for x in o.lines if x.is_active]
-    return render(ctx, "servis_formu.html", title=f"Servis formu {order_no(o)}", o=o, no=order_no(o), COST=COST, fmt_local=fmt_local,
+    sign = ctx.db.get(StaffSignature, o.staff_id) if o.staff_id else None
+    return render(ctx, "servis_formu.html", sign=sign, can_sign=o.staff_id is not None and can_set_signature(ctx, o.staff), title=f"Servis formu {order_no(o)}", o=o, no=order_no(o), COST=COST, fmt_local=fmt_local,
                   faults=[x.text for x in lines if x.kind == "BILDIRILEN"], found=[x.text for x in lines if x.kind == "TESPIT"],
                   accessories=[x.text for x in lines if x.kind == "AKSESUAR"],
                   costs=[x for x in lines if x.kind in COST and x.text != FIELDCO_AMOUNT])

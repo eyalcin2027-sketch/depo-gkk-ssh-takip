@@ -199,6 +199,24 @@ class ServiceLine(ActiveMixin, Base):
 Index("ix_srv_line_order", ServiceLine.order_id, ServiceLine.kind)
 
 
+class StaffSignature(TimestampMixin, Base):
+    """SSH personelinin servis formuna kendiliğinden gelen imzası."""
+    __tablename__ = "srv_staff_signatures"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    file_id: Mapped[int] = mapped_column(ForeignKey("stored_files.id"), nullable=False)
+
+
+class ServiceHistory(Base):
+    """Fieldco'dan aktarılan durum geçmişi. Yeni işlemler buraya değil denetim kaydına yazılır."""
+    __tablename__ = "srv_order_history"
+    __table_args__ = (UniqueConstraint("order_id", "at", "status", "user_name"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), nullable=False, index=True)
+    at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    status: Mapped[str] = mapped_column(String(200), nullable=False)
+    user_name: Mapped[str] = mapped_column(String(200), default="")
+
+
 # Periyodik bakım, mesai ve masraf ekranları 2026-12-25'te kaldırıldı; tablolar girilmiş kayıtlar silinmesin diye durur.
 class Maintenance(ActiveMixin, Base):
     __tablename__ = "srv_maintenances"

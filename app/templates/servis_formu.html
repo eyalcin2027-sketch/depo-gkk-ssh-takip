@@ -19,7 +19,8 @@
 <div class="table-wrap"><table class="tbl"><thead><tr><th>Tür</th><th>Stok kodu</th><th>Açıklama</th><th class="num">Miktar</th><th>Servis tipi</th></tr></thead><tbody>
 {% for x in costs %}<tr><td data-label="Tür">{{ COST[x.kind] }}</td><td data-label="Stok kodu">{{ x.stock_code or "—" }}</td><td data-label="Açıklama">{{ x.text }}</td><td data-label="Miktar" class="num">{{ x.qty|num }}</td><td data-label="Servis tipi">{{ x.charge }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% if accessories %}<h2>Ürünle gelen aksesuarlar</h2><p>{{ accessories|join(", ") }}</p>{% endif %}
-<div class="sign"><div><b>Servis personeli</b><br>{{ o.staff.full_name if o.staff else "Ad soyad:" }}<br><span class="muted">İmza / tarih</span></div>
+<div class="sign"><div><b>Servis personeli</b><br>{{ o.staff.full_name if o.staff else "Ad soyad:" }}<br>{% if sign %}<img src="/dosya/{{ sign.file_id }}" alt="{{ o.staff.full_name }} imzası">{% else %}<span class="muted">İmza / tarih</span>{% endif %}
+{% if can_sign %}<a class="no-print" href="/ssh/imzalar">{{ "İmzayı değiştir" if sign else "İmza ekle" }}</a>{% endif %}</div>
 <div><b>Müşteri yetkilisi</b><br>Ad soyad:<br><span class="muted">İmza / tarih</span></div></div>
 </div>
 {% endblock %}
