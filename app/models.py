@@ -35,6 +35,12 @@ class User(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     can_login: Mapped[bool] = mapped_column(Boolean, default=True)
     is_ssh_staff: Mapped[bool] = mapped_column(Boolean, default=False)
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    region_id: Mapped[int | None] = mapped_column(ForeignKey("srv_regions.id"))
+    phone: Mapped[str] = mapped_column(String(50), default="")
+    hired_on: Mapped[object | None] = mapped_column(Date)
+    department = relationship("ServiceDef")
+    region = relationship("ServiceRegion")
     permissions = relationship("UserPermission", cascade="all, delete-orphan", back_populates="user")
 
 

@@ -10,6 +10,10 @@
       {{ m.field("Ad soyad", "full_name", values.get('full_name', u.full_name if u else ''), required=True) }}
       {{ m.field("Kullanıcı adı", "username", values.get('username', u.username if u else ''), required=True, help="Küçük harf, rakam, nokta, tire.") }}
       {{ m.field("Parola", "password", type="password", required=not u, help=("Değiştirmek istemiyorsanız boş bırakın. " if u else "") ~ "En az 8 karakter.", attrs='autocomplete="new-password"') }}
+      {{ m.field("Telefon", "phone", values.get('phone', u.phone if u else ''), type="tel", attrs='maxlength="50"') }}
+      {{ m.select("Departman", "department_id", departments, values.get('department_id', u.department_id if u else ''), blank="Seçilmedi", help="Liste: SSH > Servis Tanımları > Departmanlar") }}
+      {{ m.select("Bölge", "region_id", regions, values.get('region_id', u.region_id if u else ''), blank="Seçilmedi", help="Liste: SSH > Servis Tanımları > Servisler") }}
+      {{ m.field("İşe başlama tarihi", "hired_on", values.get('hired_on', (u.hired_on or '') if u else ''), type="date") }}
     </div>
     <label class="check"><input type="checkbox" name="can_login" value="1" {{ 'checked' if (u.can_login if u else True) }}> <span>Sisteme giriş yapabilir</span></label>
     <label class="check"><input type="checkbox" name="is_ssh_staff" value="1" {{ 'checked' if u and u.is_ssh_staff }}> <span>SSH personeli <small class="muted">(ürün teslimi ve malzeme gönderiminde seçilebilir)</small></span></label>

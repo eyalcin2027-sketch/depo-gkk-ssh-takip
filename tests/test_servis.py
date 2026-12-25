@@ -5,7 +5,7 @@ import pytest
 
 from tests.test_senaryolar import O, Web, db, flash, one, q  # ortam değişkenlerini de ayarlar
 from app.models import AuditLog, Customer, Product, SshReceipt, User
-from app.models_servis import CustomerLocation, Machine, Maintenance, ServiceDef, ServiceLine, ServiceOrder
+from app.models_servis import CustomerLocation, Machine, Maintenance, ServiceDef, ServiceLine, ServiceOrder, ServiceRegion
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
 from app.services.parca_stok import balance
@@ -339,3 +339,28 @@ def test_yetki(w):
         assert u.c.get(url).status_code == 403, url
     for url in (f"/ssh/servis/{S['o']}/kaydet", f"/ssh/servis/{S['o']}/kapat", f"/ssh/servis/{S['o']}/satir", "/ssh/atama"):
         assert u.post(url).status_code == 403, url
+
+
+def test_tek_kullanici_listesi(w):
+    """Personel bilgileri Kullanıcı ve Yetki Yönetimi'nde tutulur; departman ve bölge servis tanımlarından gelir."""
+    add(w, "departmanlar", name="Saha Servis")
+    add(w, "servisler", name="Ege Bölgesi")
+    dep, reg = d("departman", "Saha Servis"), one(ServiceRegion, ServiceRegion.name == "Ege Bölgesi").id
+    url = f"/kullanicilar/{S['u']}"
+    data = {"full_name": "Servis Personeli", "username": "srvp", "can_login": "1", "is_ssh_staff": "1", "is_active": "1",
+            "perm__srv.servis__goruntule": "1", "phone": "0532 000 00 00", "department_id": dep, "region_id": reg}
+    assert "geçerli bir tarih değil" in w.post(url, data={**data, "hired_on": "abc"}).text
+    assert "listeden seçilmelidir" in w.post(url, data={**data, "department_id": d("oncelik", "Normal")}).text
+    assert one(User, User.id == S["u"]).department_id is None
+    w.post(url, data={**data, "hired_on": "2024-03-01"})
+    page = w.c.get("/kullanicilar?q=Ege").text
+    for s in ("Servis Personeli", "Saha Servis", "Ege Bölgesi", "0532 000 00 00", "01.03.2024"):
+        assert s in page, s
+    assert 'value="2024-03-01"' in w.c.get(url).text
+    log = q(AuditLog, AuditLog.action_type == "KULLANICI_DUZENLEME", AuditLog.entity_id == S["u"])[-1]
+    assert "Saha Servis" in log.after_json
+    # pasife alınan departman mevcut kişide korunur, yeni kullanıcıda seçilemez
+    w.post(f"/ssh/t/departmanlar/{dep}", data={"name": "Saha Servis"})
+    w.post(url, data=data)
+    assert one(User, User.id == S["u"]).department_id == dep
+    assert "Saha Servis" not in w.c.get("/kullanicilar/yeni").text
