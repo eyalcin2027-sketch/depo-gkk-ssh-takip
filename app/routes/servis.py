@@ -445,16 +445,19 @@ async def line_add(oid: int, ctx: Ctx = Depends(login_required)):
             raise UserError("Geçersiz satır türü.")
         x = ServiceLine(order_id=o.id, kind=kind, text=clean(form.get("text"), 2000), created_by=ctx.user.id)
         if kind in COST:
+            price, currency = form.get("price"), form.get("currency")
             code = clean(form.get("stock_code"), 700)
             if kind == "PARCA" and code:
                 p = active_product(db, code)
                 x.stock_code, x.text = p.stock_code, x.text or p.name
+                if not (form.get("price") or "").strip() and p.sell_price is not None:  # fiyat ürün listesinden
+                    price, currency = p.sell_price, p.currency
             x.qty = parse_decimal(form.get("qty"), "Miktar")
-            x.price = parse_decimal(form.get("price"), "Birim fiyat", allow_zero=True)
+            x.price = parse_decimal(price, "Birim fiyat", allow_zero=True)
             x.discount = parse_decimal(form.get("discount"), "İskonto", required=False, allow_zero=True) or Decimal(0)
             if x.discount > 100:
                 raise UserError("İskonto %100'den büyük olamaz.")
-            x.currency = check_choice(form.get("currency"), get_setting(db, "para_birimleri"), "Para birimi")
+            x.currency = check_choice(currency, get_setting(db, "para_birimleri"), "Para birimi")
             x.charge = check_choice(form.get("charge"), CHARGE, "Servis tipi")
             x.amount = (x.qty * x.price * (100 - x.discount) / 100).quantize(Decimal("0.01"))
         if not x.text:

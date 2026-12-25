@@ -23,6 +23,11 @@ from .web import redirect, render
 NEW_COLUMNS = [
     ("products", "unit", "VARCHAR(30) NOT NULL DEFAULT ''"),
     ("purchase_lines", "prior_received_qty", "NUMERIC(18, 3) NOT NULL DEFAULT 0"),
+    *[("products", col, f"{typ} NOT NULL DEFAULT ''") for col, typ in (
+        ("category", "VARCHAR(50)"), ("device", "VARCHAR(200)"), ("brand", "VARCHAR(200)"), ("features", "TEXT"),
+        ("currency", "VARCHAR(10)"), ("labor", "VARCHAR(200)"))],
+    ("products", "buy_price", "NUMERIC(18, 4)"),
+    ("products", "sell_price", "NUMERIC(18, 4)"),
     ("ssh_receipts", "order_id", "INTEGER REFERENCES srv_orders(id)"),
     ("ssh_receipts", "ready_at", "DATETIME" if engine.url.get_backend_name() == "sqlite" else "TIMESTAMP"),
     ("ssh_receipts", "ready_by", "INTEGER REFERENCES users(id)"),

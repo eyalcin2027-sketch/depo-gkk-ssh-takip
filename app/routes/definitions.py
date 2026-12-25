@@ -5,8 +5,9 @@ from sqlalchemy.exc import IntegrityError
 
 from ..models import (AuditLog, Customer, DocRevision, Inspection, MaterialShipmentItem, Product,
                       PurchaseLine, ReturnReceipt, ScrapType, WasteType)
+from ..models_servis import Labor, ServiceDef
 from ..security import Ctx, login_required
-from ..utils import UserError, clean, fmt_date, fmt_dt, fmt_num, rec_no
+from ..utils import UserError, clean, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, parse_decimal, rec_no
 from ..web import C, Listing, R, badge, link, redirect, render
 from .common import get_or_404, read_form
 
@@ -14,6 +15,13 @@ router = APIRouter()
 
 
 # ------------------------------------------------------------------ ürünler
+PART_CATEGORIES = ["Cihaz", "Yedek parça"]
+
+
+def _sees_prices(ctx):
+    return ctx.can("urunler", "duzenle") or ctx.can("srv.servis", "duzenle")
+
+
 @router.get("/tanimlar/urunler")
 def products(ctx: Ctx = Depends(login_required)):
     ctx.require("urunler")
@@ -24,14 +32,21 @@ def products(ctx: Ctx = Depends(login_required)):
     elif durum == "pasif":
         stmt = stmt.where(Product.is_active.is_(False))
     lst = Listing(ctx.request, stmt, {"kod": Product.stock_code, "ad": Product.name, "tarih": Product.updated_at},
-                  "kod", [Product.stock_code, Product.name], db=ctx.db)
+                  "kod", [Product.stock_code, Product.name, Product.brand, Product.features], db=ctx.db)
+    prices = _sees_prices(ctx)
     rows = [R([link(p.stock_code, f"/tanimlar/urunler/{p.id}"), p.name, p.unit or "—", badge("active", p.is_active),
-               fmt_dt(p.updated_at)], "" if p.is_active else "") for p in lst.items]
+               p.category, p.device, p.brand, p.features]
+              + ([fmt_money(p.sell_price, p.currency) if p.sell_price is not None else "",
+                  fmt_money(p.buy_price, p.currency) if p.buy_price is not None else ""] if prices else [])
+              + [p.labor, fmt_dt(p.updated_at)]) for p in lst.items]
     actions = [("Excel ile ürün listesi yükle", "/excel", "btn-primary")] if ctx.can("excel", "excel") else []
     return render(ctx, "list.html", title="Ürün Tanımları", lst=lst, rows=rows,
                   intro="Ürünler yalnızca Excel dosyası ile eklenir ve güncellenir. Stok kodu değiştirilemez, ürünler silinmez.",
-                  cols=[C("Stok kodu", "kod"), C("Stok adı / açıklama", "ad"), C("Birim"), C("Durum"), C("Son güncelleme", "tarih")],
-                  search_ph="Stok kodu veya ad", head_actions=actions,
+                  cols=[C("Stok kodu", "kod"), C("Stok adı / açıklama", "ad"), C("Birim"), C("Durum"), C("Kategori"),
+                        C("Ürün kategori"), C("Marka"), C("Özellikler")]
+                  + ([C("Satış fiyatı", num=True), C("Alış fiyatı", num=True)] if prices else [])
+                  + [C("İşçilik"), C("Son güncelleme", "tarih")],
+                  search_ph="Stok kodu, ad, marka veya özellik", head_actions=actions,
                   filters=[("durum", "Durum", [("aktif", "Aktif"), ("pasif", "Pasif")])])
 
 
@@ -52,7 +67,45 @@ def product_detail(pid: int, ctx: Ctx = Depends(login_required)):
     logs = db.execute(select(AuditLog).where(AuditLog.entity_type == "product", AuditLog.entity_id == pid)
                       .order_by(AuditLog.id.desc()).limit(50)).scalars().all()
     return render(ctx, "product_detail.html", title=f"{p.stock_code} – {p.name}", p=p, revs=revs, lines=lines,
-                  insps=insps, rets=rets, mats=mats, logs=logs)
+                  insps=insps, rets=rets, mats=mats, logs=logs, prices=_sees_prices(ctx), categories=PART_CATEGORIES,
+                  devices=_names(db, ServiceDef, ServiceDef.kind == "cihaz"), brands=_names(db, ServiceDef, ServiceDef.kind == "marka"),
+                  labors=_names(db, Labor), currencies=get_setting(db, "para_birimleri"))
+
+
+def _names(db, M, *where):
+    return db.execute(select(M.name).where(M.is_active.is_(True), *where).order_by(M.name)).scalars().all()
+
+
+@router.post("/tanimlar/urunler/{pid}")
+async def product_part_info(pid: int, ctx: Ctx = Depends(login_required)):
+    """Yedek parça bilgileri. Stok kodu, ad ve birim yalnızca Excel'den değişir."""
+    ctx.require("urunler", "duzenle")
+    form = await read_form(ctx)
+    db = ctx.db
+    p = get_or_404(db, Product, pid)
+    fields = ["category", "device", "brand", "features", "buy_price", "sell_price", "currency", "labor"]
+    before = {f: getattr(p, f) for f in fields}
+    lists = {"category": ("Kategori", PART_CATEGORIES), "device": ("Ürün kategori", _names(db, ServiceDef, ServiceDef.kind == "cihaz")),
+             "brand": ("Marka", _names(db, ServiceDef, ServiceDef.kind == "marka")), "labor": ("İşçilik", _names(db, Labor)),
+             "currency": ("Para birimi", get_setting(db, "para_birimleri"))}
+    try:
+        for f, (label, allowed) in lists.items():
+            v = form.get(f) or ""
+            if v and v != before[f] and v not in allowed:
+                raise UserError(f"{label} listeden seçilmelidir.")
+            setattr(p, f, v)
+        p.features = clean(form.get("features"), 2000)
+        p.buy_price = parse_decimal(form.get("buy_price"), "Alış fiyatı", required=False, allow_zero=True)
+        p.sell_price = parse_decimal(form.get("sell_price"), "Satış fiyatı", required=False, allow_zero=True)
+        if (p.buy_price is not None or p.sell_price is not None) and not p.currency:
+            raise UserError("Fiyat girildiğinde para birimi seçilmelidir.")
+        db.flush()
+    except UserError as e:
+        db.rollback()
+        return redirect(f"/tanimlar/urunler/{pid}", ctx.request, str(e), "error")
+    ctx.audit("TANIM_DUZENLEME", "product", p.id, p.stock_code, before, {f: getattr(p, f) for f in fields})
+    db.commit()
+    return redirect(f"/tanimlar/urunler/{pid}", ctx.request, "Yedek parça bilgileri kaydedildi.")
 
 
 # ------------------------------------------------------------------ basit tanımlar

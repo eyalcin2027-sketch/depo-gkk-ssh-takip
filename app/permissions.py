@@ -102,7 +102,7 @@ MENU = [
     ]),
     Group("yardimci", "Yardımcı Menüler", [
         Page("panel", "Ana Panel", "/", V),
-        Page("urunler", "Ürün Tanımları", "/tanimlar/urunler", V),
+        Page("urunler", "Ürün Tanımları", "/tanimlar/urunler", ["goruntule", "duzenle"]),
         Page("musteriler", "Müşteri Tanımları", "/tanimlar/musteriler", ["goruntule", "olustur", "duzenle"]),
         Page("atik_turleri", "Atık Türleri", "/tanimlar/atik-turleri", ["goruntule", "olustur", "duzenle"]),
         Page("hurda_turleri", "Hurda Türleri", "/tanimlar/hurda-turleri", ["goruntule", "olustur", "duzenle"]),

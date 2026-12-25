@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import pytest
 
 from tests.test_senaryolar import O, Web, flash, one, q  # ortam değişkenlerini de ayarlar
-from app.models import AuditLog, Customer, SshReceipt, User
+from app.models import AuditLog, Customer, Product, SshReceipt, User
 from app.models_servis import CustomerLocation, Machine, Maintenance, ServiceDef, ServiceLine, ServiceOrder
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
@@ -248,6 +248,25 @@ def test_sevke_hazir_ve_kendiliginden_kapanma(w):
     assert "iş emri kapandı" in ship(w, second).text
     assert order(oid).closed_at and order(oid).status_id == d("servis_durumu", "Müşteriye Teslim Edildi")
     assert "depo tarafından gönderildi" in w.c.get(f"/ssh/servis/{oid}?sekme=kayit").text
+
+
+def test_tek_urun_listesi_ve_parca_fiyati(w):
+    from tests.test_senaryolar import upload_products
+    p = q(Product, Product.is_active.is_(True))[0]
+    url = f"/tanimlar/urunler/{p.id}"
+    assert "para birimi" in w.post(url, data={"sell_price": "35"}).text
+    w.post(url, data={"category": "Yedek parça", "brand": "Solion", "sell_price": "35,5", "buy_price": "20", "currency": "USD", "features": "400A"})
+    assert "35,50 USD" in w.c.get(f"/tanimlar/urunler?q={p.stock_code}").text
+    # yeni ürün Excel'i ek bilgileri silmez
+    up, _ = upload_products(w, O.product_xlsx([(x.stock_code, x.name + (" YENİ" if x.id == p.id else "")) for x in q(Product, Product.is_active.is_(True))]))
+    w.post(f"/excel/{up.id}/tamamla")
+    p2 = one(Product, Product.id == p.id)
+    assert p2.name.endswith("YENİ") and p2.brand == "Solion" and float(p2.sell_price) == 35.5
+    page = f"/ssh/servis/{S['o']}?sekme=maliyet"
+    w.post(f"/ssh/servis/{S['o']}/satir", data={"form_token": w.token(page), "kind": "PARCA", "stock_code": f"{p2.stock_code} – {p2.name}",
+                                               "qty": "2", "currency": "TRY", "charge": "Ücretli"})
+    x = q(ServiceLine, ServiceLine.stock_code == p2.stock_code)[-1]
+    assert float(x.amount) == 71 and x.currency == "USD"
 
 
 def test_mesai_masraf_ve_tanim_kurallari(w):

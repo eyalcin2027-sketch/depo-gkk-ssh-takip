@@ -73,7 +73,7 @@
   {{ m.field("Stok kodu (parça)", "stock_code", attrs='list="urun-listesi" data-product-search autocomplete="off"') }}
   {{ m.field("Açıklama", "text", attrs='list="kalem-listesi" autocomplete="off"', help="Stok kodu seçilirse boş bırakılabilir.") }}
   {{ m.field("Miktar / saat / km", "qty", "1", required=True, attrs='inputmode="decimal"') }}
-  {{ m.field("Birim fiyat", "price", required=True, attrs='inputmode="decimal"') }}
+  {{ m.field("Birim fiyat", "price", attrs='inputmode="decimal"', help="Parçada boş bırakılırsa ürün listesindeki satış fiyatı alınır.") }}
   {{ m.field("İskonto %", "discount", attrs='inputmode="decimal"') }}
   {{ m.select("Para birimi", "currency", currencies, currencies[0], required=True, blank="") }}
   {{ m.select("Servis tipi", "charge", CHARGE, "Ücretli", required=True, blank="", help="Garanti kalemleri ücretli toplama eklenmez.") }}</div>
@@ -101,4 +101,12 @@
 document.querySelectorAll("[data-add-done]").forEach(b => b.addEventListener("click", () => {
   const t = document.querySelector("[name=done_text]"); t.value = (t.value.trim() ? t.value.trim() + "\n" : "") + b.dataset.addDone; t.focus();
 }));
+const code = document.querySelector("[name=stock_code]");
+if (code) code.addEventListener("change", async () => {
+  const k = code.value.split(" – ")[0].trim(), price = document.querySelector("[name=price]");
+  if (!k) return;
+  const res = await fetch("/api/urunler?q=" + encodeURIComponent(k), { headers: { Accept: "application/json" } });
+  const p = res.ok && (await res.json()).find(x => x.kod === k);
+  if (p && p.fiyat) { price.value = p.fiyat; document.querySelector("[name=currency]").value = p.doviz; }
+});
 </script>{% endblock %}
