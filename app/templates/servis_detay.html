@@ -27,7 +27,7 @@
 {% set ro = '' if can_edit else 'disabled' %}
 
 {% if tab == 'detay' %}
-<div class="panel">{{ m.dl([("Kayıt tarihi", o.created_at|dt), ("Oluşturan", o.creator.full_name), ("Personel", o.staff.full_name if o.staff else None),
+<div class="panel">{{ m.dl(([("Fieldco servis no", o.ext_no)] if o.ext_no else []) + [("Kayıt tarihi", o.created_at|dt), ("Oluşturan", o.creator.full_name), ("Personel", o.staff.full_name if o.staff else None),
   ("Randevu", fmt_local(o.appt_start) if o.appt_start else None), ("Bitiş tarihi", o.closed_at|dt if o.closed_at else None),
   ("Kapatan", o.closer.full_name if o.closer else None), ("Garanti bitiş", o.machine.warranty_end|d if o.machine.warranty_end else None),
   ("Ücretli toplam", total or None), ("Bu ürünün diğer servis kayıtları", link(other ~ " kayıt", "/ssh/servis?gorunum=tumu&q=" ~ (o.machine.serial_no|urlencode)) if other else None)]) }}</div>

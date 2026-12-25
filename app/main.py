@@ -32,6 +32,7 @@ NEW_COLUMNS = [
     ("ssh_receipts", "ready_at", "DATETIME" if engine.url.get_backend_name() == "sqlite" else "TIMESTAMP"),
     ("ssh_receipts", "ready_by", "INTEGER REFERENCES users(id)"),
     ("material_shipments", "request_id", "INTEGER REFERENCES srv_part_requests(id)"),
+    ("srv_orders", "ext_no", "VARCHAR(50) NOT NULL DEFAULT ''"),
     ("users", "department_id", "INTEGER REFERENCES srv_defs(id)"),
     ("users", "region_id", "INTEGER REFERENCES srv_regions(id)"),
     ("users", "phone", "VARCHAR(50) NOT NULL DEFAULT ''"),
@@ -87,9 +88,9 @@ def create_app():
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     from .routes import (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh,
-                         outgoing, reports, users, audit_log, settings, files, servis, servis_istek, servis_musteri, servis_stok, servis_tanim)
+                         outgoing, reports, users, audit_log, settings, files, servis, servis_aktar, servis_istek, servis_musteri, servis_stok, servis_tanim)
     for m in (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh, outgoing,
-              reports, users, audit_log, settings, files, servis, servis_istek, servis_musteri, servis_stok, servis_tanim):
+              reports, users, audit_log, settings, files, servis, servis_aktar, servis_istek, servis_musteri, servis_stok, servis_tanim):
         app.include_router(m.router)
 
     def _wants_json(request):

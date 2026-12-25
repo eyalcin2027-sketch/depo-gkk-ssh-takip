@@ -34,6 +34,7 @@ VIEW_PERMS = {
     "ssh_etiket": SSH_VIEW,
     "servis_dosya": [("srv.servis", "goruntule")],
     "servis_dokuman": [("srv.dokuman", "goruntule")],
+    "servis_aktarim": [("srv.aktar", "goruntule")],
     "servis_patlak": [("srv.patlak", "goruntule")],
     "tehlikeli_form": [("giden.atik", "goruntule"), ("rapor.atik", "goruntule"), ("rapor.tehlikeli_atik", "goruntule")],
     "atik_belge": [("giden.atik", "goruntule"), ("rapor.atik", "goruntule")],

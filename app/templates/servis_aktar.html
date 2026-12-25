@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">SSH – Servis Tanımları</div><h1>{{ title }}</h1>
+<div class="muted">Fieldco'dan Excel olarak indirdiğiniz listeyi yükleyin. Önce kontrol sonucu gösterilir, siz onaylamadan kayıt yapılmaz.</div></div></div>
+{% if can_upload %}<form method="post" action="/ssh/aktar" enctype="multipart/form-data" class="panel form">{{ m.hidden(ctx) }}
+  <div class="grid grid-2">{% set opts = [] %}{% for k, c in kinds.items() %}{% set _ = opts.append((k, c.title)) %}{% endfor %}
+  {{ m.select("Liste", "tur", opts, required=True) }}
+  <label class="field req"><span class="lbl">Dosya <b class="star">*</b></span><input type="file" name="dosya" accept=".xlsx,.xlsm,.csv" required><small class="help">.xlsx veya .csv. Eski .xls dosyasını Excel'de .xlsx olarak kaydedin.</small></label></div>
+  <div class="form-actions"><button class="btn btn-primary">Yükle ve sütunları eşleştir</button></div></form>{% endif %}
+<h2>Önerilen sıra</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Sıra</th><th>Liste</th><th>Fieldco'daki yeri</th></tr></thead><tbody>
+{% for c in kinds.values() %}<tr><td data-label="Sıra">{{ loop.index }}</td><td data-label="Liste">{{ c.title }}</td><td data-label="Fieldco'daki yeri">{{ c.source }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted">Aynı liste yeniden yüklenebilir: kayıtlı olanlar tekrar eklenmez, yalnızca boş alanları doldurulur.</p>
+{% if past %}<h2>Aktarılan dosyalar</h2><ul>{% for f in past %}<li><a href="/dosya/{{ f.id }}">{{ f.original_name }}</a></li>{% endfor %}</ul>{% endif %}
+{% endblock %}

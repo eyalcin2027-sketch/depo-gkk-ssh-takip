@@ -15,7 +15,7 @@ class UserError(Exception):
 
 
 # ------------------------------------------------------------------ sayı
-def parse_decimal(value, field="Miktar", required=True, positive=True, allow_zero=False):
+def parse_decimal(value, field="Miktar", required=True, positive=True, allow_zero=False, places=3):
     """Türkçe ve İngilizce sayı biçimlerini kabul eder. Boş değer None döner."""
     if value is None or (isinstance(value, str) and value.strip() == ""):
         if required:
@@ -37,8 +37,8 @@ def parse_decimal(value, field="Miktar", required=True, positive=True, allow_zer
         raise UserError(f"{field} negatif olamaz.")
     if positive and not allow_zero and d == 0:
         raise UserError(f"{field} sıfırdan büyük olmalıdır.")
-    if d != d.quantize(Decimal("0.001")):
-        raise UserError(f"{field} en fazla 3 ondalık basamak içerebilir.")
+    if d != d.quantize(Decimal(1).scaleb(-places)):
+        raise UserError(f"{field} en fazla {places} ondalık basamak içerebilir.")
     return d
 
 

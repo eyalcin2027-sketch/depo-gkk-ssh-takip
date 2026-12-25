@@ -98,7 +98,7 @@ TABLES = {
     "doviz": dict(model=ExchangeRate, title="Döviz Kurları", one="Kur", page="srv.doviz", sort="-tarih",
                   intro="Elle girilir. Servis raporlarındaki TRY karşılığı, işlem tarihindeki veya ondan önceki son kurla hesaplanır.",
                   fields=[F("currency", "Döviz", "choice", True, "para"), F("rate_date", "Tarih", "date", True),
-                          F("rate", "Satış kuru (TRY)", "num", True), NOTE]),
+                          F("rate", "Satış kuru (TRY)", "rate", True), NOTE]),
     "haberler": dict(model=News, title="Haberler", one="Haber", page="srv.haber", sort="-tarih",
                      fields=[F("name", "Haber başlığı", req=True), F("note", "Haber", "area", True),
                              F("publish_date", "Yayın tarihi", "date", True), F("end_date", "Bitiş tarihi", "date")]),
@@ -212,8 +212,8 @@ def parse_field(db, f, form, obj):
         return parse_date(raw, label, required=req)
     if k == "dt":
         return parse_dt(raw, label, req)
-    if k in ("money", "num"):
-        return parse_decimal(raw, label, required=req, allow_zero=True)
+    if k in ("money", "num", "rate"):
+        return parse_decimal(raw, label, required=req, allow_zero=True, places=4 if k == "rate" else 3)
     if k == "int":
         s = clean(raw)
         if s and not s.isdecimal():
@@ -239,7 +239,7 @@ def show_value(f, o):
         return fmt_local(v) if v else ""
     if k == "money":
         return fmt_money(v, o.currency) if v is not None else ""
-    if k == "num":
+    if k in ("num", "rate"):
         return fmt_num(v)
     if k == "choice" and f["ref"] == "def_kinds":
         return dict(DEF_KINDS).get(v, v)
@@ -261,7 +261,7 @@ def input_value(f, o):
         return v.isoformat()
     if f["kind"] == "dt":
         return v.strftime("%Y-%m-%dT%H:%M")
-    if f["kind"] in ("money", "num"):
+    if f["kind"] in ("money", "num", "rate"):
         return fmt_num(v)
     return v
 
@@ -324,7 +324,7 @@ def table_list(slug: str, ctx: Ctx = Depends(login_required)):
     lst = Listing(ctx.request, stmt, sorts, cfg["sort"], search, db=ctx.db)
     shown = [f for f in cfg["fields"] if f["show"]]
     sort_of = {"name": "ad", "serial_no": "seri", DATE_FIELD.get(M): "tarih"}
-    cols = [C(f["label"], sort_of.get(f["name"]), num=f["kind"] in ("money", "num")) for f in shown]
+    cols = [C(f["label"], sort_of.get(f["name"]), num=f["kind"] in ("money", "num", "rate")) for f in shown]
     cols += [C("Durum"), C("İşlem")]
     can_edit, can_order = ctx.can(cfg["page"], "duzenle"), ctx.can("srv.servis", "olustur")
     rows = []

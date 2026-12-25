@@ -109,6 +109,7 @@ MENU = [
             ("srv.departman", "Departmanlar", "departmanlar"), ("srv.depolar", "Depo Tanımları", "depolar"), ("srv.dis_servis", "Dış Servis Tanımları", "dis-servisler"),
             ("srv.kontrol", "Kontrol Listesi", "kontrol-listesi"), ("srv.patlak", "Patlak Tanımları", "patlaklar"),
             ("srv.doviz", "Döviz Kurları", "doviz"), ("srv.haber", "Haberler", "haberler"))],
+        Page("srv.aktar", "Fieldco Kayıtlarını Aktar", "/ssh/aktar", ["goruntule", "excel"], section="Servis Tanımları"),
         Page("srv.birlestir", "Müşteri Birleştir", "/ssh/musteri-birlestir", ["goruntule", "onayla"], section="Servis Tanımları"),
     ]),
     Group("yardimci", "Yardımcı Menüler", [

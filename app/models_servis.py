@@ -132,6 +132,7 @@ class ServiceOrder(TimestampMixin, Base):
     """İş emri / servis kaydı. closed_at doluysa kapalıdır."""
     __tablename__ = "srv_orders"
     id: Mapped[int] = mapped_column(primary_key=True)
+    ext_no: Mapped[str] = mapped_column(String(50), default="", server_default="")  # aktarılan kaydın Fieldco servis no'su
     machine_id: Mapped[int] = mapped_column(ForeignKey("srv_machines.id"), nullable=False, index=True)
     # Müşteri ve konum iş emri anındaki haliyle saklanır (ürün sonra el değiştirebilir)
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), nullable=False, index=True)

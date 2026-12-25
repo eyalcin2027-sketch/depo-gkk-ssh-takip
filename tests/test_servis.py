@@ -1,5 +1,6 @@
 """Faz 2 – SSH teknik servis ekranları. test_senaryolar ile aynı geçici veritabanını kullanır."""
-from datetime import date, timedelta
+import re
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -502,3 +503,61 @@ def test_musteri_birlestir(w):
     u = Web()
     u.login("srvp", "ServisParola1")
     assert u.post(page, data=pair).status_code == 403
+
+
+def test_fieldco_aktarimi(w):
+    from io import BytesIO
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Servis Listesi"])
+    ws.append(["Servis No", "Tarih", "Bitiş Tarihi", "Müşteri", "Seri No", "Model", "Durum", "Personel", "Arıza", "Bilinmeyen"])
+    ws.append([501, datetime(2024, 3, 1, 9, 30), datetime(2024, 3, 5), "Eski Müşteri", "ESKI-1", "24V100Ah", "Tamir Tamamlandı", "servis personeli", "Şarj olmuyor", "x"])
+    ws.append([502, "02.03.2024", None, "eski müşteri", "", "", "Beklemede (eski)", "Ayrılan Usta", "Ses", ""])
+    ws.append([503, "bozuk", None, "Eski Müşteri 2", "ESKI-3", "", "", "", "", ""])
+    ws.append([504, datetime(2024, 3, 9), datetime(2024, 3, 1), "Eski Müşteri 2", "ESKI-4", "", "", "", "", ""])
+    b = BytesIO()
+    wb.save(b)
+
+    def up(kind, name, data):
+        return str(w.c.post("/ssh/aktar", data={"csrf": w.csrf, "tur": kind}, files={"dosya": (name, data)}).url)
+
+    url = up("servisler", "servis.xlsx", b.getvalue())
+    page = w.c.get(url).text
+    assert "4 satır" in page and "Bilinmeyen" in page
+    cols = {"col_ext_no": 0, "col_opened": 1, "col_closed": 2, "col_customer": 3, "col_serial_no": 4, "col_model": 5, "col_status": 6,
+            "col_staff": 7, "col_complaint": 8}
+    for k, i in cols.items():  # başlıklardan tahmin edilen eşleştirme
+        assert re.search(rf'name="{k}".*?value="{i}" selected', page, re.S), k
+    before = (len(q(ServiceOrder)), len(q(Customer)))
+    assert "sütun seçilmelidir" in w.post(url, data={"eylem": "kontrol", "col_ext_no": 0}).text
+    r = w.post(url, data={"eylem": "kontrol", **cols})
+    assert "henüz kaydedilmedi" in r.text and "geçerli bir tarih değil" in r.text and "Ayrılan Usta" in r.text
+    assert (len(q(ServiceOrder)), len(q(Customer))) == before
+    for _ in range(2):  # yeniden aktarınca çift kayıt oluşmaz
+        assert "Aktarım tamamlandı" in w.post(url, data={"form_token": w.token(url), "eylem": "aktar", **cols}).text
+    assert (len(q(ServiceOrder)), len(q(Customer))) == (before[0] + 2, before[1] + 1)  # hatalı satırlar müşteri de açmaz
+    a, c = one(ServiceOrder, ServiceOrder.ext_no == "501"), one(ServiceOrder, ServiceOrder.ext_no == "502")
+    assert a.closed_at and a.staff_id == S["u"] and a.created_at == datetime(2024, 3, 1, 6, 30)
+    assert c.closed_at is None and "Ayrılan Usta" in c.note and c.customer_id == a.customer_id
+    # CSV müşteri listesi: var olan müşterinin dolu alanı ezilmez, boş alanı dolar
+    one_c = one(Customer, Customer.id == a.customer_id)
+    w.post(f"/tanimlar/musteriler/{one_c.id}", data={"name": one_c.name, "phone": "555", "is_active": "1"})
+    url = up("musteriler", "m.csv", "Müşteri Ünvanı;Telefon;İl\nEski Müşteri;999;İzmir\nYeni CSV;1;Muş\n".encode("cp1254"))
+    w.post(url, data={"form_token": w.token(url), "eylem": "aktar", "col_name": 0, "col_phone": 1, "col_city": 2})
+    x = one(Customer, Customer.id == a.customer_id)
+    assert (x.phone, x.city) == ("555", "İzmir") and one(Customer, Customer.name == "Yeni CSV").city == "Muş"
+    # yedek parça: stok kodu ürün listesinde yoksa eklenmez
+    p = q(Product, Product.is_active.is_(True))[1]
+    url = up("parcalar", "p.csv", f"Stok Kodu;Marka;Satış Fiyatı;Para Birimi\n{p.stock_code};Solion;12,5;TL\nYOK-1;A;1;TL\n".encode())
+    r = w.post(url, data={"form_token": w.token(url), "eylem": "aktar", "col_stock_code": 0, "col_brand": 1, "col_sell_price": 2, "col_currency": 3})
+    assert "ürün listesinde yok" in r.text
+    p2 = one(Product, Product.id == p.id)
+    assert float(p2.sell_price) == 12.5 and p2.currency == "TRY"
+    for kind, text in (("lokasyonlar", "Müşteri;Lokasyon;Lokasyon tipi\nEski Müşteri;Depo 9;Şube"), ("urunler", "Seri No;Müşteri;Garanti Bitiş\nCSV-1;Eski Müşteri;01.02.2027"),
+                       ("bolgeler", "Servis adı;Firma\nMarmara;X"), ("iscilikler", "İşçilik adı;Fiyat;Para birimi\nLehim;10;USD"),
+                       ("arizalar", "Arıza adı;Cihaz\nŞişme;Redresör"), ("aksesuarlar", "Aksesuar\nKablo 9"), ("yapilanlar", "Yapılanlar\nHücre 9 değişti")):
+        url = up(kind, "x.csv", text.encode())
+        form = {m[0]: m[1] for m in re.findall(r'name="(col_\w+)"(?:(?!</select>).)*?value="(\d+)" selected', w.c.get(url).text, re.S)}
+        r = w.post(url, data={"form_token": w.token(url), "eylem": "aktar", **form}).text
+        assert re.search(r"Yeni kayıt</dt><dd>\s*1\b", r), kind

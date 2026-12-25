@@ -94,6 +94,9 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
 - SSH parça stoğu (`app/services/parca_stok.py`) yalnızca SSH deposu ve SSH personelinin üzerindeki parçaları tutar; ana stok ERP'dedir.
   Malzeme gönderimi personelin stoğunu artırır, iş emrinde kullanılan parça azaltır. Eski gönderimler stoğa eklenmez, "Devir" ile girilir.
 - Personel ve kullanıcılar tek listededir (Kullanıcı ve Yetki Yönetimi); departman ve bölge seçenekleri Servis Tanımları'ndan gelir.
+- Parça isteği (`app/routes/servis_istek.py`): SSH ister → yetkili onaylar → depo Malzeme Gönderimi'nden aynı kayıtla (parça parça da) gönderir.
+- Fieldco kayıtları "Fieldco Kayıtlarını Aktar" sayfasından Excel/CSV ile alınır (`app/services/servis_aktarim.py`); yeniden aktarma çift kayıt açmaz.
+- Şimdilik eklenmeyenler (Emine kararı): Hakediş, Hakediş Onay, Anket, Servis Şirketleri.
 - Yedek parça bilgileri (fiyat, marka vb.) Ürün Tanımları'ndadır; ürün Excel'i bu alanlara dokunmaz.
 - Sipariş, dokümanlar, servis raporları ve personel alanları henüz eklenmedi.
 

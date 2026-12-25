@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/ssh/aktar">Fieldco Kayıtlarını Aktar</a></div><h1>{{ title }}</h1>
+<div class="muted">{{ sf.original_name }} · {{ total }} satır{{ " · " ~ cfg.help if cfg.help }}</div></div></div>
+{% if result %}<div class="panel"><h2 style="margin-top:0">{{ "Aktarım tamamlandı" if result.saved else "Kontrol sonucu (henüz kaydedilmedi)" }}</h2>
+{{ m.dl([("Yeni kayıt", result.new), ("Boş alanı tamamlanan", result.filled), ("Zaten kayıtlı", result.same), ("Aktarılamayan satır", result.errors|length)]) }}
+{% if result.created %}<p>Bunlarla birlikte açılan kayıtlar: {% for k, n in result.created.items() %}{{ k }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+{% if result.unknown %}<p>Kullanıcı listesinde bulunmayan personel (adı iş emrinin açıklamasına yazılır): {% for k, n in result.unknown.items() %}{{ k }} ({{ n }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+{% if result.errors %}<div class="table-wrap"><table class="tbl"><thead><tr><th>Excel satırı</th><th>Neden aktarılamadı</th></tr></thead><tbody>
+{% for no, msg in result.errors[:200] %}<tr><td data-label="Excel satırı">{{ no }}</td><td data-label="Neden">{{ msg }}</td></tr>{% endfor %}</tbody></table></div>
+{% if result.errors|length > 200 %}<p class="muted">İlk 200 satır gösteriliyor.</p>{% endif %}{% endif %}</div>{% endif %}
+<form method="post" action="/ssh/aktar/{{ kind }}/{{ sf.id }}" class="panel form" style="max-width:none">{{ m.hidden(ctx, token) }}
+  <p class="req-note">Her alan için dosyadaki sütunu seçin. Tanınan başlıklar kendiliğinden seçildi. <b class="star">*</b> zorunludur.</p>
+  <div class="grid grid-3">{% for f in cfg.fields %}{{ m.select(f.label, "col_" ~ f.name, columns, mapping.get(f.name, ''), required=f.req, blank="Aktarma") }}{% endfor %}
+  {% if kind == 'servisler' %}{{ m.select("Kapanış tarihi boş olan servisler", "acik_olanlar", [("acik", "Açık iş emri olarak aktar"), ("kapali", "Kapalı olarak aktar")], "kapali" if close_all else "acik", blank="") }}{% endif %}</div>
+  <div class="form-actions"><button class="btn {{ '' if result and not result.saved else 'btn-primary' }}" name="eylem" value="kontrol">Kontrol et</button>
+  {% if result and not result.saved and (result.new or result.filled) %}<button class="btn btn-primary" name="eylem" value="aktar">Aktar ve kaydet</button>{% endif %}</div>
+</form>
+<h2>Dosyadan ilk satırlar</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+{% for r in sample %}<tr>{% for t in r %}<td data-label="{{ headers[loop.index0] if loop.index0 < headers|length else '' }}">{{ t }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% endblock %}

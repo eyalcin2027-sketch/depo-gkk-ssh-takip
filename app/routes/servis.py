@@ -99,7 +99,7 @@ def order_list(ctx: Ctx = Depends(login_required)):
             stmt = stmt.where(col == int(q[key]))
     stmt = date_range(ctx.request, stmt, ServiceOrder.created_at, utc=True)
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "seri": Machine.serial_no, "musteri": Customer.name}, "-no",
-                  [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.done_text], db=ctx.db)
+                  [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.done_text, ServiceOrder.ext_no], db=ctx.db)
     rows = [R([link(order_no(o), f"/ssh/servis/{o.id}"), fmt_dt(o.created_at), o.machine.serial_no,
                o.machine.device.name if o.machine.device else "", o.machine.model, status_badge(o), o.customer.name,
                o.location.name if o.location else "", o.location.city if o.location else "",
