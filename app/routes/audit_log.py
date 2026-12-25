@@ -34,7 +34,7 @@ ACTION_LABELS = {
     "YETKI_DEGISIKLIGI": "Yetki değişikliği", "KULLANICI_OLUSTURMA": "Kullanıcı oluşturma",
     "KULLANICI_DUZENLEME": "Kullanıcı düzenleme", "KAYIT_DUZELTME": "Kayıt düzeltme", "SSH_PERSONEL_TESLIMI": "SSH personeline teslim",
     "TANIM_EKLEME": "Tanım ekleme", "TANIM_DUZENLEME": "Tanım düzenleme", "AYAR_DEGISIKLIGI": "Sistem ayarı değişikliği",
-    "GIRIS": "Oturum açma", "PAROLA_DEGISIKLIGI": "Parola değişikliği",
+    "GIRIS": "Oturum açma", "GIRIS_BASARISIZ": "Başarısız giriş", "OTURUM_KAPATMA": "Oturumları kapatma", "PAROLA_DEGISIKLIGI": "Parola değişikliği",
 }
 
 

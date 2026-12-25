@@ -63,6 +63,14 @@ class FormToken(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
+class UserSession(Base):
+    """Açık oturumlar. Çıkışta veya yönetici kapattığında satır silinir; çerez kopyalanmış olsa da geçersiz kalır."""
+    __tablename__ = "user_sessions"
+    token: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+
+
 class AppSetting(Base):
     """Henüz kesinleşmemiş kurallar ve seçim listeleri (JSON)."""
     __tablename__ = "app_settings"

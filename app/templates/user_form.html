@@ -9,7 +9,7 @@
     <div class="grid grid-2">
       {{ m.field("Ad soyad", "full_name", values.get('full_name', u.full_name if u else ''), required=True) }}
       {{ m.field("Kullanıcı adı", "username", values.get('username', u.username if u else ''), required=True, help="Küçük harf, rakam, nokta, tire.") }}
-      {{ m.field("Parola", "password", type="password", required=not u, help=("Değiştirmek istemiyorsanız boş bırakın. " if u else "") ~ "En az 8 karakter.", attrs='autocomplete="new-password"') }}
+      {{ m.field("Parola", "password", type="password", required=not u, help=("Değiştirmek istemiyorsanız boş bırakın. " if u else "") ~ "En az " ~ MIN_PASSWORD ~ " karakter.", attrs='autocomplete="new-password"') }}
       {{ m.field("Telefon", "phone", values.get('phone', u.phone if u else ''), type="tel", attrs='maxlength="50"') }}
       {{ m.select("Departman", "department_id", departments, values.get('department_id', u.department_id if u else ''), blank="Seçilmedi", help="Liste: SSH > Servis Tanımları > Departmanlar") }}
       {{ m.select("Bölge", "region_id", regions, values.get('region_id', u.region_id if u else ''), blank="Seçilmedi", help="Liste: SSH > Servis Tanımları > Servisler") }}
@@ -42,6 +42,13 @@
     </tbody></table></div>
   <div class="form-actions"><button class="btn btn-primary" type="submit">Kaydet</button><a class="btn" href="/kullanicilar">Vazgeç</a></div>
 </form>
+{% if u and u.id %}
+<form method="post" action="/kullanicilar/{{ u.id }}/oturumlar" class="form panel" style="max-width:900px">
+  {{ m.hidden(ctx) }}
+  <p>Telefon kaybolduysa veya kişi başka bir cihazda açık kaldıysa bütün oturumlarını buradan kapatın. Parolası değişmez.</p>
+  <button class="btn" type="submit">Açık oturumları kapat</button>
+</form>
+{% endif %}
 {% if logs %}
 <h2>Yetki ve kullanıcı değişiklik geçmişi</h2>
 <div class="table-wrap"><table class="tbl"><thead><tr><th>Tarih ve saat</th><th>İşlemi yapan</th><th>İşlem</th><th>Ayrıntı</th></tr></thead><tbody>
