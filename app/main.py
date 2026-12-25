@@ -33,6 +33,8 @@ NEW_COLUMNS = [
     ("ssh_receipts", "ready_by", "INTEGER REFERENCES users(id)"),
     ("material_shipments", "request_id", "INTEGER REFERENCES srv_part_requests(id)"),
     ("srv_orders", "ext_no", "VARCHAR(50) NOT NULL DEFAULT ''"),
+    ("srv_labors", "group_code", "VARCHAR(50) NOT NULL DEFAULT ''"),
+    *[("srv_labors", col, "NUMERIC(18, 4)") for col in ("extra_price", "vat", "cost_price")],
     ("users", "department_id", "INTEGER REFERENCES srv_defs(id)"),
     ("users", "region_id", "INTEGER REFERENCES srv_regions(id)"),
     ("users", "phone", "VARCHAR(50) NOT NULL DEFAULT ''"),

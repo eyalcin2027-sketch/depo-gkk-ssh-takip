@@ -61,7 +61,9 @@ TABLES = {
     "servisler": dict(model=ServiceRegion, title="Servisler (Bölgeler)", one="Servis", page="srv.bolge", sort="ad",
                       fields=[NAME, F("company", "Firma")] + ADDR + [NOTE]),
     "iscilikler": dict(model=Labor, title="İşçilikler", one="İşçilik", page="srv.iscilik", sort="ad",
-                       fields=[F("code", "İşçilik kodu"), NAME, F("price", "Saat ücreti", "money"), CUR, NOTE]),
+                       fields=[NAME, F("price", "Saat ücreti", "money"), F("extra_price", "Artan saat", "money"), CUR,
+                               F("vat", "KDV %", "num"), F("cost_price", "Maliyet fiyatı", "money"),
+                               F("code", "İşçilik kodu"), F("group_code", "Grup kodu"), NOTE]),
     "yol-ucretleri": dict(model=Vehicle, title="Yol Ücretleri", one="Araç", page="srv.yol", sort="ad",
                           fields=[F("name", "Araç adı", req=True), F("plate", "Plaka no"), F("price", "Km başı ücret", "money"),
                                   CUR, F("km", "Araç km", "num"), NOTE]),
@@ -369,6 +371,8 @@ def _check(db, obj, before):
     if isinstance(obj, Machine) and obj.location_id:
         if db.get(CustomerLocation, obj.location_id).customer_id != obj.customer_id:
             raise UserError("Seçilen konum bu müşteriye ait değil.")
+    if isinstance(obj, Labor) and obj.vat is not None and obj.vat > 100:
+        raise UserError("KDV %100'den büyük olamaz.")
     if isinstance(obj, News) and obj.end_date and obj.end_date < obj.publish_date:
         raise UserError("Bitiş tarihi yayın tarihinden önce olamaz.")
     if isinstance(obj, ChecklistQuestion) and obj.parent_id:

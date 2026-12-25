@@ -65,8 +65,12 @@ class Labor(ActiveMixin, Base):
     __tablename__ = "srv_labors"
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(50), default="")
+    group_code: Mapped[str] = mapped_column(String(50), default="", server_default="")
     name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
-    price: Mapped[object | None] = mapped_column(MONEY)
+    price: Mapped[object | None] = mapped_column(MONEY)  # saat ücreti
+    extra_price: Mapped[object | None] = mapped_column(MONEY)  # artan saat
+    vat: Mapped[object | None] = mapped_column(MONEY)  # KDV %
+    cost_price: Mapped[object | None] = mapped_column(MONEY)
     currency: Mapped[str] = mapped_column(String(10), default="")
 
 

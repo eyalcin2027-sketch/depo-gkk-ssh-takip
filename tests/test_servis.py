@@ -6,7 +6,7 @@ import pytest
 
 from tests.test_senaryolar import O, Web, db, flash, one, q  # ortam değişkenlerini de ayarlar
 from app.models import AuditLog, Customer, Product, SshReceipt, StoredFile, User, UserPermission, WasteType
-from app.models_servis import (ChecklistAnswer, ChecklistQuestion, CustomerLocation, Expense, Machine, Maintenance, PartRequest, PartRequestItem,
+from app.models_servis import (ChecklistAnswer, ChecklistQuestion, CustomerLocation, Expense, Labor, Machine, Maintenance, PartRequest, PartRequestItem,
                                 ServiceDef, ServiceDocument, ServiceLine, ServiceOrder, ServiceRegion, StockMove, WorkLog)
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
@@ -604,6 +604,19 @@ def test_excelden_yukle_tanim_ve_kayitlar(w):
     assert one(ServiceDef, ServiceDef.name == "Otopark").color == "blue"
     assert yukle(w, "doviz", "Döviz;Tarih;Satış kuru (TRY)\nXXX;02.12.2026;1")[4] == 1  # tanınmayan değer satırı durdurur
     assert yukle(w, "atik-turleri", "Atık türü adı;Tehlikeli atık\nBelirsiz;belki")[4] == 1
+
+
+def test_iscilik_fieldco_alanlari(w):
+    add(w, "iscilikler", name="Saha işçiliği", price="50", extra_price="35,5", currency="USD", vat="20", cost_price="12", code="ISC-1", group_code="GRP-9")
+    page = w.c.get("/ssh/t/iscilikler").text
+    for x in ("Artan saat", "KDV %", "Maliyet fiyatı", "Grup kodu", "35,50 USD", "GRP-9"):
+        assert x in page, x
+    assert "büyük olamaz" in add(w, "iscilikler", name="Hatalı KDV", vat="120").text
+    text = "İşçilik Adı;Saat Ücreti;Artan Saat;KDV;Maliyet;Döviz;İşçilik Kodu;Grup Kodu;Açıklama\nExcel işçilik;60;5;20;7;USD;K1;G1;not"
+    assert yukle(w, "iscilikler", text)[1:] == (1, 0, 0, 0) and yukle(w, "iscilikler", text)[1:] == (0, 0, 1, 0)
+    x = one(Labor, Labor.name == "Excel işçilik")
+    assert (x.price, x.extra_price, x.vat, x.cost_price, x.code, x.group_code) == (60, 5, 20, 7, "K1", "G1")
+    assert yukle(w, "iscilikler", "Ad;KDV\nHatalı;150")[4] == 1 and not q(Labor, Labor.name == "Hatalı")
 
 
 def test_excelden_yukle_guncelleme_ve_kullanici(w):

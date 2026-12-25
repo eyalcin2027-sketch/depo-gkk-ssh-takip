@@ -71,7 +71,10 @@ KINDS = {
         F("name", "Ad", True, "Servis adı", "Bölge adı", "Bölge", "Servis"), F("company", "Firma", False, "Firma adı", "Ünvan"),
         F("contact", "Yetkili"), F("phone", "Telefon", False, "Telefon no"), F("city", "İl"), F("district", "İlçe"), F("address", "Adres"), NOTE]),
     "iscilikler": dict(title="İşçilikler", source="Tanımlar > İşçilikler", model=Labor, fields=[
-        F("name", "Ad", True, "İşçilik adı", "İşçilik"), F("code", "İşçilik kodu", False, "Kod"), *PRICE, NOTE]),
+        F("name", "Ad", True, "İşçilik adı", "İşçilik"),
+        F("price", "Saat ücreti", False, "Fiyat", "İşçilik saati", "Ücret", "Birim fiyat", kind="num"), F("extra_price", "Artan saat", kind="num"), PRICE[1],
+        F("vat", "KDV %", False, "KDV", "KDV oranı", kind="num"), F("cost_price", "Maliyet fiyatı", False, "Maliyet", kind="num"),
+        F("code", "İşçilik kodu", False, "Kod"), F("group_code", "Grup kodu"), NOTE]),
     "arizalar": dict(title="Arızalar", source="Tanımlar > Arızalar", model=Fault, fields=[
         F("name", "Arıza adı", True, "Arıza", "Ad"), F("type", "Arıza tipi", False, "Tip"), DEVICE, BRAND, NOTE]),
     "aksesuarlar": dict(title="Aksesuarlar", source="Tanımlar > Aksesuarlar", model=Accessory, fields=[
@@ -423,7 +426,7 @@ class Run:
         M = cfg["model"]
         if "price" in v:
             v["currency"] = self.currency(v["currency"])
-            if v["price"] is not None and not v["currency"]:
+            if any(v.get(k) for k in ("price", "extra_price", "cost_price")) and not v["currency"]:
                 raise UserError("Fiyat var ama para birimi yok.")
         if not hasattr(self, "known"):
             stmt = select(M).where(M.kind == cfg["kind"]) if M is ServiceDef else select(M)
@@ -439,6 +442,7 @@ class Run:
             if M is ServiceDef:
                 o.kind = cfg["kind"]
         changed = self.set(o, **v)
+        _check(self.db, o, None)
         if is_new:
             self.add(o)
         self.count(is_new, changed)
