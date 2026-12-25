@@ -26,6 +26,7 @@ PURPOSES = {
     "gkk_foto": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "servis_dosya": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "servis_dokuman": (PHOTO_DOC_EXT | {"docx", "xlsx"}, "Servis dokümanı"),
+    "liste_yukleme": ({"xlsx", "xlsm", "csv"}, "Excel (.xlsx) veya CSV"),
     "servis_aktarim": ({"xlsx", "xlsm", "csv"}, "Excel (.xlsx) veya CSV"),
     "servis_patlak": (PHOTO_DOC_EXT, "Parça şeması"),
     "urun_foto": (IMAGE_EXT, "Ürün fotoğrafı"),

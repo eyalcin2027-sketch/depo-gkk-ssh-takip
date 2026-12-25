@@ -13,6 +13,7 @@ from ..security import Ctx, Forbidden, hash_password, login_required, validate_p
 from ..utils import UserError, clean, fmt_date, parse_date
 from ..web import C, Listing, R, badge, link, redirect, render
 from .common import get_or_404, read_form
+from .servis_aktar import excel_action
 from .servis_tanim import options, pick
 
 router = APIRouter()
@@ -49,6 +50,7 @@ def users(ctx: Ctx = Depends(login_required)):
                        "Evet" if u.is_ssh_staff else "Hayır", "Evet" if u.can_login else "Hayır",
                        badge("active", u.is_active)]))
     actions = [("Yeni kullanıcı", "/kullanicilar/yeni", "btn-primary")] if ctx.can("kullanicilar", "olustur") else []
+    actions += excel_action(ctx, "kullanicilar")
     return render(ctx, "list.html", title="Kullanıcı ve Yetki Yönetimi", lst=lst, rows=rows, head_actions=actions,
                   cols=[C("Ad soyad", "ad"), C("Kullanıcı adı", "kadi"), C("Departman", "departman"),
                         C("Bölge", "bolge"), C("Telefon"), C("İşe başlama", "baslama"), C("Yetkiler"), C("SSH personeli"),

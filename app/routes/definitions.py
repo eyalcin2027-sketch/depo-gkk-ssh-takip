@@ -10,6 +10,7 @@ from ..security import Ctx, login_required
 from ..utils import UserError, clean, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, parse_decimal, rec_no
 from ..web import C, Listing, R, badge, link, redirect, render
 from .common import get_or_404, read_form
+from .servis_aktar import excel_action
 
 router = APIRouter()
 
@@ -40,6 +41,7 @@ def products(ctx: Ctx = Depends(login_required)):
                   fmt_money(p.buy_price, p.currency) if p.buy_price is not None else ""] if prices else [])
               + [p.labor, fmt_dt(p.updated_at)]) for p in lst.items]
     actions = [("Excel ile ürün listesi yükle", "/excel", "btn-primary")] if ctx.can("excel", "excel") else []
+    actions += excel_action(ctx, "parcalar", "Fiyat ve marka bilgisini Excel'den yükle")
     return render(ctx, "list.html", title="Ürün Tanımları", lst=lst, rows=rows,
                   intro="Ürünler yalnızca Excel dosyası ile eklenir ve güncellenir. Stok kodu değiştirilemez, ürünler silinmez.",
                   cols=[C("Stok kodu", "kod"), C("Stok adı / açıklama", "ad"), C("Birim"), C("Durum"), C("Kategori"),
@@ -155,6 +157,7 @@ def simple_list(kind: str, ctx: Ctx = Depends(login_required)):
         cells += [badge("active", o.is_active), {"many": acts} if acts else ""]
         rows.append(R(cells))
     actions = [(f"Yeni {cfg['one'].lower()}", f"/tanimlar/{kind}/yeni", "btn-primary")] if ctx.can(cfg["page"], "olustur") else []
+    actions += excel_action(ctx, kind)
     intro = "Tehlikeli atık sınıflandırması kalite biriminin belirlediği tanımlara göre yapılmalıdır." if cfg.get("hazard") else ""
     return render(ctx, "list.html", title=cfg["title"], lst=lst, cols=cols, rows=rows, head_actions=actions, intro=intro)
 

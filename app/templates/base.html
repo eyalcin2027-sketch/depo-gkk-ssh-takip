@@ -22,8 +22,9 @@
 <aside class="sidebar" id="sidebar">
   <nav>
   {# Seçili sekme: adresi en uzun eşleşen sayfa (/ssh/stok/islemler açıkken /ssh/stok da seçili görünmesin) #}
+  {% set path = menu_path or current_path %}
   {% set act = namespace(url="", group="") %}
-  {% for g, pages in menu %}{% for p in pages %}{% if (current_path == p.url or (p.url != '/' and current_path.startswith(p.url + '/'))) and p.url|length > act.url|length %}{% set act.url = p.url %}{% set act.group = g.key %}{% endif %}{% endfor %}{% endfor %}
+  {% for g, pages in menu %}{% for p in pages %}{% if (path == p.url or (p.url != '/' and path.startswith(p.url + '/'))) and p.url|length > act.url|length %}{% set act.url = p.url %}{% set act.group = g.key %}{% endif %}{% endfor %}{% endfor %}
   {% for g, pages in menu %}
     <details class="nav-group" data-nav-group="{{ g.key }}" {{ 'open' if act.group == g.key }}>
       <summary class="nav-title">{{ g.title }}</summary>

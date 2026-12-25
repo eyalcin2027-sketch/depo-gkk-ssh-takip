@@ -5,13 +5,14 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from tests.test_senaryolar import O, Web, db, flash, one, q  # ortam değişkenlerini de ayarlar
-from app.models import AuditLog, Customer, Product, SshReceipt, User
+from app.models import AuditLog, Customer, Product, SshReceipt, StoredFile, User, UserPermission, WasteType
 from app.models_servis import (ChecklistAnswer, ChecklistQuestion, CustomerLocation, Machine, Maintenance, PartRequest, PartRequestItem,
                                 ServiceDef, ServiceDocument, ServiceLine, ServiceOrder, ServiceRegion, StockMove)
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
 from app.services.parca_stok import balance
 from app.services.reports import REPORT_FUNCS
+from app.services.servis_aktarim import KINDS, LISTS, guess
 
 T = date.today()
 S = {}
@@ -535,7 +536,7 @@ def test_fieldco_aktarimi(w):
     assert "henüz kaydedilmedi" in r.text and "geçerli bir tarih değil" in r.text and "Ayrılan Usta" in r.text
     assert (len(q(ServiceOrder)), len(q(Customer))) == before
     for _ in range(2):  # yeniden aktarınca çift kayıt oluşmaz
-        assert "Aktarım tamamlandı" in w.post(url, data={"form_token": w.token(url), "eylem": "aktar", **cols}).text
+        assert "Yükleme tamamlandı" in w.post(url, data={"form_token": w.token(url), "eylem": "aktar", **cols}).text
     assert (len(q(ServiceOrder)), len(q(Customer))) == (before[0] + 2, before[1] + 1)  # hatalı satırlar müşteri de açmaz
     a, c = one(ServiceOrder, ServiceOrder.ext_no == "501"), one(ServiceOrder, ServiceOrder.ext_no == "502")
     assert a.closed_at and a.staff_id == S["u"] and a.created_at == datetime(2024, 3, 1, 6, 30)
@@ -561,3 +562,86 @@ def test_fieldco_aktarimi(w):
         form = {m[0]: m[1] for m in re.findall(r'name="(col_\w+)"(?:(?!</select>).)*?value="(\d+)" selected', w.c.get(url).text, re.S)}
         r = w.post(url, data={"form_token": w.token(url), "eylem": "aktar", **form}).text
         assert re.search(r"Yeni kayıt</dt><dd>\s*1\b", r), kind
+
+
+def yukle(w, kind, text, **extra):
+    """CSV'yi yükler, başlıktan tahmin edilen eşleştirmeyle kaydeder; (sonuç sayfası, yeni, güncellenen, kayıtlı, hatalı)."""
+    url = str(w.c.post("/ssh/aktar", data={"csrf": w.csrf, "tur": kind, "tek": "1"}, files={"dosya": ("l.csv", text.encode())}).url)
+    form = {m[0]: m[1] for m in re.findall(r'name="(col_\w+)"(?:(?!</select>).)*?value="(\d+)" selected', w.c.get(url).text, re.S)}
+    r = w.post(url, data={"form_token": w.token(url), "eylem": "aktar", **form, **extra}).text
+    return (r, *(int(re.search(rf"<dt>(?:{k})</dt><dd>\s*(\d+)", r)[1]) for k in ("Yeni kayıt", "Boş alanı tamamlanan|Güncellenen", "Zaten kayıtlı", "Yüklenemeyen satır")))
+
+
+def test_liste_sayfalarinda_excelden_yukle(w):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    for kind, (url, _) in LISTS.items():
+        assert f'href="/ssh/aktar/{kind}"' in w.c.get(url).text, kind
+        assert w.c.get(f"/ssh/aktar/{kind}").status_code == 200, kind
+        # şablonun başlıkları, yüklenince eksiksiz ve doğru alana eşleşir
+        ws = load_workbook(BytesIO(w.c.get(f"/ssh/aktar/{kind}/sablon.xlsx").content)).worksheets[0]
+        heads = [c.value for c in ws[1]]
+        assert guess(kind, heads) == {f["name"]: i for i, f in enumerate(KINDS[kind]["fields"])}, kind
+    assert 'href="/ssh/aktar/servisler"' in w.c.get("/ssh/servis?gorunum=bekleyen").text
+    assert "/ssh/aktar/" not in w.c.get("/ssh/t/servis-dokumanlari").text.replace("/ssh/aktar\"", "")
+
+
+def test_excelden_yukle_tanim_ve_kayitlar(w):
+    staff, serial = "Servis Personeli", one(Machine, Machine.serial_no == "BIRLESTIR-1").serial_no
+    for kind, text in {
+        "cihazlar": "Ad;Açıklama\nInverter;x", "markalar": "Ad\nMarka X", "departmanlar": "Ad\nKalite", "depolar": "Ad\nAraç deposu", "dis-servisler": "Ad\nDış X",
+        "tanim-listeleri": "Liste;Ad;Renk;Sıra\nMasraf türü;Otopark;Mavi;70", "yol-ucretleri": "Araç adı;Plaka no;Km başı ücret;Para birimi;Araç km\nTransit;34 X;1,5;TL;1000",
+        "kontrol-listesi": "Liste adı;Soru no;Soru;Cevap tipi;Fotoğraf istensin\nGenel;1;Kutu sağlam mı?;evet / hayır;Evet", "doviz": "Döviz;Tarih;Satış kuru (TRY)\nEUR;01.12.2026;45,1234",
+        "haberler": "Haber başlığı;Haber;Yayın tarihi\nDuyuru;Metin;01.12.2026", "periyodik-bakim": f"Planlama tarihi;Seri no\n01.02.2027;{serial}",
+        "mesai": f"Personel;Yapılan iş;Başlangıç;Bitiş\n{staff};Montaj 2;01.12.2026 08:00;01.12.2026 10:00",
+        "atik-turleri": "Atık türü adı;Tehlikeli atık\nYağlı bez;Evet", "hurda-turleri": "Hurda türü adı\nBakır X"}.items():
+        assert yukle(w, kind, text)[1:] == (1, 0, 0, 0), kind
+        assert yukle(w, kind, text)[1:] == (0, 0, 1, 0), kind  # ikinci kez yüklenince çift kayıt yok
+    assert one(WasteType, WasteType.name == "Yağlı bez").is_hazardous
+    assert one(ServiceDef, ServiceDef.name == "Otopark").color == "blue"
+    # aynı gün aynı tutarda iki masraf ikisi de yüklenir, dosya yeniden yüklenince çoğalmaz; tanınmayan değerler satırı durdurur
+    row = f"01.12.2026;{staff};Otopark;50;TL\n"
+    head = "Tarih;Personel;Masraf türü;Tutar;Para birimi\n"
+    assert yukle(w, "masraflar", head + row * 2)[1:] == (2, 0, 0, 0) and yukle(w, "masraflar", head + row * 3)[1:] == (1, 0, 2, 0)
+    assert yukle(w, "masraflar", head + "01.12.2026;Olmayan Kişi;Yeni Tür;5;TL")[4] == 1
+    assert not q(ServiceDef, ServiceDef.name == "Yeni Tür")
+    assert yukle(w, "mesai", f"Personel;Yapılan iş;Başlangıç;Bitiş\n{staff};Ters;01.12.2026 10:00;01.12.2026 08:00")[4] == 1
+    assert yukle(w, "atik-turleri", "Atık türü adı;Tehlikeli atık\nBelirsiz;belki")[4] == 1
+
+
+def test_excelden_yukle_guncelleme_ve_kullanici(w):
+    text = "Müşteri ünvanı;Telefon\nYeni CSV;222"
+    assert yukle(w, "musteriler", text)[1:] == (0, 0, 1, 0)
+    r = yukle(w, "musteriler", text, guncelle="1")
+    assert r[1:] == (0, 1, 0, 0) and "1 → 222" in r[0] and one(Customer, Customer.name == "Yeni CSV").phone == "222"
+    r = yukle(w, "urunler", "Seri no;Müşteri\nBIRLESTIR-1;Yeni CSV", guncelle="1")
+    assert r[2] == 1 and one(Machine, Machine.serial_no == "BIRLESTIR-1").customer_id == one(Customer, Customer.name == "Yeni CSV").id
+    # kullanıcılar: parolasız, yetkisiz ve giriş yapamaz halde eklenir
+    text = "Adı;Soyadı;Departman;Telefon;İş Başlangıcı;SSH personeli\nŞule;Işık;Kalite;1;01.01.2020;Evet\nŞule;Işık;Kalite;1;;\nX;Y;;;;belki".replace("Adı;", "Ad;", 1)
+    assert yukle(w, "kullanicilar", text)[1:] == (1, 0, 1, 1)
+    u = one(User, User.full_name == "Şule Işık")
+    assert u.username == "sule.isik" and u.is_ssh_staff and not (u.can_login or u.is_admin) and not q(UserPermission, UserPermission.user_id == u.id)
+    assert q(AuditLog, AuditLog.action_type == "KULLANICI_OLUSTURMA", AuditLog.entity_id == u.id)
+
+
+def test_excelden_yukle_yetki(w):
+    u = "/kullanicilar/yeni"
+    w.post(u, data={"form_token": w.token(u), "full_name": "Lokasyoncu", "username": "lok", "password": "LokParola1", "can_login": "1",
+                    **{f"perm__srv.lokasyon__{a}": "1" for a in ("goruntule", "olustur", "duzenle")}, "perm__srv.marka__goruntule": "1"})
+    k = Web()
+    k.login("lok", "LokParola1")
+    assert "/ssh/aktar/markalar" not in k.c.get("/ssh/t/markalar").text and k.c.get("/ssh/aktar/markalar").status_code == 403
+    assert k.c.get("/ssh/aktar/kullanicilar").status_code == 403 and k.c.get("/ssh/aktar").status_code == 403
+    n = len(q(Customer))
+    r = yukle(k, "lokasyonlar", "Müşteri;Lokasyon\nYeni CSV;Ofis 7\nHiç Yok Ltd;Ofis 8")
+    assert r[1] == 1 and r[4] == 1 and "yetkiniz yok" in r[0] and len(q(Customer)) == n
+    # başkasının yüklediği dosya açılamaz
+    fid = q(StoredFile, StoredFile.purpose == "servis_aktarim")[-1].id
+    assert k.c.get(f"/ssh/aktar/lokasyonlar/{fid}").status_code == 404
+
+
+def test_excelden_yuklerken_menude_kendi_sayfasi_secili(w):
+    page = w.c.get("/ssh/aktar/musteriler").text
+    assert re.search(r'href="/tanimlar/musteriler" class="active', page) and not re.search(r'href="/ssh/aktar" class="active', page)
+    cd = w.c.get("/ssh/aktar/musteriler/sablon.xlsx").headers["content-disposition"]
+    assert "filename=" in cd and ".xlsx" in cd

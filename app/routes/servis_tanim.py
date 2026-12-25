@@ -341,6 +341,8 @@ def table_list(slug: str, ctx: Ctx = Depends(login_required)):
             acts.append(link("Düzenle", f"/ssh/t/{slug}/{o.id}"))
         rows.append(R([show_value(f, o) for f in shown] + [badge("active", o.is_active), {"many": acts} if acts else ""]))
     actions = [(f"Yeni {cfg['one'].lower()}", f"/ssh/t/{slug}/yeni", "btn-primary")] if ctx.can(cfg["page"], "olustur") else []
+    from .servis_aktar import excel_action  # döngüsel içe aktarma olmasın diye burada
+    actions += excel_action(ctx, slug, table=True)
     return render(ctx, "list.html", title=cfg["title"], crumb="SSH – Teknik Servis", lst=lst, cols=cols, rows=rows,
                   head_actions=actions, filters=filters, intro=cfg.get("intro", ""), date_filter=date_col is not None)
 

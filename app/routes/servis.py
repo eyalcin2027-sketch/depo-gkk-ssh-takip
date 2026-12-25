@@ -19,6 +19,7 @@ from .common import check_choice, get_or_404, read_form
 from ..services.parca_stok import move, places
 from .audit_log import ACTION_LABELS
 from .returns import active_product
+from .servis_aktar import excel_action
 from .servis_tanim import fmt_local, options, order_no, parse_dt, pick
 
 router = APIRouter()
@@ -73,6 +74,7 @@ def _waiting_list(ctx):
                r.customer.name, r.product_name, r.serial_no, r.note, r.receiver.full_name,
                link("İşleme al", f"/ssh/servis/yeni?kabul={r.id}") if can else ""]) for r in lst.items]
     actions = [("İş emri oluştur (fabrikaya gelmeyen ürün)", "/ssh/servis/yeni", "")] if can else []
+    actions += excel_action(ctx, "servisler")
     return render(ctx, "list.html", title="Servis Listesi", crumb="SSH – Teknik Servis", tabs=_list_tabs(db), tab_active="bekleyen",
                   lst=lst, rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, ürün, müşteri", keep={"gorunum": "bekleyen"},
                   intro="Deponun kabul ettiği SSH ürünleri buraya kendiliğinden düşer. İşleme alınca iş emri açılır.",
@@ -107,6 +109,7 @@ def order_list(ctx: Ctx = Depends(login_required)):
                o.priority.name if o.priority else "", totals(o), fmt_dt(o.closed_at) if o.closed_at else ""]) for o in lst.items]
     tabs = _list_tabs(ctx.db)
     actions = [("İş emri oluştur", "/ssh/servis/yeni", "btn-primary")] if ctx.can("srv.servis", "olustur") else []
+    actions += excel_action(ctx, "servisler")
     return render(ctx, "list.html", title="Servis Listesi", crumb="SSH – Teknik Servis", tabs=tabs, tab_active=view, lst=lst,
                   rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, model, müşteri, açıklama", keep={"gorunum": view},
                   cols=[C("Kayıt no", "no"), C("Kayıt tarihi"), C("Seri no", "seri"), C("Ürün kategori"), C("Model"),

@@ -95,7 +95,8 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
   Malzeme gönderimi personelin stoğunu artırır, iş emrinde kullanılan parça azaltır. Eski gönderimler stoğa eklenmez, "Devir" ile girilir.
 - Personel ve kullanıcılar tek listededir (Kullanıcı ve Yetki Yönetimi); departman ve bölge seçenekleri Servis Tanımları'ndan gelir.
 - Parça isteği (`app/routes/servis_istek.py`): SSH ister → yetkili onaylar → depo Malzeme Gönderimi'nden aynı kayıtla (parça parça da) gönderir.
-- Fieldco kayıtları "Fieldco Kayıtlarını Aktar" sayfasından Excel/CSV ile alınır (`app/services/servis_aktarim.py`); yeniden aktarma çift kayıt açmaz.
+- Liste sayfalarındaki "Excel'den yükle" ve "Fieldco Kayıtlarını Aktar" aynı yapıyı kullanır (`app/services/servis_aktarim.py`, `app/routes/servis_aktar.py`).
+  Kaydetmeden önce kontrol sonucu gösterilir; yeniden yükleme çift kayıt açmaz. Yeni liste eklemek için KINDS ve LISTS'e kayıt eklenir.
 - Şimdilik eklenmeyenler (Emine kararı): Hakediş, Hakediş Onay, Anket, Servis Şirketleri.
 - Yedek parça bilgileri (fiyat, marka vb.) Ürün Tanımları'ndadır; ürün Excel'i bu alanlara dokunmaz.
 - Sipariş, dokümanlar, servis raporları ve personel alanları henüz eklenmedi.

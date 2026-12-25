@@ -1,27 +1,31 @@
-"""Fieldco'dan indirilen Excel/CSV listelerinin aktarılması.
+"""Listelerin Excel/CSV ile yüklenmesi (liste sayfalarındaki "Excel'den yükle" ve Fieldco aktarımı).
 
 Sütunlar başlıktan tahmin edilir, kullanıcı ekranda düzeltebilir. Aynı dosya yeniden aktarılabilir: kayıt varsa yalnızca
-boş alanları doldurulur, yenisi açılmaz. Hatalı satır atlanır ve bildirilir. Satırdaki bütün değerler, veritabanına bir şey
-eklenmeden önce doğrulanır; bu yüzden hatalı satır yarım kayıt bırakmaz.
+boş alanları doldurulur (istenirse dolu alanları da güncellenir), yenisi açılmaz. Hatalı satır atlanır ve bildirilir;
+her satır kendi kayıt noktasında (savepoint) işlendiği için hatalı satır yarım kayıt bırakmaz.
 """
 import csv
 import io
+import re
+import secrets
 from collections import Counter
 from datetime import date, datetime, timezone
 
 from openpyxl import load_workbook
 from sqlalchemy import select
 
-from ..models import Customer, Product, User
-from ..models_servis import (Accessory, CustomerLocation, Fault, Labor, Machine, ServiceDef, ServiceOrder, ServiceRegion)
+from ..models import Customer, Product, ScrapType, User, WasteType
+from ..models_servis import (Accessory, CustomerLocation, Expense, Fault, Labor, Machine, ServiceDef, ServiceOrder, ServiceRegion)
+from ..routes.servis_tanim import ANSWER_TYPES, COLORS, DEF_KINDS, TABLES, _check
+from ..security import hash_password
 from ..utils import TZ, UserError, clean, get_setting, name_key, parse_decimal
 from .excel_io import cell_text, norm_header
 
 MAX_ROWS = 50000
 
 
-def F(name, label, req=False, *aliases, kind="text"):
-    return dict(name=name, label=label, req=req, kind=kind, keys=[norm_header(x) for x in (label, *aliases)])
+def F(name, label, req=False, *aliases, kind="text", help=""):
+    return dict(name=name, label=label, req=req, kind=kind, help=help, keys=[norm_header(x) for x in (label, *aliases)])
 
 
 ADDR = [F("city", "İl", False, "Şehir"), F("district", "İlçe"), F("neighborhood", "Mahalle"), F("address", "Adres"),
@@ -75,6 +79,57 @@ KINDS = {
     "yapilanlar": dict(title="Yapılanlar", source="Tanımlar > Yapılanlar", model=ServiceDef, kind="yapilan", fields=[
         F("name", "Ad", True, "Yapılan işlem", "Yapılanlar", "Tanım", "Açıklama")]),
 }
+FIELDCO = list(KINDS)  # "Fieldco Kayıtlarını Aktar" sayfasındaki listeler
+
+YES_NO = "Evet veya Hayır"
+KINDS |= {
+    "kullanicilar": dict(title="Kullanıcılar ve personel",
+                         help="Yeni kullanıcılar giriş yapamaz ve yetkisiz eklenir; parolayı ve yetkileri kullanıcı sayfasından siz verirsiniz.", fields=[
+        F("full_name", "Ad soyad", True, "Adı soyadı", "Personel", "Ad"), F("surname", "Soyad", False, "Soyadı", help="Ad ve soyad ayrı sütunlardaysa"),
+        F("username", "Kullanıcı adı", help="Boşsa ad soyaddan üretilir"), F("phone", "Telefon", False, "Cep telefonu", "Telefon no"),
+        F("department", "Departman"), F("region", "Bölge", False, "Bölge adı", "Servis"),
+        F("hired_on", "İşe başlama tarihi", False, "İşe başlama", "İş başlangıcı", kind="date"), F("is_ssh_staff", "SSH personeli", help=YES_NO)]),
+    "atik-turleri": dict(title="Atık türleri", model=WasteType, key=["name"], fields=[
+        F("name", "Atık türü adı", True, "Atık türü", "Ad"), F("is_hazardous", "Tehlikeli atık", True, "Tehlikeli", help=YES_NO), NOTE]),
+    "hurda-turleri": dict(title="Hurda türleri", model=ScrapType, key=["name"], fields=[F("name", "Hurda türü adı", True, "Hurda türü", "Ad"), NOTE]),
+}
+
+# Tek yapıdan beslenen tanım sayfaları: alanlar TABLES'tan gelir. Değer: aynı kaydı tanıyan alanlar.
+AUTO = {"tanim-listeleri": ["kind", "name"], "cihazlar": ["name"], "markalar": ["name"], "departmanlar": ["name"], "depolar": ["name"],
+        "dis-servisler": ["name"], "yol-ucretleri": ["name"], "kontrol-listesi": ["list_name", "name"], "doviz": ["currency", "rate_date"],
+        "haberler": ["name", "publish_date"], "periyodik-bakim": ["machine_id", "planned_date"], "mesai": ["staff_id", "start_at", "work"],
+        "masraflar": ["expense_date", "staff_id", "type_id", "amount", "currency", "order_id", "customer_id", "note"]}
+REF_HELP = {"staff": "Kullanıcı listesindeki SSH personelinin adı soyadı", "machine": "Müşteri Ürünleri'ndeki seri no", "order": "Ör. SRV-000125",
+            "answer_types": ", ".join(ANSWER_TYPES), "yes": YES_NO, "colors": ", ".join(v for _, v in COLORS), "def_kinds": ", ".join(v for _, v in DEF_KINDS)}
+
+
+def _auto(slug, key):
+    cfg = TABLES[slug]
+    kinds = {"date": "date", "dt": "date", "money": "num", "num": "num", "rate": "num", "int": "num"}
+    fields = [F(f["name"], f["label"], f["req"], *(["Seri no"] if f["ref"] == "machine" else ["Ad", cfg["one"]] if f["name"] == "name" else []),
+                kind=kinds.get(f["kind"], "text"), help=REF_HELP.get(f["ref"], "")) | {"src": f}
+              for f in cfg["fields"] if f["name"] != "parent_id"]
+    return dict(title=cfg["title"], model=cfg["model"], kind=cfg.get("kind"), key=key, fields=fields)
+
+
+KINDS |= {slug: _auto(slug, key) for slug, key in AUTO.items()}
+
+# Yüklenen listenin sayfası ve gereken yetkiler: tür → (adres, [(sayfa, işlem), ...])
+_TABLE_OF = {"lokasyonlar": "lokasyonlar", "urunler": "musteri-urunleri", "bolgeler": "servisler", "iscilikler": "iscilikler",
+             "arizalar": "arizalar", "aksesuarlar": "aksesuarlar", "yapilanlar": "yapilanlar"} | {s: s for s in AUTO}
+
+
+def _both(page):
+    return [(page, "olustur"), (page, "duzenle")]
+
+
+LISTS = {k: (f"/ssh/t/{s}", _both(TABLES[s]["page"])) for k, s in _TABLE_OF.items()} | {
+    "musteriler": ("/tanimlar/musteriler", _both("musteriler")), "atik-turleri": ("/tanimlar/atik-turleri", _both("atik_turleri")),
+    "hurda-turleri": ("/tanimlar/hurda-turleri", _both("hurda_turleri")), "kullanicilar": ("/kullanicilar", _both("kullanicilar")),
+    "parcalar": ("/tanimlar/urunler", [("urunler", "duzenle")]), "servisler": ("/ssh/servis?gorunum=tumu", _both("srv.servis"))}
+# Satırdaki eksik yan kayıt (müşteri, cihaz ...) ancak bu sayfada ekleme yetkisi olana açılır
+DEF_PAGE = {"cihaz": "srv.cihaz", "marka": "srv.marka", "departman": "srv.departman", "yapilan": "srv.yapilan", "depo": "srv.depolar",
+            "dis_servis": "srv.dis_servis"}
 
 
 # ------------------------------------------------------------------ dosya okuma
@@ -160,9 +215,12 @@ def _values(kind, mapping, row):
 
 # ------------------------------------------------------------------ aktarma
 class Run:
-    def __init__(self, db, user_id, close_all=False):
-        self.db, self.user_id, self.close_all = db, user_id, close_all
+    """can(sayfa, işlem): yükleyenin yetkisi; Fieldco aktarımında her zaman doğru."""
+
+    def __init__(self, db, user, close_all=False, overwrite=False, can=lambda page, action: True):
+        self.db, self.user, self.user_id, self.close_all, self.overwrite, self.can = db, user, user.id, close_all, overwrite, can
         self.new = self.filled = self.same = 0
+        self.journal, self.changes, self.new_users = [], [], []
         self.errors, self.created, self.unknown = [], Counter(), Counter()
         self.customers = {name_key(c.name): c for c in db.execute(select(Customer)).scalars()}
         self.locations = {(x.customer_id, name_key(x.name)): x for x in db.execute(select(CustomerLocation)).scalars()}
@@ -179,13 +237,30 @@ class Run:
             self.created[label] += 1
         return o
 
+    def put(self, cache, key, o):
+        """Önbelleğe ekler; satır hata verirse geri alınabilsin diye not eder."""
+        cache[key] = o
+        self.journal.append((cache, key))
+        return o
+
+    def need(self, page, what):
+        if not self.can(page, "olustur"):
+            raise UserError(f"{what} kayıtlı değil ve eklemek için yetkiniz yok.")
+
     def set(self, o, **values):
-        """Yalnızca boş alanları doldurur; bir şey değiştiyse True."""
+        """Boş alanları doldurur; overwrite seçiliyse dolu alanları da günceller. Excel'de boş olan alan silinmez."""
         changed = False
         for k, v in values.items():
-            if v not in (None, "") and getattr(o, k) in (None, ""):
-                col = getattr(type(o), k).type
-                setattr(o, k, v[:col.length] if isinstance(v, str) and getattr(col, "length", None) else v)
+            if v in (None, ""):
+                continue
+            col = getattr(type(o), k).type
+            v = v[:col.length] if isinstance(v, str) and getattr(col, "length", None) else v
+            old = getattr(o, k)
+            if old in (None, "") or (self.overwrite and old != v):
+                if old not in (None, "") and o.id:
+                    self.changes.append(f"{getattr(o, 'serial_no', None) or getattr(o, 'name', None) or getattr(o, 'full_name', None) or o.id}"
+                                        f" · {k}: {old} → {v}")
+                setattr(o, k, v)
                 changed = True
         return changed
 
@@ -203,14 +278,16 @@ class Run:
             return None
         key = (kind, name_key(name))
         if key not in self.defs:
-            self.defs[key] = self.add(ServiceDef(kind=kind, name=name, color="gray", sort=500), label)
+            self.need(DEF_PAGE.get(kind, "srv.tanimlar"), f"{label} \"{name}\"")
+            self.put(self.defs, key, self.add(ServiceDef(kind=kind, name=name, color="gray", sort=500), label))
         return self.defs[key].id
 
     def customer(self, name):
         name = clean(name, 300)
         key = name_key(name)
         if key not in self.customers:
-            self.customers[key] = self.add(Customer(name=name), "Müşteri")
+            self.need("musteriler", f"Müşteri \"{name}\"")
+            self.put(self.customers, key, self.add(Customer(name=name), "Müşteri"))
         return self.customers[key]
 
     def location(self, customer, name):
@@ -219,8 +296,19 @@ class Run:
             return None
         key = (customer.id, name_key(name))
         if key not in self.locations:
-            self.locations[key] = self.add(CustomerLocation(customer_id=customer.id, name=name), "Müşteri lokasyonu")
+            self.need("srv.lokasyon", f"Lokasyon \"{name}\"")
+            self.put(self.locations, key, self.add(CustomerLocation(customer_id=customer.id, name=name), "Müşteri lokasyonu"))
         return self.locations[key]
+
+    def region(self, name):
+        name = clean(name, 200)
+        if not name:
+            return None
+        key = name_key(name)
+        if key not in self.regions:
+            self.need("srv.bolge", f"Servis (bölge) \"{name}\"")
+            self.put(self.regions, key, self.add(ServiceRegion(name=name), "Servis (bölge)"))
+        return self.regions[key].id
 
     def currency(self, value):
         v = name_key(value or "")
@@ -234,13 +322,14 @@ class Run:
         m = self.machines.get(key)
         is_new = m is None
         if is_new:
+            self.need("srv.urun", f"Müşteri ürünü \"{serial}\"")
             m = Machine(serial_no=clean(serial, 150), customer_id=customer.id, model=clean(v["model"], 200) or "Belirtilmemiş")
         same_customer = m.customer_id == customer.id
         changed = self.set(m, device_id=self.definition("cihaz", v["device"], "Cihaz"), brand_id=self.definition("marka", v["brand"], "Marka"),
                            location_id=location.id if location and same_customer else None, stock_code=v.get("stock_code"),
                            warranty_end=v["warranty_end"].date() if v.get("warranty_end") else None)
         if is_new:
-            self.machines[key] = self.add(m)
+            self.put(self.machines, key, self.add(m))
         return m, is_new, changed
 
     # --- satır türleri
@@ -249,7 +338,7 @@ class Run:
         c = self.customers.get(key)
         is_new = c is None
         if is_new:
-            c = self.customers[key] = Customer(name=clean(v["name"], 300))
+            c = self.put(self.customers, key, Customer(name=clean(v["name"], 300)))
         kinds = {name_key(x): x for x in ("Alıcı", "Satıcı", "Alıcı ve Satıcı")}
         v["party_type"] = kinds.get(name_key(v["party_type"]), "")
         changed = self.set(c, **{k: x for k, x in v.items() if k != "name"})
@@ -269,8 +358,13 @@ class Run:
 
     def row_urunler(self, v):
         c = self.customer(v["customer"])
+        old = self.machines.get(name_key(v["serial_no"]))
+        moved = self.overwrite and old is not None and old.customer_id != c.id
+        if moved:  # ürün el değiştirmiş; eski müşterinin konumu taşınmaz, geçmiş iş emirleri kendi müşterisinde kalır
+            self.changes.append(f"{old.serial_no} · müşteri: {old.customer.name} → {c.name}")
+            old.customer_id, old.location_id = c.id, None
         m, is_new, changed = self.machine(v["serial_no"], c, self.location(c, v["location"]), v)
-        changed = self.set(m, note=v["note"]) or changed
+        changed = self.set(m, note=v["note"], model=None if is_new else v["model"]) or changed or moved
         self.count(is_new, changed)
 
     def row_parcalar(self, v):
@@ -286,7 +380,7 @@ class Run:
         for kind, name in (("cihaz", v["device"]), ("marka", v["brand"])):
             self.definition(kind, name, "Cihaz" if kind == "cihaz" else "Marka")
         category = {name_key(x): x for x in ("Cihaz", "Yedek parça")}.get(name_key(v["category"]), "")
-        if p.currency and currency and p.currency != currency:  # farklı para birimindeki fiyat, mevcut fiyatla karıştırılmaz
+        if p.currency and currency and p.currency != currency and not self.overwrite:  # farklı para birimindeki fiyat, mevcut fiyatla karıştırılmaz
             raise UserError(f"Para birimi mevcut kayıttan farklı ({p.currency} / {currency}).")
         self.count(False, self.set(p, category=category, device=v["device"], brand=v["brand"], features=v["features"], buy_price=v["buy_price"],
                                    sell_price=v["sell_price"], currency=currency, labor=self.labors.get(name_key(v["labor"]), "")))
@@ -295,13 +389,17 @@ class Run:
         if not hasattr(self, "orders"):
             self.orders = set(self.db.execute(select(ServiceOrder.ext_no).where(ServiceOrder.ext_no != "")).scalars())
         no = clean(v["ext_no"], 50)
-        if no in self.orders:
+        own = re.fullmatch(r"SRV-0*(\d+)", no.upper())  # bu sistemden dışa aktarılmış liste geri yüklenirse
+        if no in self.orders or (own and self.db.get(ServiceOrder, int(own[1])) is not None):
             self.same += 1
             return
         if v["closed"] and v["closed"] < v["opened"]:
             if v["closed"].date() < v["opened"].date():
                 raise UserError("Kapanış tarihi, kayıt tarihinden önce.")
             v["closed"] = v["opened"]  # kapanışta yalnızca gün yazıyor
+        closed = v["closed"] or (v["opened"] if self.close_all else None)
+        if closed and not self.can("srv.servis", "onayla"):
+            raise UserError("Kapalı iş emri yüklemek için onaylama yetkisi gerekir.")
         c = self.customer(v["customer"])
         loc = self.location(c, v["location"])
         m = self.machine(v["serial_no"] or f"SERİ-YOK-{no}", c, loc, v)[0]
@@ -309,20 +407,13 @@ class Run:
         u = self.staff.get(name_key(v["staff"]))
         if v["staff"] and u is None:
             self.unknown[v["staff"]] += 1
-            note.append(f"Fieldco personeli: {v['staff']}")
-        region = None
-        if v["region"]:
-            key = name_key(clean(v["region"], 200))
-            if key not in self.regions:
-                self.regions[key] = self.add(ServiceRegion(name=clean(v["region"], 200)), "Servis (bölge)")
-            region = self.regions[key].id
-        closed = v["closed"] or (v["opened"] if self.close_all else None)
+            note.append(f"Listedeki personel: {v['staff']}")
         self.add(ServiceOrder(ext_no=no, machine_id=m.id, customer_id=c.id, location_id=loc.id if loc else None,
                               status_id=self.definition("servis_durumu", v["status"] or ("Müşteriye Teslim Edildi" if closed else "İş Beklemede"),
                                                         "Servis durumu"),
                               type_id=self.definition("servis_turu", v["type"] or "Arıza / Onarım", "Servis türü"),
                               request_id=self.definition("istek_sekli", v["request"], "İstek şekli"),
-                              priority_id=self.definition("oncelik", v["priority"], "Öncelik"), region_id=region,
+                              priority_id=self.definition("oncelik", v["priority"], "Öncelik"), region_id=self.region(v["region"]),
                               staff_id=u.id if u else None, complaint=v["complaint"] or "Belirtilmemiş", done_text=v["done"],
                               note="\n".join(note), created_at=_utc(v["opened"]), closed_at=_utc(closed) if closed else None,
                               closed_by=self.user_id if closed else None, created_by=self.user_id))
@@ -346,7 +437,7 @@ class Run:
         o = self.known.get(name_key(name))
         is_new = o is None
         if is_new:
-            o = self.known[name_key(name)] = M(name=name)
+            o = self.put(self.known, name_key(name), M(name=name))
             if M is ServiceDef:
                 o.kind = cfg["kind"]
         changed = self.set(o, **v)
@@ -355,17 +446,149 @@ class Run:
         self.count(is_new, changed)
 
 
-def run(db, user_id, kind, mapping, rows, close_all=False):
+    def row_kullanicilar(self, v):
+        name = clean(f"{v['full_name']} {v['surname']}", 150)
+        username = clean(v["username"], 80).lower()
+        if not hasattr(self, "usernames"):
+            self.usernames = {u.username: u for u in self.db.execute(select(User)).scalars()}
+            self.no_password = hash_password(secrets.token_urlsafe(24))  # yönetici parola verene kadar giriş yok
+        if username and not re.fullmatch(r"[a-z0-9._-]{3,80}", username):
+            raise UserError(f"Kullanıcı adı geçersiz: {username} (küçük harf, rakam, nokta, tire; en az 3 karakter).")
+        ssh = {"EVET": True, "HAYIR": False, "": None}.get(name_key(v["is_ssh_staff"]), "?")
+        if ssh == "?":
+            raise UserError("SSH personeli sütununa Evet veya Hayır yazılmalıdır.")
+        u = self.usernames.get(username) if username else self.staff.get(name_key(name))
+        is_new = u is None
+        if is_new:
+            if not username:
+                base = re.sub(r"[^a-z0-9]+", ".", name.translate(str.maketrans("çğıöşüÇĞİÖŞÜI", "cgiosucgiosui")).lower()).strip(".")[:70]
+                base = base if len(base) >= 3 else f"{base}.kullanici".strip(".")
+                username = next(x for i in range(1, 10000) if (x := base if i == 1 else f"{base}{i}") not in self.usernames)
+            u = User(username=username, full_name=name, password_hash=self.no_password, can_login=False, is_admin=False, is_ssh_staff=bool(ssh))
+        elif not self.user.is_admin and (u.is_admin or u.id == self.user.id):
+            raise UserError(f"{u.full_name} kaydını yalnızca yönetici değiştirebilir.")
+        changed = self.set(u, phone=v["phone"], hired_on=v["hired_on"].date() if v["hired_on"] else None, region_id=self.region(v["region"]),
+                           department_id=self.definition("departman", v["department"], "Departman"))
+        if not is_new and self.overwrite and ssh is not None and ssh != u.is_ssh_staff:
+            changed = self.set(u, is_ssh_staff=ssh)
+        if is_new:
+            self.add(u)
+            self.put(self.usernames, username, u)
+            self.put(self.staff, name_key(name), u)
+            self.new_users.append(u)
+        self.count(is_new, changed)
+
+    def _table_value(self, f, v):
+        """TABLES alanının Excel'deki değerini veritabanı değerine çevirir."""
+        src, x = f.get("src"), v[f["name"]]
+        if f["name"] == "is_hazardous":
+            if name_key(x) not in ("EVET", "HAYIR"):
+                raise UserError("Tehlikeli atık sütununa Evet veya Hayır yazılmalıdır.")
+            return name_key(x) == "EVET"
+        if x in (None, "") and src and src["kind"] == "ref":
+            return None
+        if src is None or x in (None, ""):
+            return x
+        k, ref, label = src["kind"], src["ref"], src["label"]
+        if k == "date":
+            return x.date()
+        if k == "int":
+            if x != int(x):
+                raise UserError(f"{label} tam sayı olmalıdır.")
+            return int(x)
+        if k == "choice":
+            if ref == "para":
+                return self.currency(x)
+            opts = {"colors": COLORS, "def_kinds": DEF_KINDS, "answer_types": [(a, a) for a in ANSWER_TYPES], "yes": [("Evet", "Evet"), ("", "Hayır")]}[ref]
+            found = [a for a, b in opts if name_key(x) == name_key(b)]
+            if not found:
+                raise UserError(f"{label} tanınmadı: {x}. Seçenekler: {', '.join(b for _, b in opts)}.")
+            return found[0]
+        if k != "ref":
+            return clean(x) if isinstance(x, str) else x
+        if ref == "customer":
+            return self.customer(x).id
+        if ref == "region":
+            return self.region(x)
+        if ref == "staff":
+            u = self.staff.get(name_key(x))
+            if u is None or not u.is_ssh_staff:
+                raise UserError(f"{x} SSH personeli olarak kullanıcı listesinde yok.")
+            return u.id
+        if ref == "machine":
+            m = self.machines.get(name_key(x))
+            if m is None:
+                raise UserError(f"{x} seri numarası Müşteri Ürünleri'nde yok.")
+            return m.id
+        if ref == "order":
+            no = clean(x).upper().removeprefix("SRV-")
+            o = self.db.get(ServiceOrder, int(no)) if no.isdecimal() else None
+            if o is None:
+                raise UserError(f"{x} iş emri bulunamadı.")
+            return o.id
+        return self.definition(ref, x, label)
+
+    def row_table(self, kind, v):
+        cfg = KINDS[kind]
+        M, key_fields = cfg["model"], cfg["key"]
+        values = {f["name"]: self._table_value(f, v) for f in cfg["fields"]}
+        if ("price" in values and values["price"] is not None) and not values.get("currency"):
+            raise UserError("Fiyat var ama para birimi yok.")
+
+        def norm(x):
+            return name_key(x) if isinstance(x, str) else x.normalize() if hasattr(x, "normalize") else x or ""
+        if not hasattr(self, "known"):
+            stmt = select(M)
+            if M is ServiceDef:
+                stmt = stmt.where(M.kind == cfg["kind"] if cfg["kind"] else M.kind.in_([k for k, _ in DEF_KINDS]))
+            self.known, self.seen = {}, Counter()
+            for o in self.db.execute(stmt).scalars():
+                k = tuple(norm(getattr(o, f)) for f in key_fields)
+                self.known[k] = o
+                self.seen[k] += 1
+        for f in cfg["fields"]:  # uzun metin, kayıttaki haliyle karşılaştırılsın
+            col = getattr(M, f["name"]).type
+            if isinstance(values[f["name"]], str) and getattr(col, "length", None):
+                values[f["name"]] = values[f["name"]][:col.length]
+        k = tuple(norm(values[f]) for f in key_fields)
+        if M is Expense and k in self.known:  # aynı gün aynı tutarda iki masraf olabilir: dosyadaki adet kadar kayıt bulunur
+            if self.seen[k] > 0:
+                self.seen[k] -= 1
+                self.same += 1
+                return
+            del self.known[k]
+        o = self.known.get(k)
+        is_new = o is None
+        if is_new:
+            o = M(**{f: values[f] for f in key_fields})
+            if cfg.get("kind"):
+                o.kind = cfg["kind"]
+        changed = self.set(o, **{f: x for f, x in values.items() if f not in key_fields})
+        if kind in TABLES:
+            _check(self.db, o, None)
+        if is_new:
+            self.put(self.known, k, self.add(o))
+        self.count(is_new, changed)
+
+
+def run(db, user, kind, mapping, rows, close_all=False, overwrite=False, can=lambda page, action: True):
     missing = [f["label"] for f in KINDS[kind]["fields"] if f["req"] and f["name"] not in mapping]
     if missing:
         raise UserError(f"Şu alanlar için sütun seçilmelidir: {', '.join(missing)}.")
-    r = Run(db, user_id, close_all)
-    fn = getattr(r, f"row_{kind}", None) or (lambda v: r.row_simple(kind, v))
+    r = Run(db, user, close_all, overwrite, can)
+    fn = getattr(r, f"row_{kind}", None) or (lambda v: (r.row_table if "key" in KINDS[kind] else r.row_simple)(kind, v))
     for no, row in rows:
+        r.journal, created, n_changes = [], r.created.copy(), len(r.changes)
         try:
-            fn(_values(kind, mapping, row))
+            values = _values(kind, mapping, row)
+            with db.begin_nested():
+                fn(values)
         except UserError as e:
             r.errors.append((no, str(e)))
+            r.created = created
+            del r.changes[n_changes:]
+            for cache, key in r.journal:
+                cache.pop(key, None)
     db.flush()
     r.created = +r.created  # sıfırları at
     return r
