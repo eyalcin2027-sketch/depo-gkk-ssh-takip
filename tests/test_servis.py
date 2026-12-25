@@ -775,3 +775,35 @@ def test_fabrikaya_gonderilecek_urun_depodan_teslim_alinir(w):
         u.login(name, "DepoParola1")
         ok = perm == "gelen.ssh"
         assert (u.c.get(lst).status_code == 200) == ok and ("Kabul Edilecek SSH" in u.c.get("/").text) == ok
+
+
+def test_fieldco_eksikleri_dis_servis_dosya_form_ve_tek_acik_is(w):
+    b = one(Customer, Customer.name == "Servis Müşterisi B").id
+    add(w, "musteri-urunleri", serial_no="TEK-1", customer_id=b, model="48V")
+    mid, url = one(Machine, Machine.serial_no == "TEK-1").id, "/ssh/servis/yeni"
+
+    def new(kind):
+        return w.post(url, data={"form_token": w.token(f"{url}?urun={mid}"), "urun": mid, "complaint": "Ses yapıyor",
+                                 "type_id": d("servis_turu", kind), "status_id": d("servis_durumu", "İş Beklemede")}).text
+    assert "iş emri oluşturuldu" in new("Arıza / Onarım")
+    assert "açık iş emri var" in new("Arıza / Onarım") and len(q(ServiceOrder, ServiceOrder.machine_id == mid)) == 1
+    w.post(f"/ssh/t/tanim-listeleri/{d('servis_turu', 'Montaj')}", data={"kind": "servis_turu", "name": "Montaj", "color": "gray", "is_active": "1"})
+    t = new("Montaj")
+    assert "iş emri oluşturuldu" in t
+    oid = q(ServiceOrder, ServiceOrder.machine_id == mid)[0].id
+    page = f"/ssh/servis/{oid}?sekme=maliyet"
+    r = w.post(f"/ssh/servis/{oid}/satir", data={"form_token": w.token(page), "kind": "DIS_SERVIS", "text": "Bobinaj", "qty": "1", "price": "777",
+                                                 "currency": "TRY", "charge": "Ücretli"})
+    assert "Dış servis eklendi" in r.text
+    assert "Dış servis" in w.c.get(f"/raporlar/servis_maliyet?bas={T}&bit={T}").text
+    # video ve açıklama
+    page = f"/ssh/servis/{oid}?sekme=dosya"
+    assert w.upload("servis_dosya", "sahte.mp4", b"video degil....").status_code == 400
+    vid = w.upload("servis_dosya", "v.mp4", b"\x00\x00\x00\x18ftypmp42" + b"0" * 50).json()["id"]
+    w.post(f"/ssh/servis/{oid}/dosya", data={"form_token": w.token(page), "servis_dosya": [vid], "dosya_aciklama": "sıvı teması"})
+    assert "sıvı teması" in w.c.get(page).text and w.c.get(f"/dosya/{vid}").headers["content-type"] == "video/mp4"
+    # müşteriye verilen formda fiyat yoktur
+    form = w.c.get(f"/ssh/servis/{oid}/form").text
+    assert "TEK-1" in form and "Bobinaj" in form and "Ses yapıyor" in form and "777" not in form
+    add(w, "lokasyonlar", customer_id=b, name="Ek Depo", email="depo@ornek.test", extension="123")
+    assert one(CustomerLocation, CustomerLocation.name == "Ek Depo").extension == "123"

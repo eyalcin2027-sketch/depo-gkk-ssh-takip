@@ -17,7 +17,7 @@
 {% block content %}
 <div class="page-head"><div><div class="crumb"><a href="/ssh/servis">Servis Listesi</a></div>
 <h1>{{ no }} · {{ o.machine.model }}</h1><div class="muted">{{ o.customer.name }}{{ " – " ~ o.location.name if o.location }} · Seri no: {{ o.machine.serial_no }}</div></div>
-<div class="actions">{{ m.cell(status) }}{% if o.closed_at %}<span class="badge b-gray">Kapalı</span>{% endif %}
+<div class="actions"><a class="btn" href="/ssh/servis/{{ o.id }}/form">Servis formu</a>{{ m.cell(status) }}{% if o.closed_at %}<span class="badge b-gray">Kapalı</span>{% endif %}
 {% if in_factory and not o.closed_at %}<span class="badge b-{{ 'green' if all_ready else 'yellow' }}">{{ 'Sevke hazır' if all_ready else 'Ürün fabrikada' }}</span>
 {% if ctx.can('srv.servis', 'duzenle') %}<form method="post" class="inline" action="/ssh/servis/{{ o.id }}/hazir">{{ m.hidden(ctx) }}<input type="hidden" name="version" value="{{ o.version }}">{% if all_ready %}<input type="hidden" name="geri" value="1"><button class="btn">Sevkten geri çek</button>{% else %}<button class="btn btn-primary">İşi bitir, sevke hazır yap</button>{% endif %}</form>{% endif %}
 {% elif ctx.can('srv.servis', 'onayla') %}
@@ -70,7 +70,7 @@
 {% if can_edit and ctx.can('srv.istek', 'olustur') %}<a class="btn btn-sm no-print" href="/ssh/istek/yeni?is_emri={{ o.id }}">Depodan parça iste</a>{% endif %}</p>{% endif %}
 {% if can_edit %}<form method="post" action="/ssh/servis/{{ o.id }}/satir" class="panel form">{{ m.hidden(ctx, token) }}
   <h2 style="margin-top:0">Maliyet kalemi ekle</h2>
-  {{ datalist('urun-listesi', []) }}{{ datalist('kalem-listesi', labors + vehicles) }}
+  {{ datalist('urun-listesi', []) }}{{ datalist('kalem-listesi', labors + vehicles + outside) }}
   <div class="grid grid-3">
   {{ m.select("Tür", "kind", COST.items()|list, "PARCA", required=True, blank="") }}
   {{ m.field("Stok kodu (parça)", "stock_code", attrs='list="urun-listesi" data-product-search autocomplete="off"') }}
@@ -98,9 +98,10 @@
 {% elif tab == 'dosya' %}
 {% if product_docs %}<div class="panel"><b>Bu ürün için dokümanlar</b><ul>{% for d in product_docs %}<li><a href="/dosya/{{ d.file_id }}" target="_blank" rel="noopener">{{ d.name }}</a> <span class="muted">{{ d.file.original_name }}</span></li>{% endfor %}</ul></div>{% endif %}
 {% if accept_files %}<div class="panel">{{ m.photo_gallery(accept_files, "Depo kabulünde çekilen fotoğraflar") }}</div>{% endif %}
-<div class="panel">{% if files %}<ul class="photo-list">{% for f in files %}<li><a href="/dosya/{{ f.id }}" target="_blank" rel="noopener" title="{{ f.original_name }}">{% if f.mime.startswith('image/') %}<img src="/dosya/{{ f.id }}" alt="{{ f.original_name }}" loading="lazy">{% else %}<span class="file-icon">📄</span>{% endif %}</a></li>{% endfor %}</ul>{% else %}<p class="muted">Dosya yok.</p>{% endif %}</div>
+<div class="panel">{% if files %}<ul class="photo-list">{% for f in files %}<li><a href="/dosya/{{ f.id }}" target="_blank" rel="noopener" title="{{ f.note or f.original_name }}">{% if f.mime.startswith('image/') %}<img src="/dosya/{{ f.id }}" alt="{{ f.note or f.original_name }}" loading="lazy">{% else %}<span class="file-icon">{{ '🎬' if f.mime.startswith('video/') else '📄' }}</span>{% endif %}</a>{% if f.note %}<span class="photo-note">{{ f.note }}</span>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="muted">Dosya yok.</p>{% endif %}</div>
 {% if not o.closed_at and ctx.can('srv.servis', 'belge') %}<form method="post" action="/ssh/servis/{{ o.id }}/dosya" class="panel form">{{ m.hidden(ctx, token) }}
-  {{ m.photo_multi("servis_dosya", "servis_dosya", "Fotoğraf veya PDF", 0, accept="image/*,application/pdf") }}
+  {{ m.photo_multi("servis_dosya", "servis_dosya", "Fotoğraf, video veya PDF", 0, accept="image/*,video/mp4,video/quicktime,application/pdf") }}
+  {{ m.field("Açıklama", "dosya_aciklama", help="Eklenen dosyaların hepsine yazılır (ör. sıvı teması, onarım sonrası).") }}
   <div class="form-actions"><button class="btn btn-primary">Dosyaları ekle</button></div></form>{% endif %}
 
 {% elif tab == 'aksesuar' %}

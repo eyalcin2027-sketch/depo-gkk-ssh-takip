@@ -9,10 +9,10 @@ from sqlalchemy import func, select
 
 from ..files import attach_pending, attach_photos, photos_of
 from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
-from ..models_servis import (Accessory, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceLine, ServiceOrder,
+from ..models_servis import (COST_KINDS as COST, FIELDCO_AMOUNT, Accessory, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceLine, ServiceOrder,
                              ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
-from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, parse_date,
+from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
                      parse_decimal, rec_no, today_local)
 from ..web import C, Listing, R, date_range, link, redirect, render
 from .common import check_choice, get_or_404, read_form
@@ -27,7 +27,6 @@ router = APIRouter()
 
 TABS = [("detay", "Detaylar"), ("ariza", "Arızalar"), ("randevu", "Personel & Randevu"), ("maliyet", "Maliyet Kalemi"),
         ("kontrol", "Kontrol Listesi"), ("dosya", "Dosya"), ("aksesuar", "Aksesuar"), ("cagri", "Çağrı"), ("kayit", "İşlem Kayıtları")]
-COST = {"PARCA": "Parça", "ISCILIK": "İşçilik", "YOL": "Yol", "DIGER": "Diğer"}
 LINE_KINDS = {"BILDIRILEN": ("ariza", "Bildirilen arıza"), "TESPIT": ("ariza", "Tespit edilen arıza"),
               "AKSESUAR": ("aksesuar", "Aksesuar"), "CAGRI": ("cagri", "Çağrı")}
 CHARGE = ["Ücretli", "Garanti"]
@@ -182,6 +181,10 @@ async def order_create(ctx: Ctx = Depends(login_required)):
                 db.flush()
         else:
             mach = db.get(Machine, pick(db, "machine", form.get("urun"), "Müşteri ürünü", True))
+            already = _open_orders(db, mach)
+            kind = db.get(ServiceDef, int(form["type_id"])) if str(form.get("type_id") or "").isdecimal() else None
+            if already and not (kind and name_key(kind.name) == name_key("Montaj")):  # Fieldco'daki kural
+                raise UserError(f"Bu ürünün açık iş emri var ({order_no(already[0])}). O iş emri kapanmadan yenisi yalnızca montaj için açılabilir.")
         if receipt and _open_orders(db, mach):
             raise UserError("Bu seri numarasının açık iş emri var. Yeni iş emri açmak yerine kabulü o iş emrine bağlayın.")
         customer_id = receipt.customer_id if receipt else mach.customer_id
@@ -286,6 +289,7 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
     return render(ctx, "servis_detay.html", title=f"İş emri {order_no(o)}", o=o, no=order_no(o), tab=tab, lines=lines, logs=logs,
                   tabs=[(t, f"/ssh/servis/{oid}?sekme={k}", k) for k, t in TABS], ref=ref, COST=COST, CHARGE=CHARGE,
                   faults=names(Fault), accessories=names(Accessory), labors=names(Labor), vehicles=names(Vehicle), done=done,
+                  outside=db.execute(select(ServiceDef.name).where(ServiceDef.kind == "dis_servis", ServiceDef.is_active.is_(True))).scalars().all(),
                   status=status_badge(o), total=totals(o), currencies=get_setting(db, "para_birimleri"), other=other,
                   checklist=_checklist(db, o) if tab == "kontrol" else [],
                   product_docs=product_files(ServiceDocument, "srv.dokuman") + product_files(PartDiagram, "srv.patlak"),
@@ -296,6 +300,18 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
                   in_factory=_in_factory(o), all_ready=all(r.ready_at for r in _in_factory(o)), fmt_local=fmt_local, token=ctx.new_form_token(),
                   audit_text=audit_text, audit_label=lambda t: ACTION_LABELS.get(t, t),
                   can_edit=ctx.can("srv.servis", "duzenle") and o.closed_at is None)
+
+
+@router.get("/ssh/servis/{oid}/form")
+def order_form(oid: int, ctx: Ctx = Depends(login_required)):
+    """Müşteriye verilen, fiyat içermeyen yazdırılabilir servis formu."""
+    ctx.require("srv.servis")
+    o = get_or_404(ctx.db, ServiceOrder, oid)
+    lines = [x for x in o.lines if x.is_active]
+    return render(ctx, "servis_formu.html", title=f"Servis formu {order_no(o)}", o=o, no=order_no(o), COST=COST, fmt_local=fmt_local,
+                  faults=[x.text for x in lines if x.kind == "BILDIRILEN"], found=[x.text for x in lines if x.kind == "TESPIT"],
+                  accessories=[x.text for x in lines if x.kind == "AKSESUAR"],
+                  costs=[x for x in lines if x.kind in COST and x.text != FIELDCO_AMOUNT])
 
 
 def _open_order(db, oid, version=None):
@@ -582,11 +598,14 @@ async def order_files(oid: int, ctx: Ctx = Depends(login_required)):
         out = attach_photos(db, form, "servis_dosya", ctx.user.id, "srv_order", o.id, 0, purpose="servis_dosya")
         if not out:
             raise UserError("Önce en az bir dosya yükleyin.")
+        note = clean(form.get("dosya_aciklama"), 1000)
+        for f in out:
+            f.note = note
         db.flush()
     except UserError as e:
         db.rollback()
         return redirect(url, ctx.request, str(e), "error")
-    ctx.audit("SERVIS_DOSYA", "srv_order", o.id, order_no(o), None, {"dosyalar": [f.original_name for f in out]})
+    ctx.audit("SERVIS_DOSYA", "srv_order", o.id, order_no(o), None, {"dosyalar": [f.original_name for f in out], "aciklama": note or None})
     db.commit()
     return redirect(url, ctx.request, f"{len(out)} dosya eklendi.")
 

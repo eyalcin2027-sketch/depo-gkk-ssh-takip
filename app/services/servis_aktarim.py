@@ -16,7 +16,7 @@ from openpyxl import load_workbook
 from sqlalchemy import select
 
 from ..models import Customer, Product, ScrapType, User, WasteType
-from ..models_servis import (FIELDCO_AMOUNT, Accessory, CustomerLocation, Fault, Labor, Machine, ServiceDef, ServiceLine, ServiceOrder, ServiceRegion)
+from ..models_servis import (COST_KINDS, FIELDCO_AMOUNT, Accessory, CustomerLocation, Fault, Labor, Machine, ServiceDef, ServiceLine, ServiceOrder, ServiceRegion)
 from ..routes.servis_tanim import ANSWER_TYPES, COLORS, DEF_KINDS, TABLES, _check
 from ..security import hash_password
 from ..utils import TZ, UserError, clean, get_setting, name_key, parse_decimal
@@ -47,7 +47,8 @@ KINDS = {
     "lokasyonlar": dict(title="Müşteri lokasyonları", source="Tanımlar > Müşteri Lokasyonları", fields=[
         CUST, F("name", "Lokasyon", True, "Lokasyon adı", "Konum", "Şube", "Şube adı"), F("branch_code", "Şube kodu"),
         F("contact_first", "Yetkili adı", False, "Yetkili"), F("contact_last", "Yetkili soyadı"), F("mobile", "Cep telefonu", False, "Cep"),
-        F("phone", "Telefon no", False, "Telefon"), *ADDR, F("location_type", "Lokasyon tipi"), NOTE]),
+        F("phone", "Telefon no", False, "Telefon"),
+        F("extension", "Dahili hat", False, "Dahili hattı", "Dahili"), F("email", "E-posta", False, "Eposta", "E mail", "Mail"), *ADDR, F("location_type", "Lokasyon tipi"), NOTE]),
     "urunler": dict(title="Müşteri ürünleri (seri numaralı)", source="Müşteri ürünleri listesi", fields=[
         F("serial_no", "Seri no", True, "Seri numarası", "Serino"), CUST, F("location", "Konum", False, "Lokasyon", "Lokasyon adı"),
         MODEL, DEVICE, BRAND, F("stock_code", "Stok kodu", False, "Ürün kodu"),
@@ -435,7 +436,7 @@ class Run:
         """Fieldco'daki toplam tutarı bir kez ekler; elle girilmiş maliyet kalemi varsa toplam iki kat olmasın diye eklemez."""
         if not amount:
             return False
-        for x in self.db.execute(select(ServiceLine).where(ServiceLine.order_id == o.id, ServiceLine.kind.in_(["PARCA", "ISCILIK", "YOL", "DIGER"]))).scalars():
+        for x in self.db.execute(select(ServiceLine).where(ServiceLine.order_id == o.id, ServiceLine.kind.in_(COST_KINDS))).scalars():
             if x.is_active or x.text == FIELDCO_AMOUNT:  # kullanıcının kaldırdığı tutar da geri gelmez
                 return False
         self.add(ServiceLine(order_id=o.id, kind="DIGER", text=FIELDCO_AMOUNT, qty=1, price=amount, discount=0, amount=amount.quantize(Decimal("0.01")),

@@ -38,6 +38,8 @@ class CustomerLocation(ActiveMixin, Base):
     contact_last: Mapped[str] = mapped_column(String(100), default="")
     mobile: Mapped[str] = mapped_column(String(50), default="")
     phone: Mapped[str] = mapped_column(String(50), default="")
+    extension: Mapped[str] = mapped_column(String(20), default="", server_default="")  # dahili hat
+    email: Mapped[str] = mapped_column(String(200), default="", server_default="")
     city: Mapped[str] = mapped_column(String(60), default="")
     district: Mapped[str] = mapped_column(String(80), default="")
     neighborhood: Mapped[str] = mapped_column(String(120), default="")
@@ -175,7 +177,7 @@ class ServiceOrder(TimestampMixin, Base):
 class ServiceLine(ActiveMixin, Base):
     """İş emri alt kayıtları.
 
-    kind: BILDIRILEN / TESPIT (arıza), AKSESUAR, CAGRI, PARCA / ISCILIK / YOL / DIGER (maliyet kalemi)
+    kind: BILDIRILEN / TESPIT (arıza), AKSESUAR, CAGRI, PARCA / ISCILIK / DIS_SERVIS / YOL / DIGER (maliyet kalemi)
     """
     __tablename__ = "srv_order_lines"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -366,6 +368,7 @@ class ChecklistAnswer(TimestampMixin, Base):
     user = relationship("User")
 
 
+COST_KINDS = {"PARCA": "Parça", "ISCILIK": "İşçilik", "DIS_SERVIS": "Dış servis", "YOL": "Yol", "DIGER": "Diğer"}
 FIELDCO_AMOUNT = "Fieldco'dan aktarılan tutar"  # aktarılan servisin tutarı bu açıklamalı maliyet kalemidir
 
 # İlk kurulumda eklenen seçim listeleri (Fieldco'daki kullanımla aynı adlar); ekrandan değiştirilebilir.

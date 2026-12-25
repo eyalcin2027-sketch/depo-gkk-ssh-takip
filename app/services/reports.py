@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from ..models import (ExcelUpload, Inspection, MaterialShipment, MaterialShipmentItem, PurchaseDelivery,
                       PurchaseLine, ReturnReceipt, ScrapShipment, SshReceipt, SshShipment, WasteShipment)
-from ..models_servis import ExchangeRate, ServiceLine, ServiceOrder
+from ..models_servis import COST_KINDS, ExchangeRate, ServiceLine, ServiceOrder
 from ..utils import D, fmt_num, local_day_bounds_utc, rec_no, to_local, today_local
 
 INSP = {"BEKLIYOR": "Kontrol bekliyor", "KABUL": "Kabul", "KISMI": "Kısmi kabul", "RET": "Ret"}
@@ -259,14 +259,13 @@ def r_servis_personel(db, s, e):
 
 def r_servis_maliyet(db, s, e):
     conv = _try_converter(db)
-    kinds = {"PARCA": "Parça", "ISCILIK": "İşçilik", "YOL": "Yol", "DIGER": "Diğer"}
-    stmt = select(ServiceLine).where(ServiceLine.is_active.is_(True), ServiceLine.kind.in_(kinds))
+    stmt = select(ServiceLine).where(ServiceLine.is_active.is_(True), ServiceLine.kind.in_(COST_KINDS))
     orders = {}
     rows = []
     for x in db.execute(_between_dt(stmt, ServiceLine.created_at, s, e).order_by(ServiceLine.id)).scalars():
         o = orders.get(x.order_id) or orders.setdefault(x.order_id, db.get(ServiceOrder, x.order_id))
         day = _ldate(x.created_at)
-        rows.append([day, rec_no("SRV", o.id), o.customer.name, o.machine.serial_no, kinds[x.kind], x.stock_code, x.text, x.charge,
+        rows.append([day, rec_no("SRV", o.id), o.customer.name, o.machine.serial_no, COST_KINDS[x.kind], x.stock_code, x.text, x.charge,
                      x.qty, x.price, x.discount, x.amount, x.currency, conv(x.amount, x.currency, day)])
     cols = ["Tarih", "İş emri no", "Müşteri", "Seri no", "Tür", "Stok kodu", "Açıklama", "Servis tipi", "Miktar", "Birim fiyat",
             "İskonto %", "Tutar", "Para birimi", "TRY karşılığı"]

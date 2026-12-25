@@ -83,6 +83,6 @@ def download(file_id: int, ctx: Ctx = Depends(login_required)):
     ctx.db.rollback()
     if not path.exists():
         raise HTTPException(404)
-    inline = sf.mime.startswith("image/") or sf.mime == "application/pdf"
+    inline = sf.mime.startswith(("image/", "video/")) or sf.mime == "application/pdf"
     return FileResponse(path, media_type=sf.mime, filename=sf.original_name,
                         content_disposition_type="inline" if inline else "attachment")
