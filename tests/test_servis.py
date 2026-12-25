@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import pytest
 
 from tests.test_senaryolar import O, Web, flash, one, q  # ortam değişkenlerini de ayarlar
-from app.models import AuditLog, Customer, User
+from app.models import AuditLog, Customer, SshReceipt, User
 from app.models_servis import CustomerLocation, Machine, Maintenance, ServiceDef, ServiceLine, ServiceOrder
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
@@ -170,6 +170,84 @@ def test_periyodik_bakimdan_is_emri(w):
     assert one(Maintenance).order_id
     r = w.post("/ssh/servis/yeni", data={"form_token": w.token(url), **data})
     assert "zaten oluşturulmuş" in r.text and len(q(ServiceOrder)) == 2
+
+
+def accept(w, serial, customer, note=""):
+    """Deponun SSH kabulü."""
+    url = "/gelen/ssh/yeni"
+    photos = [w.upload("urun_foto", f"{i}.jpg", O.jpg_bytes()).json()["id"] for i in range(3)]
+    r = w.post(url, data={"form_token": w.token(url), "musteri": customer, "gonderen": "Kargo", "urun_kodu": "AKU-1", "urun_adi": "80V315Ah",
+                          "seri_no": serial, "seri_dogrulandi": "1", "gelis_tarihi": T.isoformat(), "gelis_sekli": "Kargo",
+                          "aciklama": note, "urun_foto": photos})
+    assert "kabul edildi" in r.text
+    return q(SshReceipt, SshReceipt.serial_no == serial)[-1].id
+
+
+def test_depo_kabulu_is_listesine_duser_ve_isleme_alinir(w):
+    b = one(Customer, Customer.name == "Servis Müşterisi B").id
+    rid = accept(w, "Z77", b, "Hücre arızası")
+    n = len(q(ServiceOrder))
+    page = w.c.get("/ssh/servis?gorunum=bekleyen").text
+    assert "Z77" in page and f"/ssh/servis/yeni?kabul={rid}" in page and len(q(ServiceOrder)) == n  # kabulde iş emri açılmaz
+    url = f"/ssh/servis/yeni?kabul={rid}"
+    form = w.c.get(url).text
+    assert "Hücre arızası" in form and "Servis Müşterisi B" in form
+    data = {"kabul": rid, "complaint": "Hücre arızası", "type_id": d("servis_turu", "Arıza / Onarım"),
+            "status_id": d("servis_durumu", "İşlemde / Tamir Aşamasında")}
+    t2 = w.token(url)
+    w.post("/ssh/servis/yeni", data={"form_token": w.token(url), **data})
+    r = one(SshReceipt, SshReceipt.id == rid)
+    o = order(r.order_id)
+    assert o.customer_id == b and one(Machine, Machine.serial_no == "Z77").id == o.machine_id
+    assert "Z77" not in w.c.get("/ssh/servis?gorunum=bekleyen").text
+    # başka bir ekranda açık kalan form ikinci iş emrini açamaz
+    assert "işleme alınmış" in w.post("/ssh/servis/yeni", data={"form_token": t2, **data}).text and len(q(ServiceOrder)) == n + 1
+    assert f"/ssh/kayit/{rid}" in w.c.get(f"/ssh/servis/{o.id}").text and f"/ssh/servis/{o.id}" in w.c.get(f"/ssh/kayit/{rid}").text
+
+
+def test_kabul_acik_is_emrine_baglanir(w):
+    b = one(Customer, Customer.name == "Servis Müşterisi B").id
+    n, target = len(q(ServiceOrder)), one(SshReceipt, SshReceipt.serial_no == "Z77").order_id
+    rid = accept(w, " z77 ".strip(), b)
+    assert "Bu iş emrine bağla" in w.c.get(f"/ssh/servis/yeni?kabul={rid}").text
+    r = w.post(f"/ssh/servis/kabul/{rid}/bagla", data={"is_emri": S["o"]})
+    assert "ait değil" in r.text and one(SshReceipt, SshReceipt.id == rid).order_id is None
+    url = f"/ssh/servis/yeni?kabul={rid}"
+    page = w.c.get(url).text
+    assert 'name="complaint"' not in page  # açık iş emri varken yeni iş emri formu gösterilmez
+    r = w.post("/ssh/servis/yeni", data={"form_token": "kabul-bagla-1", "kabul": rid, "complaint": "x", "type_id": d("servis_turu", "Arıza / Onarım"),
+                                         "status_id": d("servis_durumu", "İş Beklemede")})
+    assert "o iş emrine bağlayın" in r.text and len(q(ServiceOrder)) == n
+    w.post(f"/ssh/servis/kabul/{rid}/bagla", data={"is_emri": target})
+    assert one(SshReceipt, SshReceipt.id == rid).order_id == target and len(q(ServiceOrder)) == n
+    assert order(target).status_id == d("servis_durumu", "Fabrikaya Alındı")
+
+
+def ship(w, rid):
+    return w.post("/giden/ssh/yeni", data={"form_token": f"sevk-{rid}-{len(q(AuditLog))}", "kayit": rid, "gonderim_tarihi": T.isoformat(),
+                                           "alici": "Müşteri", "gonderim_sekli": "Kargo"})
+
+
+def test_sevke_hazir_ve_kendiliginden_kapanma(w):
+    first, second = [r.id for r in q(SshReceipt) if r.serial_no.upper() == "Z77"]
+    oid = one(SshReceipt, SshReceipt.id == first).order_id
+    assert "yapmadan gönderilemez" in ship(w, first).text and one(SshReceipt, SshReceipt.id == first).status == "ACIK"
+    assert "Yapılanlar" in w.post(f"/ssh/servis/{oid}/hazir", data={"version": order(oid).version}).text
+    o = order(oid)
+    w.post(f"/ssh/servis/{oid}/kaydet", data={"sekme": "detay", "version": o.version, "status_id": o.status_id, "type_id": o.type_id,
+                                              "done_text": "Hücre değişti"})
+    r = w.post(f"/ssh/servis/{oid}/kapat", data={"version": order(oid).version})
+    assert "kendiliğinden kapanır" in r.text and order(oid).closed_at is None
+    w.post(f"/ssh/servis/{oid}/hazir", data={"version": order(oid).version})
+    assert f"/giden/ssh/yeni?kayit={first}" in w.c.get("/giden/ssh/hazir").text
+    w.post(f"/ssh/servis/{oid}/hazir", data={"version": order(oid).version, "geri": "1"})
+    assert f"/giden/ssh/yeni?kayit={first}" not in w.c.get("/giden/ssh/hazir").text
+    w.post(f"/ssh/servis/{oid}/hazir", data={"version": order(oid).version})
+    ship(w, first)
+    assert order(oid).closed_at is None  # iş emrinin ikinci ürünü hâlâ fabrikada
+    assert "iş emri kapandı" in ship(w, second).text
+    assert order(oid).closed_at and order(oid).status_id == d("servis_durumu", "Müşteriye Teslim Edildi")
+    assert "depo tarafından gönderildi" in w.c.get(f"/ssh/servis/{oid}?sekme=kayit").text
 
 
 def test_mesai_masraf_ve_tanim_kurallari(w):

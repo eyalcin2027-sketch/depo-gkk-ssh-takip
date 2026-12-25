@@ -18,8 +18,11 @@
 <div class="page-head"><div><div class="crumb"><a href="/ssh/servis">Servis Listesi</a></div>
 <h1>{{ no }} · {{ o.machine.model }}</h1><div class="muted">{{ o.customer.name }}{{ " – " ~ o.location.name if o.location }} · Seri no: {{ o.machine.serial_no }}</div></div>
 <div class="actions">{{ m.cell(status) }}{% if o.closed_at %}<span class="badge b-gray">Kapalı</span>{% endif %}
-{% if ctx.can('srv.servis', 'onayla') %}
+{% if in_factory and not o.closed_at %}<span class="badge b-{{ 'green' if all_ready else 'yellow' }}">{{ 'Sevke hazır' if all_ready else 'Ürün fabrikada' }}</span>
+{% if ctx.can('srv.servis', 'duzenle') %}<form method="post" class="inline" action="/ssh/servis/{{ o.id }}/hazir">{{ m.hidden(ctx) }}<input type="hidden" name="version" value="{{ o.version }}">{% if all_ready %}<input type="hidden" name="geri" value="1"><button class="btn">Sevkten geri çek</button>{% else %}<button class="btn btn-primary">İşi bitir, sevke hazır yap</button>{% endif %}</form>{% endif %}
+{% elif ctx.can('srv.servis', 'onayla') %}
 <form method="post" class="inline" action="/ssh/servis/{{ o.id }}/{{ 'ac' if o.closed_at else 'kapat' }}">{{ m.hidden(ctx) }}<input type="hidden" name="version" value="{{ o.version }}"><button class="btn {{ '' if o.closed_at else 'btn-primary' }}">{{ 'Yeniden aç' if o.closed_at else 'İş emrini kapat' }}</button></form>{% endif %}</div></div>
+{% if o.receipts %}<p class="muted">Depo kabulü: {% for r in o.receipts %}<a href="/ssh/kayit/{{ r.id }}">{{ rec_no("SSH", r.id) }}</a> ({{ r.arrival_date|d }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
 {{ m.tabs(tabs, tab) }}
 {% set ro = '' if can_edit else 'disabled' %}
 
@@ -77,6 +80,7 @@
   <div class="form-actions"><button class="btn btn-primary">Ekle</button></div></form>{% endif %}
 
 {% elif tab == 'dosya' %}
+{% if accept_files %}<div class="panel">{{ m.photo_gallery(accept_files, "Depo kabulünde çekilen fotoğraflar") }}</div>{% endif %}
 <div class="panel">{% if files %}<ul class="photo-list">{% for f in files %}<li><a href="/dosya/{{ f.id }}" target="_blank" rel="noopener" title="{{ f.original_name }}">{% if f.mime.startswith('image/') %}<img src="/dosya/{{ f.id }}" alt="{{ f.original_name }}" loading="lazy">{% else %}<span class="file-icon">📄</span>{% endif %}</a></li>{% endfor %}</ul>{% else %}<p class="muted">Dosya yok.</p>{% endif %}</div>
 {% if not o.closed_at and ctx.can('srv.servis', 'belge') %}<form method="post" action="/ssh/servis/{{ o.id }}/dosya" class="panel form">{{ m.hidden(ctx, token) }}
   {{ m.photo_multi("servis_dosya", "servis_dosya", "Fotoğraf veya PDF", 0, accept="image/*,application/pdf") }}

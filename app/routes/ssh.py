@@ -20,7 +20,7 @@ SSH_TABS = [("Gelen SSH Ürünleri", "/ssh/gelen", "ssh.gelen"),
             ("Gönderilen SSH Ürünleri", "/ssh/gonderilen", "ssh.gonderilen"),
             ("SSH Personeline Gönderilen Malzemeler", "/ssh/malzeme", "ssh.malzeme"),
             ("Geçmiş Kayıtlar", "/ssh/gecmis", "ssh.gecmis")]
-VIEW_PAGES = ["gelen.ssh", "giden.ssh", "ssh.gelen", "ssh.personel", "ssh.gonderilen", "ssh.gecmis"]
+VIEW_PAGES = ["gelen.ssh", "giden.ssh", "ssh.gelen", "ssh.personel", "ssh.gonderilen", "ssh.gecmis", "srv.servis"]
 
 
 def ssh_no(r):

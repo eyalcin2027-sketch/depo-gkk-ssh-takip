@@ -8,13 +8,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
 from ..files import attach_photos, photos_of
-from ..models import AuditLog, Customer, User, utcnow
+from ..models import AuditLog, Customer, SshReceipt, User, utcnow
 from ..models_servis import (Accessory, Fault, Labor, Machine, Maintenance, News, ServiceDef, ServiceLine, ServiceOrder,
                              ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
 from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, get_setting, local_day_bounds_utc, parse_date,
-                     parse_decimal, today_local)
-from ..web import C, Listing, R, link, redirect, render
+                     parse_decimal, rec_no, today_local)
+from ..web import C, Listing, R, date_range, link, redirect, render
 from .common import check_choice, get_or_404, read_form
 from .audit_log import ACTION_LABELS
 from .returns import active_product
@@ -50,6 +50,36 @@ def totals(o):
 
 
 # ------------------------------------------------------------------ servis listesi
+def _waiting():
+    """Deponun kabul ettiği, SSH'nin henüz işleme almadığı ürünler."""
+    return select(SshReceipt).where(SshReceipt.status == "ACIK", SshReceipt.order_id.is_(None))
+
+
+def _list_tabs(db):
+    n = db.execute(select(func.count()).select_from(_waiting().subquery())).scalar()
+    return [(t, f"/ssh/servis?gorunum={k}", k) for k, t in (("bekleyen", f"İşleme Alınacaklar ({n})"), ("acik", "Açık İşler"),
+                                                            ("kapali", "Kapalı İşler"), ("tumu", "Tümü"))]
+
+
+def _waiting_list(ctx):
+    db = ctx.db
+    stmt = date_range(ctx.request, _waiting().join(Customer, SshReceipt.customer_id == Customer.id), SshReceipt.arrival_date)
+    lst = Listing(ctx.request, stmt, {"tarih": [SshReceipt.arrival_date, SshReceipt.id], "seri": SshReceipt.serial_no,
+                                      "musteri": Customer.name}, "tarih",
+                  [SshReceipt.serial_no, SshReceipt.product_name, SshReceipt.product_code, Customer.name], db=db)
+    can = ctx.can("srv.servis", "olustur")
+    rows = [R([link(rec_no("SSH", r.id), f"/ssh/kayit/{r.id}"), fmt_date(r.arrival_date), (today_local() - r.arrival_date).days,
+               r.customer.name, r.product_name, r.serial_no, r.note, r.receiver.full_name,
+               link("İşleme al", f"/ssh/servis/yeni?kabul={r.id}") if can else ""]) for r in lst.items]
+    actions = [("İş emri oluştur (fabrikaya gelmeyen ürün)", "/ssh/servis/yeni", "")] if can else []
+    return render(ctx, "list.html", title="Servis Listesi", crumb="SSH – Teknik Servis", tabs=_list_tabs(db), tab_active="bekleyen",
+                  lst=lst, rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, ürün, müşteri", keep={"gorunum": "bekleyen"},
+                  intro="Deponun kabul ettiği SSH ürünleri buraya kendiliğinden düşer. İşleme alınca iş emri açılır.",
+                  empty="İşleme alınmayı bekleyen ürün yok.",
+                  cols=[C("SSH no"), C("Geliş tarihi", "tarih"), C("Bekleme (gün)", num=True), C("Müşteri", "musteri"), C("Ürün / model"),
+                        C("Seri no", "seri"), C("Kabul açıklaması"), C("Teslim alan"), C("İşlem")])
+
+
 @router.get("/ssh/servis")
 def order_list(ctx: Ctx = Depends(login_required)):
     ctx.require("srv.servis")
@@ -57,6 +87,8 @@ def order_list(ctx: Ctx = Depends(login_required)):
     stmt = (select(ServiceOrder).join(Machine, ServiceOrder.machine_id == Machine.id)
             .join(Customer, ServiceOrder.customer_id == Customer.id))
     view = q.get("gorunum") or "acik"
+    if view == "bekleyen":
+        return _waiting_list(ctx)
     if view == "acik":
         stmt = stmt.where(ServiceOrder.closed_at.is_(None))
     elif view == "kapali":
@@ -78,10 +110,10 @@ def order_list(ctx: Ctx = Depends(login_required)):
                o.location.name if o.location else "", o.location.city if o.location else "",
                o.staff.full_name if o.staff else "", fmt_local(o.appt_start) if o.appt_start else "", o.type.name,
                o.priority.name if o.priority else "", totals(o), fmt_dt(o.closed_at) if o.closed_at else ""]) for o in lst.items]
-    tabs = [(t, f"/ssh/servis?gorunum={k}", k) for k, t in (("acik", "Açık İşler"), ("kapali", "Kapalı İşler"), ("tumu", "Tümü"))]
+    tabs = _list_tabs(ctx.db)
     actions = [("İş emri oluştur", "/ssh/servis/yeni", "btn-primary")] if ctx.can("srv.servis", "olustur") else []
     return render(ctx, "list.html", title="Servis Listesi", crumb="SSH – Teknik Servis", tabs=tabs, tab_active=view, lst=lst,
-                  rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, model, müşteri, açıklama",
+                  rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, model, müşteri, açıklama", keep={"gorunum": view},
                   cols=[C("Kayıt no", "no"), C("Kayıt tarihi"), C("Seri no", "seri"), C("Ürün kategori"), C("Model"),
                         C("Servis durumu"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("Personel"), C("Randevu"),
                         C("Servis türü"), C("Öncelik"), C("Tutar", num=True), C("Bitiş tarihi")],
@@ -90,15 +122,37 @@ def order_list(ctx: Ctx = Depends(login_required)):
 
 
 # ------------------------------------------------------------------ iş emri oluşturma
+def _machine_by_serial(db, serial):
+    return db.execute(select(Machine).where(func.upper(func.trim(Machine.serial_no)) == func.upper(func.trim(serial)))
+                      .limit(1)).scalar_one_or_none()
+
+
+def _open_orders(db, machine):
+    return db.execute(select(ServiceOrder).where(ServiceOrder.machine_id == machine.id, ServiceOrder.closed_at.is_(None))
+                      .order_by(ServiceOrder.id.desc())).scalars().all() if machine else []
+
+
+def _waiting_receipt(db, rid):
+    r = db.execute(_waiting().where(SshReceipt.id == int(rid)).with_for_update()).scalar_one_or_none() if str(rid).isdecimal() else None
+    if r is None:
+        raise UserError("Bu SSH kabulü işleme alınmış, gönderilmiş veya bulunamadı.")
+    return r
+
+
 def _new_form(ctx, token, values, error=None):
     db = ctx.db
+    receipt = _waiting_receipt(db, values["kabul"]) if values.get("kabul") else None
     uid = str(values.get("urun") or "")
-    machine = db.get(Machine, int(uid)) if uid.isdecimal() else None
+    machine = _machine_by_serial(db, receipt.serial_no) if receipt else (db.get(Machine, int(uid)) if uid.isdecimal() else None)
     history = db.execute(select(ServiceOrder).where(ServiceOrder.machine_id == machine.id).order_by(ServiceOrder.id.desc())
                          .limit(20)).scalars().all() if machine else []
     ref = {k: options(db, k) for k in ("servis_turu", "istek_sekli", "oncelik", "servis_durumu", "region", "staff")}
-    return render(ctx, "servis_yeni.html", title="İş Emri Oluştur", token=token, values=values, machine=machine,
-                  machines=[] if machine else options(db, "machine"), history=history, ref=ref, order_no=order_no,
+    if receipt and "status_id" not in values:
+        started = [i for i, name in ref["servis_durumu"] if name == "İşlemde / Tamir Aşamasında"]
+        values = {"complaint": receipt.note, **({"status_id": started[0]} if started else {}), **values}
+    return render(ctx, "servis_yeni.html", title="Ürünü İşleme Al" if receipt else "İş Emri Oluştur", token=token, values=values,
+                  machine=machine, receipt=receipt, open_orders=_open_orders(db, machine) if receipt else [],
+                  machines=[] if machine or receipt else options(db, "machine"), history=history, ref=ref, order_no=order_no,
                   status_badge=status_badge, error=error)
 
 
@@ -115,7 +169,19 @@ async def order_create(ctx: Ctx = Depends(login_required)):
     db = ctx.db
     try:
         ctx.claim_form_token(form.get("form_token"))
-        mach = db.get(Machine, pick(db, "machine", form.get("urun"), "Müşteri ürünü", True))
+        receipt = _waiting_receipt(db, form.get("kabul")) if form.get("kabul") else None
+        if receipt:
+            mach = _machine_by_serial(db, receipt.serial_no)
+            if mach is None:  # ilk kez gelen ürün, kabul bilgileriyle Müşteri Ürünleri'ne eklenir
+                mach = Machine(serial_no=receipt.serial_no.strip(), customer_id=receipt.customer_id, model=receipt.product_name[:200],
+                               stock_code=receipt.product_code)
+                db.add(mach)
+                db.flush()
+        else:
+            mach = db.get(Machine, pick(db, "machine", form.get("urun"), "Müşteri ürünü", True))
+        if receipt and _open_orders(db, mach):
+            raise UserError("Bu seri numarasının açık iş emri var. Yeni iş emri açmak yerine kabulü o iş emrine bağlayın.")
+        customer_id = receipt.customer_id if receipt else mach.customer_id
         complaint = clean(form.get("complaint"), 4000)
         if not complaint:
             raise UserError("Bildirilen arıza / talep açıklaması zorunludur.")
@@ -128,7 +194,8 @@ async def order_create(ctx: Ctx = Depends(login_required)):
             if plan.order_id:
                 raise UserError("Bu bakım planı için iş emri zaten oluşturulmuş.")
         start, end = _appt(form)
-        o = ServiceOrder(machine_id=mach.id, customer_id=mach.customer_id, location_id=mach.location_id,
+        o = ServiceOrder(machine_id=mach.id, customer_id=customer_id,
+                         location_id=mach.location_id if customer_id == mach.customer_id else None,
                          status_id=pick(db, "servis_durumu", form.get("status_id"), "Servis durumu", True),
                          type_id=pick(db, "servis_turu", form.get("type_id"), "Servis türü", True),
                          request_id=pick(db, "istek_sekli", form.get("request_id"), "İstek şekli"),
@@ -140,14 +207,43 @@ async def order_create(ctx: Ctx = Depends(login_required)):
         db.flush()
         if plan:
             plan.order_id = o.id
+        if receipt:
+            receipt.order_id = o.id
         db.flush()
     except UserError as e:
         db.rollback()
         return _new_form(ctx, form.get("form_token"), dict(form), str(e))
     ctx.audit("SERVIS_IS_EMRI", "srv_order", o.id, order_no(o), None,
-              {"seri_no": mach.serial_no, "musteri": mach.customer.name, "aciklama": complaint})
+              {"seri_no": mach.serial_no, "musteri": db.get(Customer, customer_id).name, "aciklama": complaint,
+               "ssh_kabul": rec_no("SSH", receipt.id) if receipt else None})
     db.commit()
     return redirect(f"/ssh/servis/{o.id}", ctx.request, f"{order_no(o)} numaralı iş emri oluşturuldu.")
+
+
+@router.post("/ssh/servis/kabul/{rid}/bagla")
+async def receipt_link(rid: int, ctx: Ctx = Depends(login_required)):
+    """Kabul edilen ürünü, aynı seri numarasının zaten açık olan iş emrine bağlar."""
+    ctx.require("srv.servis", "olustur")
+    form = await read_form(ctx)
+    db = ctx.db
+    try:
+        r = _waiting_receipt(db, rid)
+        o = _open_order(db, int(form.get("is_emri")) if str(form.get("is_emri") or "").isdecimal() else 0)
+        if o not in _open_orders(db, _machine_by_serial(db, r.serial_no)):
+            raise UserError("Seçilen iş emri bu seri numarasına ait değil.")
+        r.order_id = o.id
+        before = _state(o)
+        arrived = db.execute(select(ServiceDef).where(ServiceDef.kind == "servis_durumu", ServiceDef.name == "Fabrikaya Alındı",
+                                                      ServiceDef.is_active.is_(True))).scalar_one_or_none()
+        if arrived:
+            o.status_id = arrived.id
+        _audit_change(ctx, o, before)
+        ctx.audit("SERVIS_KABUL_BAGLAMA", "srv_order", o.id, order_no(o), None, {"ssh_kabul": rec_no("SSH", r.id)})
+    except UserError as e:
+        db.rollback()
+        return redirect("/ssh/servis?gorunum=bekleyen", ctx.request, str(e), "error")
+    db.commit()
+    return redirect(f"/ssh/servis/{o.id}", ctx.request, f"{rec_no('SSH', rid)} kabulü {order_no(o)} iş emrine bağlandı.")
 
 
 def _appt(form):
@@ -184,7 +280,9 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
                   tabs=[(t, f"/ssh/servis/{oid}?sekme={k}", k) for k, t in TABS], ref=ref, COST=COST, CHARGE=CHARGE,
                   faults=names(Fault), accessories=names(Accessory), labors=names(Labor), vehicles=names(Vehicle), done=done,
                   status=status_badge(o), total=totals(o), currencies=get_setting(db, "para_birimleri"), other=other,
-                  files=photos_of(db, "srv_order", oid, None), fmt_local=fmt_local, token=ctx.new_form_token(),
+                  files=photos_of(db, "srv_order", oid, None),
+                  accept_files=[f for r in o.receipts for f in ([r.label_photo] if r.label_photo else []) + photos_of(db, "ssh_receipt", r.id)],
+                  in_factory=_in_factory(o), all_ready=all(r.ready_at for r in _in_factory(o)), fmt_local=fmt_local, token=ctx.new_form_token(),
                   audit_text=audit_text, audit_label=lambda t: ACTION_LABELS.get(t, t),
                   can_edit=ctx.can("srv.servis", "duzenle") and o.closed_at is None)
 
@@ -249,6 +347,54 @@ async def order_save(oid: int, ctx: Ctx = Depends(login_required)):
     return redirect(url, ctx.request, "İş emri kaydedildi.")
 
 
+def _in_factory(o):
+    return [r for r in o.receipts if r.status == "ACIK"]
+
+
+@router.post("/ssh/servis/{oid}/hazir")
+async def order_ready(oid: int, ctx: Ctx = Depends(login_required)):
+    """SSH işi bitirdi: ürün deponun "Sevke Hazır" listesine düşer (geri=1 ile listeden çekilir)."""
+    ctx.require("srv.servis", "duzenle")
+    form = await read_form(ctx)
+    db = ctx.db
+    undo = form.get("geri") == "1"
+    try:
+        o = _open_order(db, oid, form.get("version") or "")
+        items = [r for r in _in_factory(o) if (r.ready_at is not None) == undo]
+        if not items:
+            raise UserError("Fabrikada bu işlem için uygun ürün yok.")
+        if not undo and not o.done_text:
+            raise UserError("Sevke hazır yapmadan önce Yapılanlar alanını doldurup kaydedin.")
+        for r in items:
+            r.ready_at, r.ready_by = (None, None) if undo else (utcnow(), ctx.user.id)
+        db.flush()
+    except UserError as e:
+        db.rollback()
+        return redirect(f"/ssh/servis/{oid}", ctx.request, str(e), "error")
+    ctx.audit("SERVIS_SEVKE_HAZIR", "srv_order", o.id, order_no(o), {"sevke_hazir": "Evet" if undo else "Hayır"},
+              {"sevke_hazir": "Hayır" if undo else "Evet", "ssh_kabul": [rec_no("SSH", r.id) for r in items]})
+    db.commit()
+    return redirect(f"/ssh/servis/{oid}", ctx.request, "Ürün sevke hazır listesinden çekildi." if undo else
+                    "Ürün deponun Sevke Hazır listesine düştü.")
+
+
+def close_after_shipment(ctx, r):
+    """Depo ürünü gönderince bağlı iş emrini kapatır (Emine kararı). İş emrinin başka ürünü fabrikadaysa açık kalır."""
+    db, o = ctx.db, r.order
+    if o is None or o.closed_at is not None or any(x.id != r.id for x in _in_factory(o)):
+        return None
+    before = _state(o)
+    done = db.execute(select(ServiceDef).where(ServiceDef.kind == "servis_durumu", ServiceDef.name == "Müşteriye Teslim Edildi",
+                                               ServiceDef.is_active.is_(True))).scalar_one_or_none()
+    if done:
+        o.status_id = done.id
+    o.closed_at, o.closed_by = utcnow(), ctx.user.id
+    _audit_change(ctx, o, before)
+    ctx.audit("SERVIS_KAPATMA", "srv_order", o.id, order_no(o), {"kapali": "Hayır"},
+              {"kapali": "Evet", "neden": f"{rec_no('SSH', r.id)} depo tarafından gönderildi"})
+    return o
+
+
 @router.post("/ssh/servis/{oid}/kapat")
 async def order_close(oid: int, ctx: Ctx = Depends(login_required)):
     ctx.require("srv.servis", "onayla")
@@ -257,6 +403,8 @@ async def order_close(oid: int, ctx: Ctx = Depends(login_required)):
     url = f"/ssh/servis/{oid}"
     try:
         o = _open_order(db, oid, form.get("version") or "")
+        if _in_factory(o):
+            raise UserError("Bu iş emrinin ürünü fabrikada. İşi bitirince \"Sevke hazır\" yapın; depo ürünü gönderince iş emri kendiliğinden kapanır.")
         if not o.done_text:
             raise UserError("İş emrini kapatmadan önce Yapılanlar alanını doldurup kaydedin.")
         o.closed_at, o.closed_by = utcnow(), ctx.user.id

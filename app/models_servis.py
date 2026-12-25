@@ -163,6 +163,7 @@ class ServiceOrder(TimestampMixin, Base):
     closer = relationship("User", foreign_keys=[closed_by])
     creator = relationship("User", foreign_keys=[created_by])
     lines = relationship("ServiceLine", order_by="ServiceLine.id")
+    receipts = relationship("SshReceipt", back_populates="order", order_by="SshReceipt.id")
     __mapper_args__ = {"version_id_col": version}
 
 

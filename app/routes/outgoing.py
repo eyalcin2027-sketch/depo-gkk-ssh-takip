@@ -6,11 +6,12 @@ from ..files import attach_pending
 from ..models import (MaterialShipment, MaterialShipmentItem, ScrapShipment, ScrapType, SshReceipt, SshShipment,
                       User, WasteShipment, WasteType)
 from ..security import Ctx, Forbidden, login_required
-from ..utils import (UserError, clean, compute_total, fmt_date, fmt_money, fmt_num, get_setting, parse_date,
+from ..utils import (UserError, clean, compute_total, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, parse_date,
                      parse_decimal, rec_no, today_local)
 from ..web import C, Listing, R, badge, date_range, link, redirect, render
 from .common import check_choice, choices, get_or_404, read_form
 from .returns import active_product
+from .servis import close_after_shipment
 from .ssh import ssh_no, ssh_staff
 
 router = APIRouter()
@@ -20,16 +21,39 @@ def tabs(base):
     return [("Yeni Gönderim", f"{base}/yeni", "yeni"), ("Gönderim Kayıtları", f"{base}/kayitlar", "kayit")]
 
 
+SSH_TABS = [("Sevke Hazır", "/giden/ssh/hazir", "hazir")] + tabs("/giden/ssh")
+NOT_READY = "Bu ürün SSH'de işlemde. SSH \"Sevke hazır\" yapmadan gönderilemez."
+
+
 # ================================================================== SSH ürün gönderimi
 @router.get("/giden/ssh")
 def ssh_home(ctx: Ctx = Depends(login_required)):
     ctx.require("giden.ssh")
-    return redirect("/giden/ssh/yeni" if ctx.can("giden.ssh", "olustur") else "/giden/ssh/kayitlar")
+    return redirect("/giden/ssh/hazir")
+
+
+@router.get("/giden/ssh/hazir")
+def ssh_ready(ctx: Ctx = Depends(login_required)):
+    """SSH'nin işini bitirdiği, deponun göndereceği ürünler."""
+    ctx.require("giden.ssh")
+    stmt = select(SshReceipt).where(SshReceipt.status == "ACIK", SshReceipt.ready_at.is_not(None))
+    lst = Listing(ctx.request, stmt, {"tarih": SshReceipt.ready_at, "seri": SshReceipt.serial_no}, "tarih",
+                  [SshReceipt.serial_no, SshReceipt.product_name, SshReceipt.product_code], db=ctx.db)
+    can = ctx.can("giden.ssh", "olustur")
+    rows = [R([link(ssh_no(r), f"/ssh/kayit/{r.id}"), r.customer.name, r.product_name, r.serial_no, fmt_date(r.arrival_date),
+               fmt_dt(r.ready_at), r.ready_user.full_name if r.ready_user else "", rec_no("SRV", r.order_id),
+               link("Gönder", f"/giden/ssh/yeni?kayit={r.id}") if can else ""]) for r in lst.items]
+    return render(ctx, "list.html", title="SSH Ürün Gönderimi", crumb="SSH / Giden", tabs=SSH_TABS, tab_active="hazir", lst=lst, rows=rows,
+                  intro="SSH'nin işini bitirdiği ürünler. Gönderince SSH iş emri kendiliğinden kapanır.",
+                  empty="Sevke hazır ürün yok.", search_ph="Seri no, ürün",
+                  cols=[C("SSH no"), C("Müşteri"), C("Ürün"), C("Seri no", "seri"), C("Geliş tarihi"), C("Hazır olma", "tarih"),
+                        C("Hazırlayan"), C("İş emri"), C("İşlem")])
 
 
 def _ssh_form(ctx, token, values=None, error=None):
     db = ctx.db
-    open_items = db.execute(select(SshReceipt).where(SshReceipt.status == "ACIK").order_by(SshReceipt.arrival_date)).scalars().all()
+    open_items = db.execute(select(SshReceipt).where(
+        SshReceipt.status == "ACIK", SshReceipt.order_id.is_(None) | SshReceipt.ready_at.is_not(None)).order_by(SshReceipt.arrival_date)).scalars().all()
     sel = None
     kid = (values or {}).get("kayit") or ctx.request.query_params.get("kayit")
     if kid:
@@ -38,8 +62,8 @@ def _ssh_form(ctx, token, values=None, error=None):
         except ValueError:
             sel = None
     opts = [(r.id, f"{ssh_no(r)} · {r.customer.name} · {r.product_name} · SN {r.serial_no}") for r in open_items]
-    return render(ctx, "ssh_ship_form.html", title="SSH Ürün Gönderimi", tabs=tabs("/giden/ssh"), token=token,
-                  values=values or {}, opts=opts, sel=sel, ch=choices(db), today=today_local().isoformat(), error=error)
+    return render(ctx, "ssh_ship_form.html", title="SSH Ürün Gönderimi", tabs=SSH_TABS, token=token,
+                  values=values or {}, opts=opts, sel=sel, ch=choices(db), today=today_local().isoformat(), error=error, not_ready=NOT_READY)
 
 
 @router.get("/giden/ssh/yeni")
@@ -64,6 +88,8 @@ async def ssh_create(ctx: Ctx = Depends(login_required)):
             raise UserError("Gönderilecek SSH ürün kaydını seçin.")
         if r.status != "ACIK" or r.shipment is not None:
             raise UserError("Bu SSH kaydı daha önce gönderilmiş ve kapatılmış. Tamamlanmış kayıttan yeniden gönderim oluşturulamaz.")
+        if r.order_id and not r.ready_at:
+            raise UserError(NOT_READY)
         ship_date = parse_date(form.get("gonderim_tarihi"), "Gönderim tarihi")
         if ship_date < r.arrival_date:
             raise UserError("Gönderim tarihi geliş tarihinden önce olamaz.")
@@ -83,9 +109,11 @@ async def ssh_create(ctx: Ctx = Depends(login_required)):
         return _ssh_form(ctx, form.get("form_token"), dict(form), str(e))
     ctx.audit("URUN_GONDERIMI", "ssh_shipment", s.id, ssh_no(r), {"durum": "Açık"},
               {"durum": "Gönderildi", "gonderim_tarihi": ship_date, "alici": recipient, "fabrikada_gun": days})
+    closed = close_after_shipment(ctx, r)
     db.commit()
     return redirect(f"/ssh/kayit/{r.id}", ctx.request,
-                    f"SSH ürünü gönderildi, kayıt kapatıldı. Fabrikada kalma süresi: {days} gün.")
+                    f"SSH ürünü gönderildi, kayıt kapatıldı. Fabrikada kalma süresi: {days} gün."
+                    + (f" {rec_no('SRV', closed.id)} iş emri kapandı." if closed else ""))
 
 
 @router.get("/giden/ssh/kayitlar")
@@ -97,7 +125,7 @@ def ssh_records(ctx: Ctx = Depends(login_required)):
     rows = [R([link(ssh_no(s.receipt), f"/ssh/kayit/{s.receipt_id}"), s.receipt.customer.name, s.receipt.product_name,
                s.receipt.serial_no, fmt_date(s.ship_date), s.recipient, s.method, s.tracking_no or None,
                s.days_in_factory]) for s in lst.items]
-    return render(ctx, "list.html", title="SSH Ürün Gönderimi", crumb="SSH / Giden", tabs=tabs("/giden/ssh"),
+    return render(ctx, "list.html", title="SSH Ürün Gönderimi", crumb="SSH / Giden", tabs=SSH_TABS,
                   tab_active="kayit", lst=lst, rows=rows, date_filter=True, search_ph="Seri no, ürün kodu, alıcı",
                   cols=[C("SSH no"), C("Müşteri"), C("Ürün"), C("Seri no"), C("Gönderim tarihi", "tarih"), C("Gönderilen"),
                         C("Gönderim şekli"), C("Kargo takip"), C("Fabrikada (gün)", num=True)])

@@ -59,6 +59,12 @@ def home(ctx: Ctx = Depends(login_required)):
         "/gkk/ret", "red", "gkk.ret")
     add("Fabrikada bulunan SSH ürünleri", count(db, select(SshReceipt.id).where(SshReceipt.status == "ACIK")),
         "/ssh/gelen", "yellow", "ssh.gelen")
+    add("SSH işleme alınacak ürünler",
+        count(db, select(SshReceipt.id).where(SshReceipt.status == "ACIK", SshReceipt.order_id.is_(None))),
+        "/ssh/servis?gorunum=bekleyen", "yellow", "srv.servis")
+    add("Sevke hazır SSH ürünleri",
+        count(db, select(SshReceipt.id).where(SshReceipt.status == "ACIK", SshReceipt.ready_at.is_not(None))),
+        "/giden/ssh/hazir", "green", "giden.ssh")
     add("Gönderilen SSH ürünleri", count(db, select(SshShipment.id)), "/ssh/gonderilen", "gray", "ssh.gonderilen")
     month_start = t.replace(day=1)
     add("Bu ay atık gönderimleri", count(db, select(WasteShipment.id).where(WasteShipment.ship_date >= month_start)),

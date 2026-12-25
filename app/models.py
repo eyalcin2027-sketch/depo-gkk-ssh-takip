@@ -375,8 +375,14 @@ class SshReceipt(TimestampMixin, Base):
     serial_verified_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     serial_verified_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="ACIK", index=True)
+    # SSH ürünü işleme alınca bağlanan iş emri; boşsa ürün SSH iş listesinde bekler
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("srv_orders.id"))
+    ready_at: Mapped[datetime | None] = mapped_column(DateTime)  # SSH işi bitirdi, depo gönderebilir
+    ready_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     version: Mapped[int] = mapped_column(Integer, default=1)
     customer = relationship("Customer")
+    order = relationship("ServiceOrder", back_populates="receipts")
+    ready_user = relationship("User", foreign_keys=[ready_by])
     receiver = relationship("User", foreign_keys=[received_by])
     label_photo = relationship("StoredFile")
     handovers = relationship("SshHandover", back_populates="receipt", order_by="SshHandover.id")
