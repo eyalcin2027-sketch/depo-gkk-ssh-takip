@@ -723,3 +723,55 @@ def test_fieldco_tutari_ve_fabrikadaki_urunler(w):
     s = db()
     str(factory_items(s).select().compile(dialect=postgresql.dialect()))
     s.close()
+
+
+def test_fabrikaya_gonderilecek_urun_depodan_teslim_alinir(w):
+    cust, kind = one(Customer, Customer.name == "Fieldco Müşteri").id, d("servis_turu", "Arıza / Onarım")
+    status = {n: d("servis_durumu", n) for n in ("Fabrikaya Gönderilecek", "İş Beklemede")}
+    ids = {}
+    s = db()
+    for serial, st in (("GON-1", "Fabrikaya Gönderilecek"), ("GON-2", "Fabrikaya Gönderilecek"), ("GON-3", "İş Beklemede")):
+        m = Machine(serial_no=serial, customer_id=cust, model="80V")
+        s.add(m)
+        s.flush()
+        o = ServiceOrder(machine_id=m.id, customer_id=cust, status_id=status[st], type_id=kind,
+                         complaint=f"Arıza {serial}", created_by=S["u"])
+        s.add(o)
+        s.flush()
+        ids[serial] = o.id
+    s.commit()
+    s.close()
+    lst = "/gelen/ssh/bekleyen"
+    page = w.c.get(lst).text
+    assert "GON-1" in page and "GON-2" in page and "GON-3" not in page
+    assert lst in w.c.get("/").text and w.c.get(lst + "?excel=1").status_code == 200
+    n = len(q(ServiceOrder))
+
+    def send(oid, serial, **extra):
+        url = "/gelen/ssh/yeni"
+        photos = [w.upload("urun_foto", f"{i}.jpg", O.jpg_bytes()).json()["id"] for i in range(3)]
+        return w.post(url, data={"form_token": w.token(url), "is_emri": oid, "gonderen": "Kargo", "urun_kodu": "AKU-1", "urun_adi": "80V",
+                                               "seri_no": serial, "seri_dogrulandi": "1", "gelis_tarihi": T.isoformat(), "gelis_sekli": "Kargo",
+                                               "urun_foto": photos, **extra})
+    oid = ids["GON-1"]
+    form = w.c.get(f"/gelen/ssh/yeni?is_emri={oid}").text
+    assert 'value="GON-1"' in form and "Arıza GON-1" in form and "Fieldco Müşteri" in form
+    r = send(oid, "BASKA")
+    assert "aynı değil" in r.text and f'name="is_emri" value="{oid}"' in r.text and not q(SshReceipt, SshReceipt.serial_no == "BASKA")
+    assert "iş emrine bağlandı" in send(oid, "gon-1").text
+    rec = one(SshReceipt, SshReceipt.serial_no == "gon-1")
+    assert rec.order_id == oid and rec.customer_id == cust and order(oid).status_id == d("servis_durumu", "Fabrikaya Alındı")
+    assert "GON-1" not in w.c.get(lst).text.split("<tbody>")[1] and "gon-1" not in w.c.get("/ssh/servis?gorunum=bekleyen").text
+    assert "kabul edilmiş" in send(oid, "GON-1").text and "kabul edilmiş" in w.c.get(f"/gelen/ssh/yeni?is_emri={oid}").text
+    # depo listeden seçmeden kabul ederse de aynı iş emrine bağlanır; başka durumdaki iş emrine dokunulmaz
+    assert one(SshReceipt, SshReceipt.id == accept(w, "GON-2", cust)).order_id == ids["GON-2"]
+    assert one(SshReceipt, SshReceipt.id == accept(w, "GON-3", cust)).order_id is None
+    assert len(q(ServiceOrder)) == n and order(ids["GON-3"]).status_id == d("servis_durumu", "İş Beklemede")
+    # ayrı yetkisi yoktur: SSH kabulünü görebilen depocu menüde görür, göremeyen açamaz
+    for name, perm in (("depocu9", "gelen.ssh"), ("satinalma9", "gelen.satinalma")):
+        w.post("/kullanicilar/yeni", data={"form_token": w.token("/kullanicilar/yeni"), "full_name": name, "username": name, "password": "DepoParola1",
+                                           "can_login": "1", f"perm__{perm}__goruntule": "1"})
+        u = Web()
+        u.login(name, "DepoParola1")
+        ok = perm == "gelen.ssh"
+        assert (u.c.get(lst).status_code == 200) == ok and ("Kabul Edilecek SSH" in u.c.get("/").text) == ok

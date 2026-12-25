@@ -4,9 +4,9 @@ from sqlalchemy import func, select
 
 from ..models import (ExcelUpload, Inspection, MaterialShipment, PurchaseDelivery, PurchaseLine, ReturnReceipt,
                       ScrapShipment, SshReceipt, SshShipment, WasteShipment)
-from ..models_servis import PartRequest
+from ..models_servis import PartRequest, ServiceOrder
 from ..security import Ctx, Forbidden, login_required
-from ..services.fabrika import factory_items
+from ..services.fabrika import expected_orders, factory_items
 from ..utils import today_local
 from ..web import redirect, render
 
@@ -59,6 +59,8 @@ def home(ctx: Ctx = Depends(login_required)):
             "/gelen/iade/stoga-alinabilir", "yellow", "gelen.iade")
     add("Uygunsuz ürünler (ret miktarı olan)", count(db, select(Inspection.id).where(Inspection.rejected_qty > 0)),
         "/gkk/ret", "red", "gkk.ret")
+    add("Kabul edilecek SSH ürünleri", count(db, expected_orders(db).with_only_columns(ServiceOrder.id)),
+        "/gelen/ssh/bekleyen", "yellow", "gelen.ssh")
     add("Fabrikada bulunan SSH ürünleri", count(db, select(factory_items(db).c.id)),
         "/ssh/gelen", "yellow", "ssh.gelen")
     add("SSH işleme alınacak ürünler",

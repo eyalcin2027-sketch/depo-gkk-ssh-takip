@@ -2,9 +2,12 @@
 {% import "_m.html" as m with context %}
 {% block content %}
 <div class="page-head"><div><div class="crumb">SSH / Gelen</div><h1>SSH Ürün Kabulü</h1></div></div>
-{{ m.tabs(tabs, "yeni") }}
+{{ m.tabs(tabs, "bekleyen" if order else "yeni") }}
+{% if order %}<div class="alert a-info"><b>{{ order_no }}</b> iş emrinin ürünü teslim alınıyor: {{ order.customer.name }}, {{ order.machine.model }}, seri no {{ order.machine.serial_no }}.
+  {% if order.complaint %}<br>Bildirilen arıza: {{ order.complaint }}{% endif %}<br>Bilgileri ürün etiketiyle karşılaştırın, eksikleri tamamlayın.</div>{% endif %}
 <form method="post" action="/gelen/ssh/yeni" class="form" id="ssh-form">
   {{ m.hidden(ctx, token) }}
+  {% if order %}<input type="hidden" name="is_emri" value="{{ order.id }}">{% endif %}
   <input type="hidden" name="ocr_metin" value="{{ values.get('ocr_metin', '') }}">
   <input type="hidden" name="ocr_alanlar" value="{{ values.get('ocr_alanlar', '{}') }}">
   {% if ctx.can('gelen.ssh', 'belge') %}
@@ -18,7 +21,8 @@
     <h2 style="margin-top:0">2. Ürün ve müşteri bilgileri</h2>
     <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur. Sarı arka planlı alanlar OCR ile doldurulmuştur, kontrol edin.</p>
     <div class="grid grid-2">
-      {{ m.select("Müşteri", "musteri", customers, values.get('musteri'), required=True, help="Listede yoksa Müşteri Tanımları sayfasından eklenmelidir.") }}
+      {% if order %}<div class="field"><span class="lbl">Müşteri</span><input value="{{ order.customer.name }}" disabled></div>
+      {% else %}{{ m.select("Müşteri", "musteri", customers, values.get('musteri'), required=True, help="Listede yoksa Müşteri Tanımları sayfasından eklenmelidir.") }}{% endif %}
       {{ m.field("Gönderen firma veya kişi", "gonderen", values.get('gonderen'), required=True) }}
       {{ m.field("Ürün kodu", "urun_kodu", values.get('urun_kodu'), required=True, attrs='data-ocr="urun_kodu"') }}
       {{ m.field("Ürün adı veya model", "urun_adi", values.get('urun_adi'), required=True, attrs='data-ocr="model"') }}
@@ -61,6 +65,11 @@
       form.querySelector("[name=ocr_metin]").value = data.metin || "";
       form.querySelector("[name=ocr_alanlar]").value = JSON.stringify(data.alanlar || {});
       const al = data.alanlar || {};
+      const seri = form.querySelector("[name=seri_no]").value.trim();
+      if (al.seri_no && seri && al.seri_no.toUpperCase() !== seri.toUpperCase()) {
+        durum.className = "alert a-warning";
+        durum.textContent += " Etikette okunan seri no (" + al.seri_no + ") formdakiyle (" + seri + ") aynı değil, etiketi kontrol edin.";
+      }
       form.querySelectorAll("[data-ocr]").forEach(inp => {
         const k = inp.dataset.ocr;
         const v = k === "_metin" ? (data.metin || "") : al[k];

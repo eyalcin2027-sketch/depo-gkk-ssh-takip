@@ -24,6 +24,7 @@ class Page:
     url: str
     actions: list = field(default_factory=lambda: ["goruntule"])
     section: str = ""  # menüde alt başlık (yalnızca görünüm; yetki anahtarı değişmez)
+    same_as: str = ""  # doluysa ayrı yetkisi yoktur: bu sayfayı görebilen menüde bunu da görür
 
 
 @dataclass
@@ -83,6 +84,7 @@ MENU = [
         Page("gelen.iade", "İade Ürünleri", "/gelen/iade", ["goruntule", "olustur", "duzenle", "onayla", "belge"], "Gelen ürünler"),
         Page("giden.atik", "Atık Gönderimi", "/giden/atik", ["goruntule", "olustur", "duzenle", "belge"], "Giden ürünler"),
         Page("giden.hurda", "Hurda Gönderimi", "/giden/hurda", ["goruntule", "olustur", "duzenle", "belge"], "Giden ürünler"),
+        Page("gelen.ssh_bekleyen", "Kabul Edilecek SSH Ürünleri", "/gelen/ssh/bekleyen", V, "SSH giriş ve çıkışı", same_as="gelen.ssh"),
         Page("gelen.ssh", "SSH Ürün Kabulü (Gelen)", "/gelen/ssh", ["goruntule", "olustur", "duzenle", "belge"], "SSH giriş ve çıkışı"),
         Page("giden.ssh", "SSH Ürün Gönderimi (Giden)", "/giden/ssh", ["goruntule", "olustur", "duzenle"], "SSH giriş ve çıkışı"),
         Page("giden.malzeme", "SSH Personeline Malzeme Gönderimi", "/giden/malzeme", ["goruntule", "olustur", "duzenle"],
@@ -142,6 +144,8 @@ REPORT_PAGES = [Page(f"rapor.{k}", t, f"/raporlar/{k}", ["goruntule", "rapor"]) 
 PAGES = {}
 for g in MENU:
     for p in g.pages:
+        if p.same_as:
+            continue
         if "rapor" not in p.actions:  # her sayfanın listesi Excel'e aktarılabilir (yetkiyle)
             p.actions = list(p.actions) + ["rapor"]
         PAGES[p.key] = p
@@ -155,6 +159,8 @@ def permission_tree():
     for g in MENU:
         items = []
         for p in g.pages:
+            if p.same_as:
+                continue
             items.append((p, REPORT_PAGES if p.key == "raporlar" else []))
         tree.append((g, items))
     return tree
@@ -180,7 +186,7 @@ class PermissionSet:
     def menu(self):
         out = []
         for g in MENU:
-            pages = [p for p in g.pages if self.can(p.key)]
+            pages = [p for p in g.pages if self.can(p.same_as or p.key)]
             if pages:
                 out.append((g, pages))
         return out

@@ -16,6 +16,7 @@ from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, fmt_num, 
                      parse_decimal, rec_no, today_local)
 from ..web import C, Listing, R, date_range, link, redirect, render
 from .common import check_choice, get_or_404, read_form
+from ..services.fabrika import ARRIVED_STATUS
 from ..services.parca_stok import move, places
 from .audit_log import ACTION_LABELS
 from .returns import active_product
@@ -212,6 +213,18 @@ async def order_create(ctx: Ctx = Depends(login_required)):
     return redirect(f"/ssh/servis/{o.id}", ctx.request, f"{order_no(o)} numaralı iş emri oluşturuldu.")
 
 
+def attach_receipt(ctx, o, r):
+    """Depo kabulünü açık iş emrine bağlar; iş emrinin durumu "Fabrikaya Alındı" olur."""
+    r.order_id = o.id
+    before = _state(o)
+    arrived = ctx.db.execute(select(ServiceDef).where(ServiceDef.kind == "servis_durumu", ServiceDef.name == ARRIVED_STATUS,
+                                                      ServiceDef.is_active.is_(True))).scalar_one_or_none()
+    if arrived:
+        o.status_id = arrived.id
+    _audit_change(ctx, o, before)
+    ctx.audit("SERVIS_KABUL_BAGLAMA", "srv_order", o.id, order_no(o), None, {"ssh_kabul": rec_no("SSH", r.id)})
+
+
 @router.post("/ssh/servis/kabul/{rid}/bagla")
 async def receipt_link(rid: int, ctx: Ctx = Depends(login_required)):
     """Kabul edilen ürünü, aynı seri numarasının zaten açık olan iş emrine bağlar."""
@@ -223,14 +236,7 @@ async def receipt_link(rid: int, ctx: Ctx = Depends(login_required)):
         o = _open_order(db, int(form.get("is_emri")) if str(form.get("is_emri") or "").isdecimal() else 0)
         if o not in _open_orders(db, _machine_by_serial(db, r.serial_no)):
             raise UserError("Seçilen iş emri bu seri numarasına ait değil.")
-        r.order_id = o.id
-        before = _state(o)
-        arrived = db.execute(select(ServiceDef).where(ServiceDef.kind == "servis_durumu", ServiceDef.name == "Fabrikaya Alındı",
-                                                      ServiceDef.is_active.is_(True))).scalar_one_or_none()
-        if arrived:
-            o.status_id = arrived.id
-        _audit_change(ctx, o, before)
-        ctx.audit("SERVIS_KABUL_BAGLAMA", "srv_order", o.id, order_no(o), None, {"ssh_kabul": rec_no("SSH", r.id)})
+        attach_receipt(ctx, o, r)
     except UserError as e:
         db.rollback()
         return redirect("/ssh/servis?gorunum=bekleyen", ctx.request, str(e), "error")
