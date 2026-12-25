@@ -7,13 +7,13 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
-from ..files import attach_photos, photos_of
-from ..models import AuditLog, Customer, Product, SshReceipt, User, utcnow
-from ..models_servis import (Accessory, Fault, Labor, Machine, Maintenance, News, PartRequest, ServiceDef, ServiceLine, ServiceOrder,
-                             ServiceRegion, Vehicle)
+from ..files import attach_pending, attach_photos, photos_of
+from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
+from ..models_servis import (Accessory, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, Maintenance, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceLine, ServiceOrder,
+                             ServiceRegion, Vehicle, WorkLog)
 from ..security import Ctx, login_required
-from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, get_setting, local_day_bounds_utc, parse_date,
-                     parse_decimal, rec_no, today_local)
+from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, parse_date,
+                     parse_decimal, rec_no, to_local, today_local)
 from ..web import C, Listing, R, date_range, link, redirect, render
 from .common import check_choice, get_or_404, read_form
 from ..services.parca_stok import move, places
@@ -24,7 +24,7 @@ from .servis_tanim import fmt_local, options, order_no, parse_dt, pick
 router = APIRouter()
 
 TABS = [("detay", "Detaylar"), ("ariza", "Arızalar"), ("randevu", "Personel & Randevu"), ("maliyet", "Maliyet Kalemi"),
-        ("dosya", "Dosya"), ("aksesuar", "Aksesuar"), ("cagri", "Çağrı"), ("kayit", "İşlem Kayıtları")]
+        ("kontrol", "Kontrol Listesi"), ("dosya", "Dosya"), ("aksesuar", "Aksesuar"), ("cagri", "Çağrı"), ("kayit", "İşlem Kayıtları")]
 COST = {"PARCA": "Parça", "ISCILIK": "İşçilik", "YOL": "Yol"}
 LINE_KINDS = {"BILDIRILEN": ("ariza", "Bildirilen arıza"), "TESPIT": ("ariza", "Tespit edilen arıza"),
               "AKSESUAR": ("aksesuar", "Aksesuar"), "CAGRI": ("cagri", "Çağrı")}
@@ -268,6 +268,15 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
     def names(M):
         return db.execute(select(M.name).where(M.is_active.is_(True)).order_by(M.name)).scalars().all()
 
+    def product_files(M, page):
+        """Ürün kategorisine uyan dokümanlar; kategorisi boş olanlar her iş emrinde görünür."""
+        if tab != "dosya" or not ctx.can(page):
+            return []
+        same = M.device_id.is_(None) if M is ServiceDocument or o.machine.device_id is None else M.device_id == o.machine.device_id
+        if M is ServiceDocument and o.machine.device_id:
+            same = same | (M.device_id == o.machine.device_id)
+        return db.execute(select(M).where(M.is_active.is_(True), M.file_id.is_not(None), same).order_by(M.name)).scalars().all()
+
     done = db.execute(select(ServiceDef.name).where(ServiceDef.kind == "yapilan", ServiceDef.is_active.is_(True))).scalars().all()
     other = db.execute(select(func.count(ServiceOrder.id)).where(ServiceOrder.machine_id == o.machine_id,
                                                                  ServiceOrder.id != o.id)).scalar()
@@ -275,6 +284,8 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
                   tabs=[(t, f"/ssh/servis/{oid}?sekme={k}", k) for k, t in TABS], ref=ref, COST=COST, CHARGE=CHARGE,
                   faults=names(Fault), accessories=names(Accessory), labors=names(Labor), vehicles=names(Vehicle), done=done,
                   status=status_badge(o), total=totals(o), currencies=get_setting(db, "para_birimleri"), other=other,
+                  checklist=_checklist(db, o) if tab == "kontrol" else [],
+                  product_docs=product_files(ServiceDocument, "srv.dokuman") + product_files(PartDiagram, "srv.patlak"),
                   files=photos_of(db, "srv_order", oid, None),
                   part_requests=db.execute(select(PartRequest).where(PartRequest.order_id == oid).order_by(PartRequest.id)).scalars().all(),
                   places=places(db), place_names=dict(places(db, only_active=False)),
@@ -342,6 +353,61 @@ async def order_save(oid: int, ctx: Ctx = Depends(login_required)):
         return redirect(url, ctx.request, str(e), "error")
     db.commit()
     return redirect(url, ctx.request, "İş emri kaydedildi.")
+
+
+def _checklist(db, o):
+    """[(soru, cevap | None)]: ürünün kategorisine uyan aktif sorular ve daha önce cevaplananlar; alt sorular üst sorunun altında."""
+    answers = {a.question_id: a for a in db.execute(select(ChecklistAnswer).where(ChecklistAnswer.order_id == o.id)).scalars()}
+    Q = ChecklistQuestion
+    fits = Q.is_active.is_(True) & (Q.device_id.is_(None) | (Q.device_id == o.machine.device_id))
+    qs = db.execute(select(Q).where(fits | Q.id.in_(answers)).order_by(Q.list_name, Q.sort, Q.id)).scalars().all()
+    ids = {x.id for x in qs}
+    out = []
+    for x in qs:
+        if x.parent_id not in ids:
+            out += [x] + [c for c in qs if c.parent_id == x.id]
+    return [(x, answers.get(x.id)) for x in out]
+
+
+@router.post("/ssh/servis/{oid}/kontrol")
+async def order_checklist(oid: int, ctx: Ctx = Depends(login_required)):
+    ctx.require("srv.servis", "duzenle")
+    form = await read_form(ctx)
+    db = ctx.db
+    url = f"/ssh/servis/{oid}?sekme=kontrol"
+    before, after = {}, {}
+    try:
+        ctx.claim_form_token(form.get("form_token"))
+        o = _open_order(db, oid)
+        for x, a in _checklist(db, o):
+            if f"cevap_{x.id}" not in form:  # sayfa açıldıktan sonra eklenen soru
+                continue
+            v = clean(form.get(f"cevap_{x.id}"), 2000)
+            if x.answer_type == "Evet / Hayır" and v not in ("", "Evet", "Hayır"):
+                raise UserError(f"\"{x.name}\" için Evet veya Hayır seçilmelidir.")
+            if x.answer_type == "Sayı" and v:
+                v = fmt_num(parse_decimal(v, x.name, allow_zero=True))
+            sf = attach_pending(db, form.get(f"foto_{x.id}"), "servis_dosya", ctx.user.id, "srv_order", o.id) if x.photo else None
+            if v == (a.answer if a else "") and sf is None:
+                continue
+            if sf is not None:  # fotoğraf iş emrinin Dosya sekmesinde de görünür
+                db.add(Attachment(entity_type="srv_order", entity_id=o.id, file_id=sf.id))
+            before[x.name] = a.answer if a else None
+            if a is None:
+                a = ChecklistAnswer(order_id=o.id, question_id=x.id)
+                db.add(a)
+            a.answer, a.answered_by = v, ctx.user.id
+            if sf is not None:
+                a.file_id = sf.id
+            after[x.name] = v + (" (fotoğraf eklendi)" if sf is not None else "")
+        db.flush()
+    except UserError as e:
+        db.rollback()
+        return redirect(url, ctx.request, str(e), "error")
+    if after:
+        ctx.audit("SERVIS_KONTROL", "srv_order", o.id, order_no(o), before, after)
+    db.commit()
+    return redirect(url, ctx.request, "Kontrol listesi kaydedildi.")
 
 
 def _in_factory(o):
@@ -564,6 +630,40 @@ async def assign(ctx: Ctx = Depends(login_required)):
         return redirect(url, ctx.request, str(e), "error")
     db.commit()
     return redirect(url, ctx.request, f"{len(ids)} iş için atama kaydedildi.")
+
+
+# ------------------------------------------------------------------ ekip takip
+@router.get("/ssh/ekip")
+def team(ctx: Ctx = Depends(login_required)):
+    """Personelin bugünkü durumu; mesai kayıtları ve randevulardan hesaplanır, telefon konumu izlenmez."""
+    ctx.require("srv.ekip")
+    db, today = ctx.db, today_local()
+    now = to_local(utcnow()).replace(tzinfo=None)
+    day0 = datetime.combine(today, time())
+    lst = Listing(ctx.request, select(User).where(User.is_ssh_staff.is_(True), User.is_active.is_(True)), {"ad": User.full_name}, "ad",
+                  [User.full_name], db=db)
+
+    def order_link(o):
+        return link(order_no(o), f"/ssh/servis/{o.id}") if ctx.can("srv.servis") else order_no(o)
+
+    rows = []
+    for u in lst.items:
+        log = db.execute(select(WorkLog).where(WorkLog.staff_id == u.id, WorkLog.is_active.is_(True), WorkLog.start_at >= day0,
+                                               WorkLog.start_at <= now, WorkLog.end_at.is_(None) | (WorkLog.end_at > now))
+                         .order_by(WorkLog.start_at.desc()).limit(1)).scalar_one_or_none()
+        appts = db.execute(select(ServiceOrder).where(ServiceOrder.staff_id == u.id, ServiceOrder.closed_at.is_(None),
+                                                      ServiceOrder.appt_start >= day0, ServiceOrder.appt_start < day0 + timedelta(days=1))
+                           .order_by(ServiceOrder.appt_start)).scalars().all()
+        n = db.execute(select(func.count(ServiceOrder.id)).where(ServiceOrder.staff_id == u.id, ServiceOrder.closed_at.is_(None))).scalar()
+        rows.append(R([u.full_name, u.region.name if u.region else "", u.phone,
+                       {"badge": "Çalışıyor", "color": "green"} if log else {"badge": "Kayıt yok", "color": "gray"},
+                       log.place if log else "", f"{log.work} ({log.start_at:%H:%M}'den beri)" if log else "",
+                       order_link(log.order) if log and log.order else "",
+                       {"lines": [f"{o.appt_start:%H:%M} {o.customer.name} ({order_no(o)})" for o in appts]}, n]))
+    return render(ctx, "list.html", title="Ekip Takip", crumb="SSH – Teknik Servis", lst=lst, rows=rows, search_ph="Personel",
+                  intro="Bugünkü durum, Personel Mesai Takip kayıtlarından ve randevulardan gelir.", empty="SSH personeli yok.",
+                  cols=[C("Personel", "ad"), C("Bölge"), C("Telefon"), C("Şu an"), C("Çalıştığı yer"), C("Yaptığı iş"), C("İş emri"),
+                        C("Bugünkü randevular"), C("Açık iş", num=True)])
 
 
 # ------------------------------------------------------------------ ajanda

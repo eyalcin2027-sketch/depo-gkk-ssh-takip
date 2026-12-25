@@ -87,9 +87,9 @@ def create_app():
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     from .routes import (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh,
-                         outgoing, reports, users, audit_log, settings, files, servis, servis_istek, servis_stok, servis_tanim)
+                         outgoing, reports, users, audit_log, settings, files, servis, servis_istek, servis_musteri, servis_stok, servis_tanim)
     for m in (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh, outgoing,
-              reports, users, audit_log, settings, files, servis, servis_istek, servis_stok, servis_tanim):
+              reports, users, audit_log, settings, files, servis, servis_istek, servis_musteri, servis_stok, servis_tanim):
         app.include_router(m.router)
 
     def _wants_json(request):

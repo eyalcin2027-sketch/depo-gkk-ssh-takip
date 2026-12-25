@@ -87,6 +87,8 @@
 </label>
 {%- endmacro %}
 
+{% macro iller() %}<datalist id="iller">{% for x in ILLER %}<option value="{{ x }}"></option>{% endfor %}</datalist>{% endmacro %}
+
 {% macro select(label, name, options, value="", required=False, help="", attrs="", blank="Seçiniz") -%}
 <label class="field{{ ' req' if required }}">
   <span class="lbl">{{ label }}{% if required %} <b class="star" title="Zorunlu">*</b>{% endif %}</span>

@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 
 from . import config
 from .permissions import ACTIONS
-from .utils import fmt_date, fmt_dt, fmt_money, fmt_num, rec_no
+from .utils import ILLER, fmt_date, fmt_dt, fmt_money, fmt_num, rec_no
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 env = templates.env
@@ -17,6 +17,7 @@ env.filters["money"] = fmt_money
 env.filters["d"] = fmt_date
 env.filters["dt"] = fmt_dt
 env.globals["rec_no"] = rec_no
+env.globals["ILLER"] = ILLER
 env.globals["ACTIONS"] = ACTIONS
 
 

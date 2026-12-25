@@ -295,6 +295,71 @@ class PartRequestItem(Base):
         return max((self.approved_qty or 0) - self.shipped_qty, 0)
 
 
+class ServiceDocument(ActiveMixin, Base):
+    """Servis dokümanı (kılavuz, form). Ürün çizimleri Teknik Doküman Yönetimi'ndedir."""
+    __tablename__ = "srv_documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    type_id: Mapped[int] = mapped_column(ForeignKey("srv_defs.id"), nullable=False)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("stored_files.id"))
+    type = relationship("ServiceDef", foreign_keys=[type_id])
+    device = relationship("ServiceDef", foreign_keys=[device_id])
+    file = relationship("StoredFile")
+
+
+class PartDiagram(ActiveMixin, Base):
+    """Patlak (parça şeması) tanımı."""
+    __tablename__ = "srv_part_diagrams"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    brand_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    model: Mapped[str] = mapped_column(String(200), default="")
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("stored_files.id"))
+    device = relationship("ServiceDef", foreign_keys=[device_id])
+    brand = relationship("ServiceDef", foreign_keys=[brand_id])
+    file = relationship("StoredFile")
+
+
+class ExchangeRate(ActiveMixin, Base):
+    """Elle girilen döviz satış kuru (1 birim = kaç TRY)."""
+    __tablename__ = "srv_rates"
+    __table_args__ = (UniqueConstraint("currency", "rate_date"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    rate_date: Mapped[object] = mapped_column(Date, nullable=False)
+    rate: Mapped[object] = mapped_column(MONEY, nullable=False)
+
+
+class ChecklistQuestion(ActiveMixin, Base):
+    """Kontrol listesi sorusu; iş emrindeki ürünün kategorisine göre sorulur (kategori boşsa hepsinde)."""
+    __tablename__ = "srv_questions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(300), nullable=False)
+    list_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
+    sort: Mapped[int] = mapped_column(Integer, default=100)
+    answer_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    photo: Mapped[str] = mapped_column(String(10), default="")
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("srv_questions.id"))
+    device = relationship("ServiceDef")
+    parent = relationship("ChecklistQuestion", remote_side=[id])
+
+
+class ChecklistAnswer(TimestampMixin, Base):
+    __tablename__ = "srv_answers"
+    __table_args__ = (UniqueConstraint("order_id", "question_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), nullable=False)
+    question_id: Mapped[int] = mapped_column(ForeignKey("srv_questions.id"), nullable=False)
+    answer: Mapped[str] = mapped_column(Text, default="")
+    file_id: Mapped[int | None] = mapped_column(ForeignKey("stored_files.id"))
+    answered_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    question = relationship("ChecklistQuestion")
+    user = relationship("User")
+
+
 # İlk kurulumda eklenen seçim listeleri (Fieldco'daki kullanımla aynı adlar); ekrandan değiştirilebilir.
 SEED = {
     "servis_durumu": [("İş Beklemede", "blue"), ("Planlama Yapıldı", "yellow"), ("İş Başlangıcı", "blue"),
@@ -310,6 +375,7 @@ SEED = {
     "ariza_tipi": [("Genel arıza", "gray")],
     "masraf_turu": [("Yol", "gray"), ("Konaklama", "gray"), ("Yemek", "gray"), ("Diğer", "gray")],
     "lokasyon_tipi": [("Merkez", "gray"), ("Şube", "gray"), ("Fabrika", "gray"), ("Depo", "gray")],
+    "dokuman_turu": [("Kılavuz", "gray"), ("Servis formu", "gray"), ("Diğer", "gray")],
     "depo": [("SSH Deposu", "gray")],
     "cihaz": [("Li-ion akü", "gray"), ("Redresör", "gray")],
     "marka": [("Solion", "gray")],
@@ -317,11 +383,12 @@ SEED = {
 
 
 def seed_defs(db):
-    """Hiç tanım yoksa başlangıç listelerini ekler; kullanıcı değişikliklerine dokunmaz."""
+    """Hiç kaydı olmayan listelere başlangıç tanımlarını ekler; kullanıcı değişikliklerine dokunmaz."""
     from sqlalchemy import select
-    if db.execute(select(ServiceDef.id).limit(1)).first() is not None:
-        return
+    existing = set(db.execute(select(ServiceDef.kind).distinct()).scalars())
     for kind, items in SEED.items():
+        if kind in existing:
+            continue
         for i, (name, color) in enumerate(items, 1):
             db.add(ServiceDef(kind=kind, name=name, color=color, sort=i * 10))
     db.commit()

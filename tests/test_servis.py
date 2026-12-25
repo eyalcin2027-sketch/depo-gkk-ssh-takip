@@ -5,10 +5,12 @@ import pytest
 
 from tests.test_senaryolar import O, Web, db, flash, one, q  # ortam değişkenlerini de ayarlar
 from app.models import AuditLog, Customer, Product, SshReceipt, User
-from app.models_servis import CustomerLocation, Machine, Maintenance, PartRequest, PartRequestItem, ServiceDef, ServiceLine, ServiceOrder, ServiceRegion, StockMove
+from app.models_servis import (ChecklistAnswer, ChecklistQuestion, CustomerLocation, Machine, Maintenance, PartRequest, PartRequestItem,
+                                ServiceDef, ServiceDocument, ServiceLine, ServiceOrder, ServiceRegion, StockMove)
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
 from app.services.parca_stok import balance
+from app.services.reports import REPORT_FUNCS
 
 T = date.today()
 S = {}
@@ -414,3 +416,89 @@ def test_parca_istegi(w):
     u = Web()
     u.login("srvp", "ServisParola1")
     assert u.c.get("/ssh/istek/yeni").status_code == 403 and u.post(f"{url}/karar", data={"karar": "onay"}).status_code == 403
+
+
+def upload(w, purpose, name="kilavuz.pdf", data=b"%PDF-1.4 test"):
+    r = w.c.post("/api/dosya", data={"csrf": w.csrf, "amac": purpose}, files={"dosya": (name, data)})
+    return r.json().get("id")
+
+
+def test_servis_dokumanlari_ve_patlak(w):
+    r = add(w, "servis-dokumanlari", name="Akü kılavuzu", type_id=d("dokuman_turu", "Kılavuz"))
+    assert "yüklenmelidir" in r.text and not q(ServiceDocument)
+    fid = upload(w, "servis_dokuman")
+    add(w, "servis-dokumanlari", name="Akü kılavuzu", type_id=d("dokuman_turu", "Kılavuz"), file_id=fid)
+    doc = one(ServiceDocument)
+    assert doc.file_id == fid and f"/dosya/{fid}" in w.c.get("/ssh/t/servis-dokumanlari").text
+    # dosya seçmeden düzenleyince mevcut dosya kalır; iş emrinde görünür
+    w.post(f"/ssh/t/servis-dokumanlari/{doc.id}", data={"name": "Akü kılavuzu 2", "type_id": doc.type_id, "is_active": "1"})
+    assert one(ServiceDocument).file_id == fid
+    assert "Akü kılavuzu 2" in w.c.get(f"/ssh/servis/{S['o']}?sekme=dosya").text
+    add(w, "patlaklar", name="24V patlak", file_id=upload(w, "servis_patlak"))
+    assert "24V patlak" in w.c.get("/ssh/t/patlaklar").text
+    u = Web()
+    u.login("srvp", "ServisParola1")
+    assert u.c.get(f"/dosya/{fid}").status_code == 403
+
+
+def test_kontrol_listesi(w):
+    oid = S["o"]
+    dev = db()
+    o = dev.get(ServiceOrder, oid)
+    device = o.machine.device_id or ""
+    dev.close()
+    base = dict(list_name="Akü kontrol", device_id=device)
+    add(w, "kontrol-listesi", **base, sort="1", name="Hücre gerilimi normal mi?", answer_type="Evet / Hayır", photo="Evet")
+    q1 = one(ChecklistQuestion).id
+    add(w, "kontrol-listesi", **base, sort="2", name="Ölçülen gerilim", answer_type="Sayı", parent_id=q1)
+    q2 = q(ChecklistQuestion)[-1].id
+    assert "alt soru olmayan" in add(w, "kontrol-listesi", **base, name="x", answer_type="Metin", parent_id=q2).text
+    page, url = f"/ssh/servis/{oid}?sekme=kontrol", f"/ssh/servis/{oid}/kontrol"
+    assert "Ölçülen gerilim" in w.c.get(page).text
+
+    def save(**kw):
+        return w.post(url, data={"form_token": w.token(page), **kw})
+
+    assert "geçerli" in save(**{f"cevap_{q1}": "Evet", f"cevap_{q2}": "abc"}).text.lower() and not q(ChecklistAnswer)
+    fid = upload(w, "servis_dosya")
+    save(**{f"cevap_{q1}": "Hayır", f"cevap_{q2}": "24,5", f"foto_{q1}": fid})
+    assert [a.answer for a in q(ChecklistAnswer)] == ["Hayır", "24,5"] and q(ChecklistAnswer)[0].file_id == fid
+    assert f"/dosya/{fid}" in w.c.get(f"/ssh/servis/{oid}?sekme=dosya").text
+
+
+def test_servis_raporlari_doviz_ekip(w):
+    add(w, "doviz", currency="USD", rate_date=(T - timedelta(days=3)).isoformat(), rate="40")
+    assert "sıfırdan büyük" in add(w, "doviz", currency="USD", rate_date=T.isoformat(), rate="0").text
+    assert "zaten var" in add(w, "doviz", currency="USD", rate_date=(T - timedelta(days=3)).isoformat(), rate="41").text
+    for key in ("servis_is_emri", "servis_personel", "servis_maliyet", "servis_masraf"):
+        for url in (f"/raporlar/{key}", f"/raporlar/{key}?bas={T}&bit={T}", f"/raporlar/{key}/excel"):
+            assert w.c.get(url).status_code == 200, url
+    s = db()
+    cols, rows, totals = REPORT_FUNCS["servis_maliyet"](s, T, T)
+    usd = [r for r in rows if r[12] == "USD"]
+    assert usd and all(r[13] == r[11] * 40 for r in usd)
+    assert "Servis Personeli" in str(REPORT_FUNCS["servis_personel"](s, T, T)[1])
+    s.close()
+    assert "Servis Personeli" in w.c.get("/ssh/ekip").text
+
+
+def test_musteri_birlestir(w):
+    ids = {}
+    for name, kw in (("Çift A", {"phone": "111"}), ("Çift B", {"phone": "", "city": "Bursa"})):
+        u = "/tanimlar/musteriler/yeni"
+        w.post(u, data={"form_token": w.token(u), "name": name, **kw})
+        ids[name] = one(Customer, Customer.name == name).id
+        add(w, "lokasyonlar", customer_id=ids[name], name="Merkez depo")
+    add(w, "musteri-urunleri", serial_no="BIRLESTIR-1", customer_id=ids["Çift A"], model="X")
+    page, pair = "/ssh/musteri-birlestir", {"kaynak": ids["Çift A"], "hedef": ids["Çift B"]}
+    tok = f"{page}?kaynak={pair['kaynak']}&hedef={pair['hedef']}"
+    assert "Müşteri ürünü" in w.c.get(page, params=pair).text
+    assert "farklı" in w.post(page, data={"form_token": w.token(tok), "kaynak": ids["Çift A"], "hedef": ids["Çift A"]}).text
+    w.post(page, data={"form_token": w.token(tok), **pair})
+    a, b = one(Customer, Customer.id == ids["Çift A"]), one(Customer, Customer.id == ids["Çift B"])
+    assert not a.is_active and b.is_active and b.phone == "111" and b.city == "Bursa"
+    assert one(Machine, Machine.serial_no == "BIRLESTIR-1").customer_id == b.id
+    assert len(q(CustomerLocation, CustomerLocation.customer_id == b.id)) == 2
+    u = Web()
+    u.login("srvp", "ServisParola1")
+    assert u.post(page, data=pair).status_code == 403

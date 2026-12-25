@@ -83,7 +83,20 @@
   {{ m.select("Servis tipi", "charge", CHARGE, "Ücretli", required=True, blank="", help="Garanti kalemleri ücretli toplama eklenmez.") }}</div>
   <div class="form-actions"><button class="btn btn-primary">Ekle</button></div></form>{% endif %}
 
+{% elif tab == 'kontrol' %}
+{% if checklist %}<form method="post" action="/ssh/servis/{{ o.id }}/kontrol" class="panel form">{{ m.hidden(ctx, token) }}
+{% for q, a in checklist %}{% if loop.first or checklist[loop.index0 - 1][0].list_name != q.list_name %}<h2{% if loop.first %} style="margin-top:0"{% endif %}>{{ q.list_name }}</h2>{% endif %}
+<div style="{{ 'margin-left:24px' if q.parent_id }}">
+{% set hint = (a.user.full_name ~ ' cevapladı') if a and a.answer else '' %}
+{% if q.answer_type == 'Evet / Hayır' %}{{ m.select(q.name, "cevap_%d" % q.id, ["Evet", "Hayır"], a.answer if a else '', attrs=ro, blank="Cevaplanmadı", help=hint) }}
+{% else %}{{ m.field(q.name, "cevap_%d" % q.id, a.answer if a else '', attrs=ro ~ (' inputmode="decimal"' if q.answer_type == 'Sayı' else ''), help=hint) }}{% endif %}
+{% if a and a.file_id %}<p><a href="/dosya/{{ a.file_id }}" target="_blank" rel="noopener">Fotoğrafı aç</a></p>{% endif %}
+{% if q.photo and can_edit %}{{ m.photo_upload("foto_%d" % q.id, "servis_dosya", "Fotoğraf") }}{% endif %}</div>{% endfor %}
+{% if can_edit %}<div class="form-actions"><button class="btn btn-primary">Kontrol listesini kaydet</button></div>{% endif %}</form>
+{% else %}<p class="muted">Bu ürün kategorisi için kontrol sorusu yok. Sorular Servis Tanımları, Kontrol Listesi sayfasından eklenir.</p>{% endif %}
+
 {% elif tab == 'dosya' %}
+{% if product_docs %}<div class="panel"><b>Bu ürün için dokümanlar</b><ul>{% for d in product_docs %}<li><a href="/dosya/{{ d.file_id }}" target="_blank" rel="noopener">{{ d.name }}</a> <span class="muted">{{ d.file.original_name }}</span></li>{% endfor %}</ul></div>{% endif %}
 {% if accept_files %}<div class="panel">{{ m.photo_gallery(accept_files, "Depo kabulünde çekilen fotoğraflar") }}</div>{% endif %}
 <div class="panel">{% if files %}<ul class="photo-list">{% for f in files %}<li><a href="/dosya/{{ f.id }}" target="_blank" rel="noopener" title="{{ f.original_name }}">{% if f.mime.startswith('image/') %}<img src="/dosya/{{ f.id }}" alt="{{ f.original_name }}" loading="lazy">{% else %}<span class="file-icon">📄</span>{% endif %}</a></li>{% endfor %}</ul>{% else %}<p class="muted">Dosya yok.</p>{% endif %}</div>
 {% if not o.closed_at and ctx.can('srv.servis', 'belge') %}<form method="post" action="/ssh/servis/{{ o.id }}/dosya" class="panel form">{{ m.hidden(ctx, token) }}
