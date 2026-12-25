@@ -21,15 +21,16 @@
 </header>
 <aside class="sidebar" id="sidebar">
   <nav>
+  {# Seçili sekme: adresi en uzun eşleşen sayfa (/ssh/stok/islemler açıkken /ssh/stok da seçili görünmesin) #}
+  {% set act = namespace(url="", group="") %}
+  {% for g, pages in menu %}{% for p in pages %}{% if (current_path == p.url or (p.url != '/' and current_path.startswith(p.url + '/'))) and p.url|length > act.url|length %}{% set act.url = p.url %}{% set act.group = g.key %}{% endif %}{% endfor %}{% endfor %}
   {% for g, pages in menu %}
-    {% set has_active = namespace(v=false) %}
-    {% for p in pages %}{% if current_path == p.url or (p.url != '/' and current_path.startswith(p.url + '/')) %}{% set has_active.v = true %}{% endif %}{% endfor %}
-    <details class="nav-group" data-nav-group="{{ g.key }}" {{ 'open' if has_active.v }}>
+    <details class="nav-group" data-nav-group="{{ g.key }}" {{ 'open' if act.group == g.key }}>
       <summary class="nav-title">{{ g.title }}</summary>
       {% set sec = namespace(v="") %}
       {% for p in pages %}
         {% if p.section and p.section != sec.v %}<div class="nav-sub">{{ p.section }}</div>{% set sec.v = p.section %}{% endif %}
-        <a href="{{ p.url }}" class="{{ 'active' if (current_path == p.url or (p.url != '/' and current_path.startswith(p.url + '/'))) }}{{ ' in-sec' if p.section }}">{{ p.title }}</a>
+        <a href="{{ p.url }}" class="{{ 'active' if p.url == act.url }}{{ ' in-sec' if p.section }}">{{ p.title }}</a>
       {% endfor %}
     </details>
   {% endfor %}
@@ -55,7 +56,7 @@
   {% if error %}<div class="alert a-error" role="alert">{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
-<script src="/static/app.js?v=5"></script>
+<script src="/static/app.js?v=6"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

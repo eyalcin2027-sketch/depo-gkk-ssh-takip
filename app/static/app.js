@@ -373,4 +373,18 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
       try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {}
     }, 0));
   });
+
+  // Sayfa değişince menü kaldığı yerde durur; seçili sekme görünmüyorsa görünene kadar kaydırılır
+  const side = document.getElementById("sidebar"), POS = "menu-konum";
+  if (!side) return;
+  try { side.scrollTop = Number(sessionStorage.getItem(POS)) || 0; } catch (e) {}
+  const act = side.querySelector("a.active");
+  if (act) {
+    const a = act.getBoundingClientRect(), b = side.getBoundingClientRect();
+    if (a.top < b.top) side.scrollTop -= b.top - a.top + 8;
+    else if (a.bottom > b.bottom) side.scrollTop += a.bottom - b.bottom + 8;
+  }
+  window.addEventListener("pagehide", () => {
+    try { sessionStorage.setItem(POS, side.scrollTop); } catch (e) {}
+  });
 })();
