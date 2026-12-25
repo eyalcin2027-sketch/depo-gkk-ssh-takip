@@ -19,6 +19,7 @@ env.filters["dt"] = fmt_dt
 env.globals["rec_no"] = rec_no
 env.globals["ILLER"] = ILLER
 env.globals["ACTIONS"] = ACTIONS
+env.globals["MIN_PASSWORD"] = config.MIN_PASSWORD
 
 
 def _photos(ctx, entity_type, entity_id, purpose="urun_foto"):

@@ -40,7 +40,7 @@ python calistir.py
 python scripts/demo_veri.py      # data\demo klasörüne örnek veri yükler
 python calistir.py --demo        # demo veritabanıyla başlatır (ekranda "TEST VERİSİ" bandı görünür)
 ```
-Demo girişleri: `yonetici / Demo1234`, `depo / Depo1234`. Gerçek veritabanı `data\canli` klasöründedir ve demo
+Demo girişleri: `yonetici / Demo1234`, `depo / DepoDemo1234`. Gerçek veritabanı `data\canli` klasöründedir ve demo
 verisinden tamamen ayrıdır.
 
 ## Testler
@@ -84,6 +84,9 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
 - SQLite (WAL, her yazma işlemi sıralı); `DEPO_DATABASE_URL` ile PostgreSQL'e geçilebilir.
 - Dosyalar `data\canli\dosyalar` altında, veritabanında kayıtlarıyla bağlantılı tutulur. Uzantı + içerik imzası + boyut kontrolü yapılır.
 - Yetkiler sayfa × işlem (görüntüleme, oluşturma, düzenleme, onaylama, Excel, belge, rapor) bazında, sunucu tarafında kontrol edilir.
+- Giriş güvenliği (`app/koruma.py`, `app/security.py`): 15 dakikada aynı adresten 5 yanlış denemede o kullanıcı için giriş bekletilir;
+  başarısız girişler İşlem Geçmişi'ne yazılır. Oturumlar veritabanında tutulur; çıkışta ve Kullanıcı ekranındaki "Açık oturumları kapat"
+  ile geçersiz olur. Yeni parolalar en az 12 karakterdir, eskiler geçerli kalır. Çerez https'te "Secure" olur, http'te olduğu gibi çalışır.
 - Çift kayıt engeli: tek kullanımlık form anahtarı + veritabanı kısıtları + buton kilidi. Eş zamanlı değişiklik: satır sürümü.
 - İşlem geçmişi, ürünler, teslimatlar, GKK kayıtları ve teknik revizyonlar veritabanı tetikleyicileriyle silinmeye/değiştirilmeye karşı korunur.
 - Faz 2 (SSH teknik servis) `app/models_servis.py`, `app/routes/servis.py` (iş emri, atama, ajanda, grafik) ve

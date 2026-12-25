@@ -2,15 +2,16 @@
 import hashlib
 import hmac
 import secrets
+from datetime import timedelta
 
 from fastapi import Depends, Request
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config
 from .db import get_db
-from .models import AuditLog, FormToken, User, UserPermission
+from .models import AuditLog, FormToken, User, UserPermission, UserSession, utcnow
 from .permissions import PermissionSet, PAGES
 from .utils import UserError, jdump
 
@@ -32,8 +33,32 @@ def verify_password(pw: str, stored: str) -> bool:
 
 
 def validate_password(pw: str):
-    if len(pw or "") < 8:
-        raise UserError("Parola en az 8 karakter olmalıdır.")
+    if len(pw or "") < config.MIN_PASSWORD:
+        raise UserError(f"Parola en az {config.MIN_PASSWORD} karakter olmalıdır.")
+
+
+# ------------------------------------------------------------------ oturum
+def _session_limit():
+    return utcnow() - timedelta(days=config.SESSION_MAX_DAYS)
+
+
+def open_session(db, request, user):
+    """Yeni oturum açar; çağıran commit eder."""
+    db.execute(delete(UserSession).where(UserSession.created_at < _session_limit()))
+    sid = secrets.token_urlsafe(32)
+    db.add(UserSession(token=sid, user_id=user.id))
+    request.session.clear()
+    request.session.update(uid=user.id, sid=sid, pwv=user.password_hash[-12:])
+
+
+def close_sessions(db, user_id, keep=None):
+    """Kullanıcının oturumlarını kapatır (keep: açık kalacak oturum). Çağıran commit eder."""
+    db.execute(delete(UserSession).where(UserSession.user_id == user_id, UserSession.token != (keep or "")))
+
+
+def session_valid(db, request, user):
+    row = db.get(UserSession, request.session.get("sid") or "")
+    return bool(row and row.user_id == user.id and row.created_at >= _session_limit())
 
 
 # ------------------------------------------------------------------ hatalar
@@ -148,7 +173,8 @@ def get_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
     if uid:
         user = db.get(User, uid)
         if user and (not user.is_active or not user.can_login
-                     or request.session.get("pwv") != user.password_hash[-12:]):
+                     or request.session.get("pwv") != user.password_hash[-12:]
+                     or not session_valid(db, request, user)):
             request.session.clear()
             user = None
     db.rollback()  # okuma işlemini kapat

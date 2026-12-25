@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from ..models import AuditLog, User, UserPermission
 from ..models_servis import ServiceDef, ServiceRegion
 from ..permissions import ACTION_ORDER, ACTIONS, PAGES, permission_tree
-from ..security import Ctx, Forbidden, hash_password, login_required, validate_password
+from ..security import Ctx, Forbidden, close_sessions, hash_password, login_required, validate_password
 from ..utils import UserError, clean, fmt_date, parse_date
 from ..web import C, Listing, R, badge, link, redirect, render
 from .common import get_or_404, read_form
@@ -63,7 +63,7 @@ def _form(ctx, u, perms, token, error=None, values=None):
     if u and u.id:
         logs = ctx.db.execute(select(AuditLog).where(AuditLog.entity_type == "user", AuditLog.entity_id == u.id,
                                                      AuditLog.action_type.in_(["YETKI_DEGISIKLIGI", "KULLANICI_DUZENLEME",
-                                                                               "KULLANICI_OLUSTURMA"]))
+                                                                               "KULLANICI_OLUSTURMA", "OTURUM_KAPATMA"]))
                               .order_by(AuditLog.id.desc()).limit(30)).scalars().all()
     return render(ctx, "user_form.html", title=("Yeni kullanıcı" if not (u and u.id) else f"{u.full_name} – kullanıcı ve yetkiler"),
                   u=u, perms=perms, tree=permission_tree(), action_order=ACTION_ORDER, token=token, error=error,
@@ -165,3 +165,19 @@ async def save_user(uid: str, ctx: Ctx = Depends(login_required)):
                    "kaldirilan": perm_labels(old_perms - new_perms)})
     db.commit()
     return redirect(f"/kullanicilar/{u.id}", ctx.request, "Kullanıcı ve yetkiler kaydedildi.")
+
+
+@router.post("/kullanicilar/{uid}/oturumlar")
+async def end_sessions(uid: int, ctx: Ctx = Depends(login_required)):
+    """Kaybolan telefon veya ayrılan personel: kullanıcının açık bütün oturumlarını kapatır."""
+    ctx.require("kullanicilar", "duzenle")
+    await read_form(ctx)
+    u = get_or_404(ctx.db, User, uid)
+    if u.is_admin and not ctx.user.is_admin:
+        raise Forbidden("Yönetici hesaplarını yalnızca yöneticiler düzenleyebilir.")
+    mine = u.id == ctx.user.id
+    close_sessions(ctx.db, u.id, keep=ctx.request.session.get("sid") if mine else None)
+    ctx.audit("OTURUM_KAPATMA", "user", u.id, u.username)
+    ctx.db.commit()
+    return redirect(f"/kullanicilar/{u.id}", ctx.request,
+                    "Bu cihaz dışındaki oturumlarınız kapatıldı." if mine else "Kullanıcının bütün oturumları kapatıldı.")

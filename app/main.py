@@ -8,13 +8,13 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, text
 from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.middleware.sessions import SessionMiddleware
 
 from . import config
 from .db import Base, SessionLocal, engine
+from .koruma import SchemeSessionMiddleware, SecurityHeadersMiddleware
 from .models import DB_TRIGGERS_SQLITE, AuditLog, User, UserPermission
 from .models_servis import seed_defs
-from .security import Ctx, DuplicateSubmit, Forbidden, NotLoggedIn, hash_password
+from .security import DuplicateSubmit, Forbidden, NotLoggedIn, get_ctx, hash_password
 from .utils import UserError
 from .web import redirect, render
 
@@ -104,8 +104,9 @@ def create_app():
     init_db()
     app = FastAPI(title="Depo, Gelen-Giden, GKK ve SSH Yönetim Sistemi", docs_url=None, redoc_url=None,
                   openapi_url=None)
-    app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="depo_oturum",
-                       max_age=config.SESSION_MAX_AGE, same_site="lax", https_only=False)
+    app.add_middleware(SchemeSessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="depo_oturum",
+                       max_age=config.SESSION_MAX_AGE, same_site="lax")
+    app.add_middleware(SecurityHeadersMiddleware)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     from .routes import (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh,
@@ -118,9 +119,7 @@ def create_app():
         return request.url.path.startswith("/api/") or "application/json" in request.headers.get("accept", "")
 
     def _ctx(request):
-        db = SessionLocal()
-        user = db.get(User, request.session.get("uid")) if request.session.get("uid") else None
-        return Ctx(request, db, user)
+        return get_ctx(request, SessionLocal())
 
     @app.exception_handler(NotLoggedIn)
     async def _nl(request: Request, exc):
