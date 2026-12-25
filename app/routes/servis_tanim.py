@@ -72,6 +72,7 @@ TABLES = {
     "cihazlar": defs("Cihazlar", "Cihaz", "srv.cihaz", "cihaz"),
     "markalar": defs("Markalar", "Marka", "srv.marka", "marka"),
     "departmanlar": defs("Departmanlar", "Departman", "srv.departman", "departman"),
+    "depolar": defs("Depo Tanımları", "Depo", "srv.depolar", "depo"),
     "dis-servisler": defs("Dış Servis Tanımları", "Dış servis", "srv.dis_servis", "dis_servis"),
     "haberler": dict(model=News, title="Haberler", one="Haber", page="srv.haber", sort="-tarih",
                      fields=[F("name", "Haber başlığı", req=True), F("note", "Haber", "area", True),

@@ -183,6 +183,7 @@ class ServiceLine(ActiveMixin, Base):
     discount: Mapped[object | None] = mapped_column(MONEY)  # yüzde
     amount: Mapped[object | None] = mapped_column(MONEY)
     currency: Mapped[str] = mapped_column(String(10), default="")
+    source_key: Mapped[str] = mapped_column(String(20), default="")  # parçanın düşüldüğü SSH stok yeri
     charge: Mapped[str] = mapped_column(String(20), default="")  # Ücretli / Garanti
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     creator = relationship("User")
@@ -234,6 +235,24 @@ class Expense(ActiveMixin, Base):
     order = relationship("ServiceOrder")
 
 
+class StockMove(TimestampMixin, Base):
+    """SSH parça stoğu hareketi (bkz. services/parca_stok.py). Silinmez; düzeltme ters hareketle yapılır."""
+    __tablename__ = "srv_stock_moves"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), nullable=False, index=True)
+    qty: Mapped[object] = mapped_column(QTY, nullable=False)
+    from_key: Mapped[str] = mapped_column(String(20), default="")
+    to_key: Mapped[str] = mapped_column(String(20), default="")
+    move_date: Mapped[object] = mapped_column(Date, nullable=False)
+    line_id: Mapped[int | None] = mapped_column(ForeignKey("srv_order_lines.id"))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    product = relationship("Product")
+    line = relationship("ServiceLine")
+    creator = relationship("User")
+
+
 # İlk kurulumda eklenen seçim listeleri (Fieldco'daki kullanımla aynı adlar); ekrandan değiştirilebilir.
 SEED = {
     "servis_durumu": [("İş Beklemede", "blue"), ("Planlama Yapıldı", "yellow"), ("İş Başlangıcı", "blue"),
@@ -249,6 +268,7 @@ SEED = {
     "ariza_tipi": [("Genel arıza", "gray")],
     "masraf_turu": [("Yol", "gray"), ("Konaklama", "gray"), ("Yemek", "gray"), ("Diğer", "gray")],
     "lokasyon_tipi": [("Merkez", "gray"), ("Şube", "gray"), ("Fabrika", "gray"), ("Depo", "gray")],
+    "depo": [("SSH Deposu", "gray")],
     "cihaz": [("Li-ion akü", "gray"), ("Redresör", "gray")],
     "marka": [("Solion", "gray")],
 }

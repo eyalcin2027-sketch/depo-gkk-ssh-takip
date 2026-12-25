@@ -1,4 +1,4 @@
-"""Gelen SSH servis ürünleri ve SSH takip ekranları (Faz 1: yalnızca takip)."""
+"""Gelen SSH servis ürünleri ve SSH takip ekranları."""
 import json
 
 from fastapi import APIRouter, Depends
@@ -223,7 +223,7 @@ def v_in(ctx: Ctx = Depends(login_required)):
     lst = Listing(ctx.request, stmt, RECEIPT_SORT, "tarih", RECEIPT_SEARCH, db=ctx.db)
     return render(ctx, "list.html", title="Gelen SSH Ürünleri", crumb="SSH – Satış Sonrası Hizmetler", tabs=_tabs(ctx),
                   tab_active="ssh.gelen", lst=lst, cols=RECEIPT_COLS, rows=receipt_rows(lst.items), date_filter=True,
-                  intro="Fabrikada bulunan (depoda veya SSH personelinde) SSH ürünleri. Faz 1'de yalnızca takip amaçlıdır.",
+                  intro="Fabrikada bulunan (depoda veya SSH personelinde) SSH ürünleri. İşleme alınmayanlar Servis Listesi'nde bekler.",
                   search_ph="Ürün kodu, model, seri no, gönderen")
 
 
@@ -272,7 +272,7 @@ def v_material(ctx: Ctx = Depends(login_required)):
                   tabs=_tabs(ctx), tab_active="ssh.malzeme", lst=lst, rows=rows, date_filter=True,
                   cols=[C("Gönderim no"), C("Gönderim tarihi", "tarih"), C("SSH personeli"), C("Stok kodu"), C("Ürün adı"),
                         C("Miktar", num=True), C("Gönderim şekli")], search_ph="Stok kodu, ürün",
-                  intro="Faz 1'de yalnızca gönderim kayıtları tutulur. Personel üzerindeki stok ve tüketim takibi Faz 2'dedir.")
+                  intro="Gönderilen malzeme personelin SSH parça stoğuna eklenir; güncel miktarlar Depo (SSH Parça Stoğu) sayfasındadır.")
 
 
 @router.get("/ssh/gecmis")

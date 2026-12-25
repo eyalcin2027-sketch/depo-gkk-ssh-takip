@@ -3,11 +3,12 @@ from datetime import date, timedelta
 
 import pytest
 
-from tests.test_senaryolar import O, Web, flash, one, q  # ortam değişkenlerini de ayarlar
+from tests.test_senaryolar import O, Web, db, flash, one, q  # ortam değişkenlerini de ayarlar
 from app.models import AuditLog, Customer, Product, SshReceipt, User
 from app.models_servis import CustomerLocation, Machine, Maintenance, ServiceDef, ServiceLine, ServiceOrder
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
+from app.services.parca_stok import balance
 
 T = date.today()
 S = {}
@@ -264,9 +265,56 @@ def test_tek_urun_listesi_ve_parca_fiyati(w):
     assert p2.name.endswith("YENİ") and p2.brand == "Solion" and float(p2.sell_price) == 35.5
     page = f"/ssh/servis/{S['o']}?sekme=maliyet"
     w.post(f"/ssh/servis/{S['o']}/satir", data={"form_token": w.token(page), "kind": "PARCA", "stock_code": f"{p2.stock_code} – {p2.name}",
-                                               "qty": "2", "currency": "TRY", "charge": "Ücretli"})
+                                               "qty": "2", "source": "yok", "currency": "TRY", "charge": "Ücretli"})
     x = q(ServiceLine, ServiceLine.stock_code == p2.stock_code)[-1]
     assert float(x.amount) == 71 and x.currency == "USD"
+
+
+def test_ssh_parca_stogu(w):
+    p = q(Product, Product.is_active.is_(True))[0]
+    depot, staff = f"D:{d('depo', 'SSH Deposu')}", f"P:{S['u']}"
+
+    def bal(place):
+        s = db()
+        try:
+            return float(balance(s, place, p.id))
+        finally:
+            s.close()
+
+    def mv(**data):
+        url = "/ssh/stok/yeni"
+        return w.post(url, data={"form_token": w.token(url), "stock_code": p.stock_code, "move_date": T.isoformat(), **data})
+
+    assert "yeterli" in mv(kind="CIKIS", from_key=depot, qty="1", note="x").text
+    mv(kind="DEVIR", to_key=depot, qty="10")
+    mv(kind="TRANSFER", from_key=depot, to_key=staff, qty="4")
+    assert "aynı olamaz" in mv(kind="TRANSFER", from_key=depot, to_key=depot, qty="1").text
+    assert "zorunludur" in mv(kind="CIKIS", from_key=depot, qty="1").text
+    assert bal(depot) == 6 and bal(staff) == 4
+    # depo personele malzeme gönderince personelin stoğu artar
+    url = "/giden/malzeme/yeni"
+    w.post(url, data={"form_token": w.token(url), "personel": S["u"], "gonderim_tarihi": T.isoformat(), "gonderim_sekli": "Kargo",
+                      "kod_0": p.stock_code, "miktar_0": "3", "birim_0": "Adet"})
+    assert bal(staff) == 7
+    # iş emrinde kullanılan parça düşer; satır kaldırılınca geri döner
+    oid = S["o"]
+    page = f"/ssh/servis/{oid}?sekme=maliyet"
+
+    def use(qty):
+        return w.post(f"/ssh/servis/{oid}/satir", data={"form_token": w.token(page), "kind": "PARCA", "stock_code": p.stock_code, "qty": qty,
+                                                       "price": "1", "currency": "USD", "charge": "Ücretli", "source": staff})
+
+    n = len(q(ServiceLine))
+    assert "yeterli" in use("8").text and len(q(ServiceLine)) == n
+    use("5")
+    assert bal(staff) == 2
+    x = q(ServiceLine, ServiceLine.source_key == staff)[-1]
+    for _ in range(2):  # iki kez basılsa da bir kez geri döner
+        w.post(f"/ssh/servis/{oid}/satir/{x.id}/kaldir")
+    assert bal(staff) == 7
+    page = w.c.get(f"/ssh/stok?yer={staff}").text
+    assert p.stock_code in page and "Servis Personeli" in page
+    assert "İş emrinden geri alma" in w.c.get("/ssh/stok/islemler").text
 
 
 def test_mesai_masraf_ve_tanim_kurallari(w):

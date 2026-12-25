@@ -87,9 +87,14 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
 - Çift kayıt engeli: tek kullanımlık form anahtarı + veritabanı kısıtları + buton kilidi. Eş zamanlı değişiklik: satır sürümü.
 - İşlem geçmişi, ürünler, teslimatlar, GKK kayıtları ve teknik revizyonlar veritabanı tetikleyicileriyle silinmeye/değiştirilmeye karşı korunur.
 - Faz 2 (SSH teknik servis) `app/models_servis.py`, `app/routes/servis.py` (iş emri, atama, ajanda, grafik) ve
-  `app/routes/servis_tanim.py` (tek yapıdan beslenen liste + form ekranları) içindedir. Yeni tablolar ve müşteri
-  tablosuna yeni (boş) sütunlar ekler; mevcut kayıtlar korunur. Müşteriler tek listededir (Emine kararı). Yeni sayfaların yetkileri yönetici dışındaki kullanıcılara ayrıca verilmelidir.
-- Personel stokları ve mevcut ekranlarla çakışan Fieldco sekmeleri (depo/stok, sipariş, dokümanlar, raporlar vb.) henüz eklenmedi.
+  `app/routes/servis_tanim.py` (tek yapıdan beslenen liste + form ekranları) içindedir. Yeni tablolar ve müşteri,
+  ürün, SSH kabul tablolarına yeni (boş) sütunlar ekler; mevcut kayıtlar korunur. Müşteriler tek listededir (Emine kararı). Yeni sayfaların yetkileri yönetici dışındaki kullanıcılara ayrıca verilmelidir.
+- SSH akışı (Emine kararı): depo kabul eder → Servis Listesi "İşleme Alınacaklar" → SSH işleme alınca iş emri açılır → "Sevke hazır" →
+  depo gönderince iş emri kendiliğinden kapanır. İşleme alınmış ürün sevke hazır olmadan gönderilemez.
+- SSH parça stoğu (`app/services/parca_stok.py`) yalnızca SSH deposu ve SSH personelinin üzerindeki parçaları tutar; ana stok ERP'dedir.
+  Malzeme gönderimi personelin stoğunu artırır, iş emrinde kullanılan parça azaltır. Eski gönderimler stoğa eklenmez, "Devir" ile girilir.
+- Yedek parça bilgileri (fiyat, marka vb.) Ürün Tanımları'ndadır; ürün Excel'i bu alanlara dokunmaz.
+- Sipariş, dokümanlar, servis raporları ve personel alanları henüz eklenmedi.
 
 ## Klasör yapısı
 

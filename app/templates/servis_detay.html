@@ -62,7 +62,7 @@
 
 {% elif tab == 'maliyet' %}
 <div class="table-wrap"><table class="tbl"><thead><tr><th>Açıklama</th><th>Stok kodu</th><th>İşçilik / Parça</th><th>Servis tipi</th><th class="num">Birim fiyat</th><th class="num">Miktar</th><th class="num">İskonto %</th><th class="num">Tutar</th><th class="no-print">İşlem</th></tr></thead><tbody>
-{% for x in lines if x.kind in COST %}<tr><td data-label="Açıklama">{{ x.text }}</td><td data-label="Stok kodu">{{ x.stock_code or '—' }}</td><td data-label="Tür">{{ COST[x.kind] }}</td><td data-label="Servis tipi">{{ x.charge }}</td><td data-label="Birim fiyat" class="num">{{ x.price|money }}</td><td data-label="Miktar" class="num">{{ x.qty|num }}</td><td data-label="İskonto %" class="num">{{ x.discount|num }}</td><td data-label="Tutar" class="num">{{ x.amount|money(x.currency) }}</td><td data-label="İşlem" class="no-print">{{ remove(x) }}</td></tr>
+{% for x in lines if x.kind in COST %}<tr><td data-label="Açıklama">{{ x.text }}</td><td data-label="Stok kodu">{{ x.stock_code or '—' }}{% if x.source_key %}<br><small class="muted">{{ place_names.get(x.source_key, '') }}</small>{% endif %}</td><td data-label="Tür">{{ COST[x.kind] }}</td><td data-label="Servis tipi">{{ x.charge }}</td><td data-label="Birim fiyat" class="num">{{ x.price|money }}</td><td data-label="Miktar" class="num">{{ x.qty|num }}</td><td data-label="İskonto %" class="num">{{ x.discount|num }}</td><td data-label="Tutar" class="num">{{ x.amount|money(x.currency) }}</td><td data-label="İşlem" class="no-print">{{ remove(x) }}</td></tr>
 {% else %}<tr class="empty"><td colspan="9">Maliyet kalemi yok.</td></tr>{% endfor %}</tbody></table></div>
 <p><b>Ücretli toplam:</b> {{ total or '—' }}</p>
 {% if can_edit %}<form method="post" action="/ssh/servis/{{ o.id }}/satir" class="panel form">{{ m.hidden(ctx, token) }}
@@ -75,6 +75,7 @@
   {{ m.field("Miktar / saat / km", "qty", "1", required=True, attrs='inputmode="decimal"') }}
   {{ m.field("Birim fiyat", "price", attrs='inputmode="decimal"', help="Parçada boş bırakılırsa ürün listesindeki satış fiyatı alınır.") }}
   {{ m.field("İskonto %", "discount", attrs='inputmode="decimal"') }}
+  {{ m.select("Parça nereden kullanıldı", "source", places + [("yok", "Stoktan düşme")], "P:%d" % o.staff_id if o.staff_id else '', help="Stok kodu seçilen parçalarda SSH stoğundan düşülür.") }}
   {{ m.select("Para birimi", "currency", currencies, currencies[0], required=True, blank="") }}
   {{ m.select("Servis tipi", "charge", CHARGE, "Ücretli", required=True, blank="", help="Garanti kalemleri ücretli toplama eklenmez.") }}</div>
   <div class="form-actions"><button class="btn btn-primary">Ekle</button></div></form>{% endif %}

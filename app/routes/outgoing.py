@@ -9,6 +9,7 @@ from ..security import Ctx, Forbidden, login_required
 from ..utils import (UserError, clean, compute_total, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, parse_date,
                      parse_decimal, rec_no, today_local)
 from ..web import C, Listing, R, badge, date_range, link, redirect, render
+from ..services.parca_stok import move, to_product_unit
 from .common import check_choice, choices, get_or_404, read_form
 from .returns import active_product
 from .servis import close_after_shipment
@@ -183,6 +184,7 @@ async def mat_create(ctx: Ctx = Depends(login_required)):
         db.flush()
         seen = set()
         lines = []
+        no_stock = []
         for n, it in enumerate(raw_items, 1):
             try:
                 p = active_product(db, it["kod"])
@@ -198,6 +200,11 @@ async def mat_create(ctx: Ctx = Depends(login_required)):
             db.add(MaterialShipmentItem(shipment_id=ms.id, product_id=p.id, stock_code=p.stock_code,
                                         product_name=p.name, qty=qty, unit=unit))
             lines.append({"stok_kodu": p.stock_code, "miktar": qty, "birim": unit})
+            stock_qty = to_product_unit(db, p, qty, unit)  # parça personelin SSH stoğuna eklenir
+            if stock_qty is None:
+                no_stock.append(f"{p.stock_code} ({unit} → {p.unit})")
+            else:
+                move(db, ctx.user.id, "MALZEME", p, stock_qty, dst=f"P:{staff.id}", date=ship_date, note=rec_no("MLZ", ms.id))
         db.flush()
     except UserError as e:
         db.rollback()
@@ -205,7 +212,9 @@ async def mat_create(ctx: Ctx = Depends(login_required)):
     ctx.audit("URUN_GONDERIMI", "material_shipment", ms.id, rec_no("MLZ", ms.id), None,
               {"kategori": "SSH personeline malzeme", "personel": staff.full_name, "tarih": ship_date, "kalemler": lines})
     db.commit()
-    return redirect(f"/giden/malzeme/{ms.id}", ctx.request, f"Malzeme gönderimi {rec_no('MLZ', ms.id)} kaydedildi.")
+    return redirect(f"/giden/malzeme/{ms.id}", ctx.request, f"Malzeme gönderimi {rec_no('MLZ', ms.id)} kaydedildi."
+                    + (f" Birimi çevrilemediği için SSH stoğuna eklenmeyenler: {', '.join(no_stock)}. Stok İşlemleri'nden elle girin."
+                       if no_stock else ""), "warning" if no_stock else "success")
 
 
 @router.get("/giden/malzeme/kayitlar")

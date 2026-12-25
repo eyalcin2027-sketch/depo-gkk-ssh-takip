@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
 from ..files import attach_photos, photos_of
-from ..models import AuditLog, Customer, SshReceipt, User, utcnow
+from ..models import AuditLog, Customer, Product, SshReceipt, User, utcnow
 from ..models_servis import (Accessory, Fault, Labor, Machine, Maintenance, News, ServiceDef, ServiceLine, ServiceOrder,
                              ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
@@ -16,6 +16,7 @@ from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, get_setti
                      parse_decimal, rec_no, today_local)
 from ..web import C, Listing, R, date_range, link, redirect, render
 from .common import check_choice, get_or_404, read_form
+from ..services.parca_stok import move, places
 from .audit_log import ACTION_LABELS
 from .returns import active_product
 from .servis_tanim import fmt_local, options, order_no, parse_dt, pick
@@ -281,6 +282,7 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
                   faults=names(Fault), accessories=names(Accessory), labors=names(Labor), vehicles=names(Vehicle), done=done,
                   status=status_badge(o), total=totals(o), currencies=get_setting(db, "para_birimleri"), other=other,
                   files=photos_of(db, "srv_order", oid, None),
+                  places=places(db), place_names=dict(places(db, only_active=False)),
                   accept_files=[f for r in o.receipts for f in ([r.label_photo] if r.label_photo else []) + photos_of(db, "ssh_receipt", r.id)],
                   in_factory=_in_factory(o), all_ready=all(r.ready_at for r in _in_factory(o)), fmt_local=fmt_local, token=ctx.new_form_token(),
                   audit_text=audit_text, audit_label=lambda t: ACTION_LABELS.get(t, t),
@@ -443,12 +445,13 @@ async def line_add(oid: int, ctx: Ctx = Depends(login_required)):
         o = _open_order(db, oid)
         if kind not in COST and kind not in LINE_KINDS:
             raise UserError("Geçersiz satır türü.")
+        part = None
         x = ServiceLine(order_id=o.id, kind=kind, text=clean(form.get("text"), 2000), created_by=ctx.user.id)
         if kind in COST:
             price, currency = form.get("price"), form.get("currency")
             code = clean(form.get("stock_code"), 700)
             if kind == "PARCA" and code:
-                p = active_product(db, code)
+                p = part = active_product(db, code)
                 x.stock_code, x.text = p.stock_code, x.text or p.name
                 if not (form.get("price") or "").strip() and p.sell_price is not None:  # fiyat ürün listesinden
                     price, currency = p.sell_price, p.currency
@@ -464,6 +467,11 @@ async def line_add(oid: int, ctx: Ctx = Depends(login_required)):
             raise UserError("Açıklama zorunludur.")
         db.add(x)
         db.flush()
+        if part and form.get("source") != "yok":
+            x.source_key = form.get("source") or (f"P:{o.staff_id}" if o.staff_id else "")
+            if x.source_key not in dict(places(db)):
+                raise UserError("Parçanın hangi stoktan kullanıldığını seçin (veya \"Stoktan düşme\").")
+            move(db, ctx.user.id, "IS_EMRI", part, x.qty, src=x.source_key, date=today_local(), line_id=x.id)
     except UserError as e:
         db.rollback()
         return redirect(url, ctx.request, str(e), "error")
@@ -489,6 +497,9 @@ async def line_remove(oid: int, lid: int, ctx: Ctx = Depends(login_required)):
         return redirect(f"/ssh/servis/{oid}", ctx.request, str(e), "error")
     tab = "maliyet" if x.kind in COST else LINE_KINDS[x.kind][0]
     if x.is_active:
+        if x.source_key:  # stoktan düşülen parça alındığı yere geri döner
+            move(db, ctx.user.id, "IS_EMRI_IADE", db.execute(select(Product).where(Product.stock_code == x.stock_code)).scalar_one(),
+                 x.qty, dst=x.source_key, date=today_local(), line_id=x.id)
         x.is_active = False  # kayıt silinmez, işlem geçmişinde kalır
         ctx.audit("SERVIS_SATIR_KALDIRMA", "srv_order", o.id, order_no(o), {"aciklama": x.text, "tutar": x.amount}, None)
         db.commit()

@@ -32,7 +32,7 @@ def active_product(db, code):
 
 @router.get("/api/urunler")
 def product_search(ctx: Ctx = Depends(login_required)):
-    ctx.require_any([("gelen.iade", "olustur"), ("giden.malzeme", "olustur"), ("srv.servis", "duzenle")])
+    ctx.require_any([("gelen.iade", "olustur"), ("giden.malzeme", "olustur"), ("srv.servis", "duzenle"), ("srv.stok", "olustur")])
     q = (ctx.request.query_params.get("q") or "").strip()
     stmt = select(Product).where(Product.is_active.is_(True))
     if q:
