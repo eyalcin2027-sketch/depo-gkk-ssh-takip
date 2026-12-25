@@ -28,9 +28,20 @@ class Page:
 
 @dataclass
 class Group:
+    """Menüdeki birim. plain: açılmayan tek bağlantı; fold: alt başlıkları da açılır kapanır (uzun birimler)."""
     key: str
     title: str
     pages: list
+    plain: bool = False
+    fold: bool = False
+
+    @staticmethod
+    def sections(pages):
+        """[(alt başlık, sayfalar)], menüdeki sırayla."""
+        out = {}
+        for p in pages:
+            out.setdefault(p.section, []).append(p)
+        return list(out.items())
 
 
 V = ["goruntule"]
@@ -58,65 +69,66 @@ REPORTS = [
     ("excel_gecmisi", "Excel yükleme geçmişi"),
 ]
 
+def _t(section, *rows):
+    """Tek yapıdan beslenen servis sayfaları: (anahtar, başlık, adres kısmı)."""
+    return [Page(k, t, f"/ssh/t/{u}", CRUD, section) for k, t, u in rows]
+
+
+# Menü fabrikadaki birimlere göre bölünür: her sayfa, işi yapan birimin altındadır (Emine isteği, 2026-12-25).
 MENU = [
-    Group("gelen", "Gelen Ürünler", [
+    Group("genel", "Genel", [Page("panel", "Ana Panel", "/", V)], plain=True),
+    Group("depo", "Depo", [
         Page("gelen.satinalma", "Satın Alma Ürünleri", "/gelen/satinalma",
-             ["goruntule", "olustur", "duzenle", "onayla", "excel", "belge"]),
-        Page("gelen.iade", "İade Ürünleri", "/gelen/iade", ["goruntule", "olustur", "duzenle", "onayla", "belge"]),
-        Page("gkk.bekleyen", "Kontrol Bekleyen Ürünler", "/gkk/bekleyen", ["goruntule", "onayla", "belge"],
-             section="GKK – Girdi Kalite Kontrol"),
-        Page("gkk.kabul", "Kabul Edilen Ürünler", "/gkk/kabul", V, section="GKK – Girdi Kalite Kontrol"),
-        Page("gkk.kismi", "Kısmi Kabul Edilen Ürünler", "/gkk/kismi", V, section="GKK – Girdi Kalite Kontrol"),
-        Page("gkk.ret", "Reddedilen Ürünler", "/gkk/ret", ["goruntule", "duzenle"], section="GKK – Girdi Kalite Kontrol"),
-        Page("gkk.gecmis", "Geçmiş Kontrol Kayıtları", "/gkk/gecmis", V, section="GKK – Girdi Kalite Kontrol"),
-    ]),
-    Group("giden", "Giden Ürünler", [
-        Page("giden.atik", "Atık Gönderimi", "/giden/atik", ["goruntule", "olustur", "duzenle", "belge"]),
-        Page("giden.hurda", "Hurda Gönderimi", "/giden/hurda", ["goruntule", "olustur", "duzenle", "belge"]),
-    ]),
-    Group("ssh", "SSH – Satış Sonrası Hizmetler", [
-        Page("gelen.ssh", "SSH Ürün Kabulü (Gelen)", "/gelen/ssh", ["goruntule", "olustur", "duzenle", "belge"],
-             section="Gelen"),
-        Page("ssh.gelen", "Gelen SSH Ürünleri", "/ssh/gelen", V, section="Gelen"),
-        Page("giden.ssh", "SSH Ürün Gönderimi (Giden)", "/giden/ssh", ["goruntule", "olustur", "duzenle"],
-             section="Giden"),
-        Page("ssh.gonderilen", "Gönderilen SSH Ürünleri", "/ssh/gonderilen", V, section="Giden"),
+             ["goruntule", "olustur", "duzenle", "onayla", "excel", "belge"], "Gelen ürünler"),
+        Page("gelen.iade", "İade Ürünleri", "/gelen/iade", ["goruntule", "olustur", "duzenle", "onayla", "belge"], "Gelen ürünler"),
+        Page("giden.atik", "Atık Gönderimi", "/giden/atik", ["goruntule", "olustur", "duzenle", "belge"], "Giden ürünler"),
+        Page("giden.hurda", "Hurda Gönderimi", "/giden/hurda", ["goruntule", "olustur", "duzenle", "belge"], "Giden ürünler"),
+        Page("gelen.ssh", "SSH Ürün Kabulü (Gelen)", "/gelen/ssh", ["goruntule", "olustur", "duzenle", "belge"], "SSH giriş ve çıkışı"),
+        Page("giden.ssh", "SSH Ürün Gönderimi (Giden)", "/giden/ssh", ["goruntule", "olustur", "duzenle"], "SSH giriş ve çıkışı"),
         Page("giden.malzeme", "SSH Personeline Malzeme Gönderimi", "/giden/malzeme", ["goruntule", "olustur", "duzenle"],
-             section="Giden"),
-        Page("ssh.malzeme", "SSH Personeline Gönderilen Malzemeler", "/ssh/malzeme", V, section="Giden"),
-        Page("ssh.gecmis", "SSH Geçmiş Kayıtlar", "/ssh/gecmis", V, section="Geçmiş"),
-        Page("srv.servis", "Servis Listesi ve İş Emri", "/ssh/servis", ["goruntule", "olustur", "duzenle", "onayla", "belge"],
-             section="Teknik Servis"),
-        Page("srv.atama", "Personel Atama", "/ssh/atama", ["goruntule", "duzenle"], section="Teknik Servis"),
-        Page("srv.ajanda", "Ajanda", "/ssh/ajanda", V, section="Teknik Servis"),
-        *[Page(k, t, f"/ssh/t/{u}", CRUD, section="Teknik Servis") for k, t, u in (
-            ("srv.urun", "Müşteri Ürünleri", "musteri-urunleri"),
-            ("srv.dokuman", "Servis Dokümanları", "servis-dokumanlari"))],
-        Page("srv.ekip", "Ekip Takip", "/ssh/ekip", V, section="Teknik Servis"),
-        Page("srv.istek", "Parça İstekleri", "/ssh/istek", ["goruntule", "olustur", "onayla"], section="Teknik Servis"),
-        Page("srv.depo", "Depo (SSH Parça Stoğu)", "/ssh/stok", V, section="Teknik Servis"),
-        Page("srv.stok", "Stok İşlemleri", "/ssh/stok/islemler", ["goruntule", "olustur"], section="Teknik Servis"),
-        Page("srv.grafik", "Servis Grafikleri", "/ssh/grafikler", V, section="Teknik Servis"),
-        *[Page(k, t, f"/ssh/t/{u}", CRUD, section="Servis Tanımları") for k, t, u in (
-            ("srv.tanimlar", "Tanım Listeleri", "tanim-listeleri"), ("srv.lokasyon", "Müşteri Lokasyonları", "lokasyonlar"),
-            ("srv.bolge", "Servisler (Bölgeler)", "servisler"), ("srv.iscilik", "İşçilikler", "iscilikler"),
-            ("srv.yol", "Yol Ücretleri", "yol-ucretleri"), ("srv.ariza", "Arızalar", "arizalar"),
-            ("srv.yapilan", "Yapılanlar Tanımları", "yapilanlar"), ("srv.aksesuar", "Aksesuarlar", "aksesuarlar"),
-            ("srv.cihaz", "Cihazlar", "cihazlar"), ("srv.marka", "Markalar", "markalar"),
-            ("srv.departman", "Departmanlar", "departmanlar"), ("srv.depolar", "Depo Tanımları", "depolar"), ("srv.dis_servis", "Dış Servis Tanımları", "dis-servisler"),
-            ("srv.kontrol", "Kontrol Listesi", "kontrol-listesi"), ("srv.patlak", "Patlak Tanımları", "patlaklar"),
-            ("srv.doviz", "Döviz Kurları", "doviz"), ("srv.haber", "Haberler", "haberler"))],
-        Page("srv.aktar", "Fieldco Kayıtlarını Aktar", "/ssh/aktar", ["goruntule", "excel"], section="Servis Tanımları"),
-        Page("srv.birlestir", "Müşteri Birleştir", "/ssh/musteri-birlestir", ["goruntule", "onayla"], section="Servis Tanımları"),
+             "SSH giriş ve çıkışı"),
     ]),
-    Group("yardimci", "Yardımcı Menüler", [
-        Page("panel", "Ana Panel", "/", V),
+    Group("kalite", "Kalite (GKK)", [
+        Page("gkk.bekleyen", "Kontrol Bekleyen Ürünler", "/gkk/bekleyen", ["goruntule", "onayla", "belge"]),
+        Page("gkk.kabul", "Kabul Edilen Ürünler", "/gkk/kabul", V),
+        Page("gkk.kismi", "Kısmi Kabul Edilen Ürünler", "/gkk/kismi", V),
+        Page("gkk.ret", "Reddedilen Ürünler", "/gkk/ret", ["goruntule", "duzenle"]),
+        Page("gkk.gecmis", "Geçmiş Kontrol Kayıtları", "/gkk/gecmis", V),
+    ]),
+    Group("ssh", "SSH – Satış Sonrası", [
+        Page("srv.servis", "Servis Listesi ve İş Emri", "/ssh/servis", ["goruntule", "olustur", "duzenle", "onayla", "belge"], "Servis işleri"),
+        Page("srv.atama", "Personel Atama", "/ssh/atama", ["goruntule", "duzenle"], "Servis işleri"),
+        Page("srv.ajanda", "Ajanda", "/ssh/ajanda", V, "Servis işleri"),
+        Page("srv.ekip", "Ekip Takip", "/ssh/ekip", V, "Servis işleri"),
+        Page("srv.grafik", "Servis Grafikleri", "/ssh/grafikler", V, "Servis işleri"),
+        Page("ssh.gelen", "Gelen SSH Ürünleri", "/ssh/gelen", V, "SSH ürün kayıtları"),
+        Page("ssh.gonderilen", "Gönderilen SSH Ürünleri", "/ssh/gonderilen", V, "SSH ürün kayıtları"),
+        Page("ssh.malzeme", "SSH Personeline Gönderilen Malzemeler", "/ssh/malzeme", V, "SSH ürün kayıtları"),
+        Page("ssh.gecmis", "SSH Geçmiş Kayıtlar", "/ssh/gecmis", V, "SSH ürün kayıtları"),
+        Page("srv.istek", "Parça İstekleri", "/ssh/istek", ["goruntule", "olustur", "onayla"], "Parça ve stok"),
+        Page("srv.depo", "Depo (SSH Parça Stoğu)", "/ssh/stok", V, "Parça ve stok"),
+        Page("srv.stok", "Stok İşlemleri", "/ssh/stok/islemler", ["goruntule", "olustur"], "Parça ve stok"),
+        *_t("Müşteri ve doküman", ("srv.urun", "Müşteri Ürünleri", "musteri-urunleri"), ("srv.lokasyon", "Müşteri Lokasyonları", "lokasyonlar"),
+            ("srv.dokuman", "Servis Dokümanları", "servis-dokumanlari")),
+        Page("srv.birlestir", "Müşteri Birleştir", "/ssh/musteri-birlestir", ["goruntule", "onayla"], "Müşteri ve doküman"),
+        *_t("Servis tanımları", ("srv.tanimlar", "Tanım Listeleri", "tanim-listeleri"), ("srv.bolge", "Servisler (Bölgeler)", "servisler"),
+            ("srv.iscilik", "İşçilikler", "iscilikler"), ("srv.yol", "Yol Ücretleri", "yol-ucretleri"), ("srv.doviz", "Döviz Kurları", "doviz"),
+            ("srv.ariza", "Arızalar", "arizalar"), ("srv.yapilan", "Yapılanlar Tanımları", "yapilanlar"),
+            ("srv.kontrol", "Kontrol Listesi", "kontrol-listesi"), ("srv.cihaz", "Cihazlar", "cihazlar"), ("srv.marka", "Markalar", "markalar"),
+            ("srv.aksesuar", "Aksesuarlar", "aksesuarlar"), ("srv.patlak", "Patlak Tanımları", "patlaklar"),
+            ("srv.depolar", "Depo Tanımları", "depolar"), ("srv.dis_servis", "Dış Servis Tanımları", "dis-servisler"),
+            ("srv.departman", "Departmanlar", "departmanlar"), ("srv.haber", "Haberler", "haberler")),
+        Page("srv.aktar", "Fieldco Kayıtlarını Aktar", "/ssh/aktar", ["goruntule", "excel"], "Servis tanımları"),
+    ], fold=True),
+    Group("ortak", "Ortak Tanımlar", [
         Page("urunler", "Ürün Tanımları", "/tanimlar/urunler", ["goruntule", "duzenle"]),
         Page("musteriler", "Müşteri Tanımları", "/tanimlar/musteriler", ["goruntule", "olustur", "duzenle"]),
         Page("atik_turleri", "Atık Türleri", "/tanimlar/atik-turleri", ["goruntule", "olustur", "duzenle"]),
         Page("hurda_turleri", "Hurda Türleri", "/tanimlar/hurda-turleri", ["goruntule", "olustur", "duzenle"]),
         Page("excel", "Excel Yükleme ve Güncelleme", "/excel", ["goruntule", "excel"]),
         Page("dokuman", "Teknik Doküman Yönetimi", "/dokuman", ["goruntule", "onayla", "belge"]),
+    ]),
+    Group("yonetim", "Yönetim ve Raporlar", [
         Page("raporlar", "Raporlar", "/raporlar", V),
         Page("kullanicilar", "Kullanıcı ve Yetki Yönetimi", "/kullanicilar", ["goruntule", "olustur", "duzenle"]),
         Page("islem_gecmisi", "İşlem Geçmişi", "/islem-gecmisi", ["goruntule", "rapor"]),

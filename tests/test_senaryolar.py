@@ -902,10 +902,17 @@ def test_menu_ve_uygulama_adi(admin):
     page = admin.c.get("/").text
     assert "Gelen-Giden Ürün Takip Sistemi" in page and "solion-logo.png" in page
     nav = page[page.index("<nav>"):page.index("</nav>")]
-    gelen = nav[nav.index('data-nav-group="gelen"'):nav.index('data-nav-group="giden"')]
-    ssh = nav[nav.index('data-nav-group="ssh"'):nav.index('data-nav-group="yardimci"')]
-    assert "/gkk/bekleyen" in gelen and "/gelen/satinalma" in gelen and "/gelen/ssh" not in gelen
-    assert "/gelen/ssh" in ssh and "/giden/ssh" in ssh and "/giden/malzeme" in ssh
+    keys = ["depo", "kalite", "ssh", "ortak", "yonetim"]  # birimler
+    at = [nav.index(f'data-nav-group="{k}"') for k in keys] + [len(nav)]
+    assert at == sorted(at)
+    part = {k: nav[at[i]:at[i + 1]] for i, k in enumerate(keys)}
+    for k, urls in {"depo": ["/gelen/satinalma", "/giden/hurda", "/gelen/ssh", "/giden/ssh", "/giden/malzeme"], "kalite": ["/gkk/bekleyen"],
+                    "ssh": ["/ssh/servis", "/ssh/gelen", "/ssh/istek"], "ortak": ["/tanimlar/urunler"], "yonetim": ["/raporlar"]}.items():
+        for u in urls:
+            assert [x for x in keys if f'href="{u}"' in part[x]] == [k], u
+    # açık sayfanın birimi ve alt bölümü açık gelir, diğerleri kapalıdır
+    page = admin.c.get("/ssh/istek").text
+    assert re.findall(r'data-nav-group="([^"]+)" open', page) == ["ssh", "ssh/Parça ve stok"]
     assert "<details" in nav
     assert "Solion Gelen-Giden Ürün Takip Sistemi" in TestClient(app).get("/giris").text
 

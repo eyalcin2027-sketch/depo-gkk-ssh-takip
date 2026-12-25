@@ -380,10 +380,24 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
   try { side.scrollTop = Number(sessionStorage.getItem(POS)) || 0; } catch (e) {}
   const act = side.querySelector("a.active");
   if (act) {
+    // Tıklanan bağlantı ekranda aynı yükseklikte kalır (üstündeki bir bölüm kapanmış olsa bile)
+    try {
+      const [url, top] = JSON.parse(sessionStorage.getItem("menu-tik") || "[]");
+      if (url === act.getAttribute("href")) {
+        const gap = () => act.getBoundingClientRect().top - top;
+        side.scrollTop += gap();
+        if (gap() > 1) { side.firstElementChild.style.paddingBottom = Math.ceil(gap()) + "px"; side.scrollTop += gap(); }  // menü kısaldıysa
+      }
+      sessionStorage.removeItem("menu-tik");
+    } catch (e) {}
     const a = act.getBoundingClientRect(), b = side.getBoundingClientRect();
     if (a.top < b.top) side.scrollTop -= b.top - a.top + 8;
     else if (a.bottom > b.bottom) side.scrollTop += a.bottom - b.bottom + 8;
   }
+  side.addEventListener("click", e => {
+    const a = e.target.closest("a");
+    if (a) try { sessionStorage.setItem("menu-tik", JSON.stringify([a.getAttribute("href"), a.getBoundingClientRect().top])); } catch (e) {}
+  });
   window.addEventListener("pagehide", () => {
     try { sessionStorage.setItem(POS, side.scrollTop); } catch (e) {}
   });
