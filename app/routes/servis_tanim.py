@@ -1,4 +1,4 @@
-"""SSH teknik servis: tek yapıdan beslenen liste + form ekranları (tanımlar, bakım, mesai, masraf ...).
+"""SSH teknik servis: tek yapıdan beslenen liste + form ekranları (tanımlar, müşteri ürünleri, dokümanlar ...).
 
 Yeni bir sekme eklemek için TABLES sözlüğüne bir kayıt ve permissions.py'ye bir sayfa eklemek yeterlidir.
 """
@@ -10,8 +10,8 @@ from sqlalchemy.exc import IntegrityError
 
 from ..files import attach_pending
 from ..models import Customer, User
-from ..models_servis import (Accessory, ChecklistQuestion, CustomerLocation, ExchangeRate, Expense, Fault, Labor, Machine, Maintenance,
-                             News, PartDiagram, ServiceDef, ServiceDocument, ServiceOrder, ServiceRegion, Vehicle, WorkLog)
+from ..models_servis import (Accessory, ChecklistQuestion, CustomerLocation, ExchangeRate, Fault, Labor, Machine,
+                             News, PartDiagram, ServiceDef, ServiceDocument, ServiceOrder, ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
 from ..utils import UserError, clean, fmt_date, fmt_money, fmt_num, get_setting, parse_date, parse_decimal, rec_no
 from ..web import C, Listing, R, badge, link, redirect, render
@@ -20,7 +20,7 @@ from .common import get_or_404, read_form
 router = APIRouter()
 
 DEF_KINDS = [("servis_durumu", "Servis durumu"), ("servis_turu", "Servis türü"), ("istek_sekli", "İstek şekli"),
-             ("oncelik", "Öncelik seviyesi"), ("ariza_tipi", "Arıza tipi"), ("masraf_turu", "Masraf türü"),
+             ("oncelik", "Öncelik seviyesi"), ("ariza_tipi", "Arıza tipi"),
              ("lokasyon_tipi", "Lokasyon tipi"), ("dokuman_turu", "Doküman türü")]
 ANSWER_TYPES = ["Evet / Hayır", "Metin", "Sayı"]
 COLORS = [("gray", "Gri"), ("blue", "Mavi"), ("yellow", "Sarı"), ("green", "Yeşil"), ("red", "Kırmızı")]
@@ -102,21 +102,8 @@ TABLES = {
     "haberler": dict(model=News, title="Haberler", one="Haber", page="srv.haber", sort="-tarih",
                      fields=[F("name", "Haber başlığı", req=True), F("note", "Haber", "area", True),
                              F("publish_date", "Yayın tarihi", "date", True), F("end_date", "Bitiş tarihi", "date")]),
-    "periyodik-bakim": dict(model=Maintenance, title="Periyodik Bakım", one="Bakım planı", page="srv.bakim", sort="tarih",
-                            fields=[F("planned_date", "Planlama tarihi", "date", True),
-                                    F("machine_id", "Müşteri ürünü (seri no)", "ref", True, "machine"),
-                                    F("region_id", "Servis", "ref", ref="region"), F("note", "Bakım açıklaması", "area")]),
-    "mesai": dict(model=WorkLog, title="Personel Mesai Takip", one="Mesai kaydı", page="srv.mesai", sort="-tarih",
-                  fields=[F("staff_id", "Personel", "ref", True, "staff"), F("place", "Çalışılan yer"),
-                          F("work", "Yapılan iş", req=True), F("order_id", "İş emri no", "ref", ref="order", help="Yalnızca numara, ör. 125"),
-                          F("start_at", "Başlangıç", "dt", True), F("end_at", "Bitiş", "dt"), F("route", "Güzergâh"), NOTE]),
-    "masraflar": dict(model=Expense, title="Masraflar", one="Masraf", page="srv.masraf", sort="-tarih",
-                      fields=[F("expense_date", "Tarih", "date", True), F("staff_id", "Personel", "ref", True, "staff"),
-                              F("type_id", "Masraf türü", "ref", True, "masraf_turu"), F("customer_id", "Müşteri", "ref", ref="customer"),
-                              F("order_id", "İş emri no", "ref", ref="order", help="Yalnızca numara, ör. 125"),
-                              F("amount", "Tutar", "money", True), F("currency", "Para birimi", "choice", True, "para", show=False), NOTE]),
 }
-DATE_FIELD = {Maintenance: "planned_date", WorkLog: "start_at", Expense: "expense_date", News: "publish_date", ExchangeRate: "rate_date"}
+DATE_FIELD = {News: "publish_date", ExchangeRate: "rate_date"}
 REL_MODEL = {"customer": Customer, "location": CustomerLocation, "machine": Machine, "region": ServiceRegion, "staff": User,
              "question": ChecklistQuestion}
 
@@ -297,9 +284,6 @@ def table_list(slug: str, ctx: Ctx = Depends(login_required)):
             stmt = stmt.where(M.customer_id == int(q["musteri"]))
         stmt = stmt.outerjoin(Customer, M.customer_id == Customer.id)
         search.append(Customer.name)
-    if M is Maintenance:
-        stmt = stmt.join(Machine, M.machine_id == Machine.id).join(Customer, Machine.customer_id == Customer.id)
-        search += [Machine.serial_no, Machine.model, Customer.name]
     date_col = getattr(M, DATE_FIELD[M]) if M in DATE_FIELD else None
     if date_col is not None:
         from datetime import timedelta
@@ -332,11 +316,6 @@ def table_list(slug: str, ctx: Ctx = Depends(login_required)):
         acts = []
         if M is Machine and o.is_active and can_order:
             acts.append(link("İş emri aç", f"/ssh/servis/yeni?urun={o.id}"))
-        if M is Maintenance:
-            if o.order_id:
-                acts.append(link(order_no(o.order), f"/ssh/servis/{o.order_id}"))
-            elif o.is_active and can_order:
-                acts.append(link("İş emri oluştur", f"/ssh/servis/yeni?urun={o.machine_id}&bakim={o.id}"))
         if can_edit:
             acts.append(link("Düzenle", f"/ssh/t/{slug}/{o.id}"))
         rows.append(R([show_value(f, o) for f in shown] + [badge("active", o.is_active), {"many": acts} if acts else ""]))
@@ -354,7 +333,7 @@ def _form(ctx, slug, cfg, obj, token, values=None, error=None):
         val = values.get(f["name"], "") if values is not None else (input_value(f, obj) if obj is not None else "")
         opts = options(ctx.db, f["ref"], cur) if f["kind"] == "choice" or (f["kind"] == "ref" and f["ref"] != "order") else None
         if values is None and obj is None:
-            val = {"color": "gray", "sort": "100", "publish_date": _today(), "expense_date": _today(), "rate_date": _today()}.get(f["name"], "")
+            val = {"color": "gray", "sort": "100", "publish_date": _today(), "rate_date": _today()}.get(f["name"], "")
         fields.append(f | {"value": val, "options": opts, "file": obj.file if obj is not None and f["kind"] == "file" else None})
     active = values.get("is_active") == "1" if values is not None else (obj is None or obj.is_active)
     return render(ctx, "servis_form.html", title=(f"{cfg['one']} düzenle" if obj is not None else f"Yeni {cfg['one'].lower()}"),
@@ -390,8 +369,6 @@ def _check(db, obj, before):
     if isinstance(obj, Machine) and obj.location_id:
         if db.get(CustomerLocation, obj.location_id).customer_id != obj.customer_id:
             raise UserError("Seçilen konum bu müşteriye ait değil.")
-    if isinstance(obj, WorkLog) and obj.end_at and obj.end_at <= obj.start_at:
-        raise UserError("Bitiş, başlangıçtan sonra olmalıdır.")
     if isinstance(obj, News) and obj.end_date and obj.end_date < obj.publish_date:
         raise UserError("Bitiş tarihi yayın tarihinden önce olamaz.")
     if isinstance(obj, ChecklistQuestion) and obj.parent_id:

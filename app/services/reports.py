@@ -1,12 +1,11 @@
 """Rapor sorguları. Farklı birimler ve para birimleri ayrı ayrı toplanır."""
 from collections import OrderedDict
-from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import select
 
 from ..models import (ExcelUpload, Inspection, MaterialShipment, MaterialShipmentItem, PurchaseDelivery,
                       PurchaseLine, ReturnReceipt, ScrapShipment, SshReceipt, SshShipment, WasteShipment)
-from ..models_servis import ExchangeRate, Expense, ServiceLine, ServiceOrder, WorkLog
+from ..models_servis import ExchangeRate, ServiceLine, ServiceOrder
 from ..utils import D, fmt_num, local_day_bounds_utc, rec_no, to_local, today_local
 
 INSP = {"BEKLIYOR": "Kontrol bekliyor", "KABUL": "Kabul", "KISMI": "Kısmi kabul", "RET": "Ret"}
@@ -243,31 +242,19 @@ def r_servis_is_emri(db, s, e):
 
 
 def r_servis_personel(db, s, e):
-    """Seçilen aralıkta açılan/kapanan işler, mesai ve masraf; "açık iş" bugünkü durumdur."""
-    end = datetime.combine(e + timedelta(days=1), time()) if e else None
+    """Seçilen aralıkta açılan/kapanan işler; "açık iş" bugünkü durumdur."""
     people = {}
 
     def row(u):
-        return people.setdefault(u.id if u else 0, [u.full_name if u else "Atanmamış", 0, 0, 0, D(0), OrderedDict()])
+        return people.setdefault(u.id if u else 0, [u.full_name if u else "Atanmamış", 0, 0, 0])
     for o in db.execute(_between_dt(select(ServiceOrder), ServiceOrder.created_at, s, e)).scalars():
         row(o.staff)[1] += 1
     for o in db.execute(_between_dt(select(ServiceOrder).where(ServiceOrder.closed_at.is_not(None)), ServiceOrder.closed_at, s, e)).scalars():
         row(o.staff)[2] += 1
     for o in db.execute(select(ServiceOrder).where(ServiceOrder.closed_at.is_(None))).scalars():
         row(o.staff)[3] += 1
-    logs = select(WorkLog).where(WorkLog.is_active.is_(True), WorkLog.end_at.is_not(None))
-    if s:
-        logs = logs.where(WorkLog.start_at >= datetime.combine(s, time()))
-    if end:
-        logs = logs.where(WorkLog.start_at < end)
-    for w in db.execute(logs).scalars():
-        row(w.staff)[4] += D(int((w.end_at - w.start_at).total_seconds())) / 3600
-    for x in db.execute(_between(select(Expense).where(Expense.is_active.is_(True)), Expense.expense_date, s, e)).scalars():
-        acc = row(x.staff)[5]
-        acc[x.currency] = acc.get(x.currency, D(0)) + x.amount
-    rows = [r[:4] + [r[4].quantize(D("0.1")), " + ".join(f"{fmt_num(v)} {c}" for c, v in r[5].items())]
-            for r in sorted(people.values(), key=lambda r: r[0].casefold())]
-    return ["Personel", "Açılan iş", "Kapanan iş", "Açık iş (şu an)", "Mesai (saat)", "Masraf"], rows, []
+    rows = sorted(people.values(), key=lambda r: r[0].casefold())
+    return ["Personel", "Açılan iş", "Kapanan iş", "Açık iş (şu an)"], rows, []
 
 
 def r_servis_maliyet(db, s, e):
@@ -290,16 +277,6 @@ def _try_total(rows, i):
     missing = sum(1 for r in rows if r[i] is None)
     note = f" (kuru girilmemiş {missing} satır hariç)" if missing else ""
     return [("TRY karşılığı toplamı" + note, fmt_num(sum((r[i] for r in rows if r[i] is not None), D(0))))] if rows else []
-
-
-def r_servis_masraf(db, s, e):
-    conv = _try_converter(db)
-    rows = [[x.expense_date, x.staff.full_name, x.type.name, x.customer.name if x.customer else "", rec_no("SRV", x.order_id),
-             x.amount, x.currency, conv(x.amount, x.currency, x.expense_date), x.note]
-            for x in db.execute(_between(select(Expense).where(Expense.is_active.is_(True)), Expense.expense_date, s, e)
-                                .order_by(Expense.expense_date, Expense.id)).scalars()]
-    cols = ["Tarih", "Personel", "Masraf türü", "Müşteri", "İş emri no", "Tutar", "Para birimi", "TRY karşılığı", "Açıklama"]
-    return cols, rows, sum_by(rows, [2, 6], 5, "Toplam") + _try_total(rows, 7)
 
 
 def _waste_rows(db, s, e, hazardous=None):

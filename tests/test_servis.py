@@ -1,13 +1,13 @@
 """Faz 2 – SSH teknik servis ekranları. test_senaryolar ile aynı geçici veritabanını kullanır."""
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 
 from tests.test_senaryolar import O, Web, db, flash, one, q  # ortam değişkenlerini de ayarlar
 from app.models import AuditLog, Customer, Product, SshReceipt, StoredFile, User, UserPermission, WasteType
-from app.models_servis import (ChecklistAnswer, ChecklistQuestion, CustomerLocation, Machine, Maintenance, PartRequest, PartRequestItem,
-                                ServiceDef, ServiceDocument, ServiceLine, ServiceOrder, ServiceRegion, StockMove)
+from app.models_servis import (ChecklistAnswer, ChecklistQuestion, CustomerLocation, Expense, Machine, Maintenance, PartRequest, PartRequestItem,
+                                ServiceDef, ServiceDocument, ServiceLine, ServiceOrder, ServiceRegion, StockMove, WorkLog)
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
 from app.services.parca_stok import balance
@@ -165,16 +165,27 @@ def test_atama_ve_kapatma(w):
     assert "Servis Personeli" in w.c.get("/ssh/grafikler?aralik=tumu").text
 
 
-def test_periyodik_bakimdan_is_emri(w):
-    add(w, "periyodik-bakim", planned_date=(T + timedelta(days=1)).isoformat(), machine_id=S["m"])
-    b = one(Maintenance).id
-    url = f"/ssh/servis/yeni?urun={S['m']}&bakim={b}"
-    data = {"urun": S["m"], "bakim": b, "complaint": "Yıllık bakım", "type_id": d("servis_turu", "Periyodik Bakım"),
-            "status_id": d("servis_durumu", "Planlama Yapıldı")}
-    w.post("/ssh/servis/yeni", data={"form_token": w.token(url), **data})
-    assert one(Maintenance).order_id
-    r = w.post("/ssh/servis/yeni", data={"form_token": w.token(url), **data})
-    assert "zaten oluşturulmuş" in r.text and len(q(ServiceOrder)) == 2
+def test_kaldirilan_sekmeler(w):
+    """Periyodik Bakım, Mesai ve Masraflar kaldırıldı: bağlantı kalmaz, girilmiş kayıtlar durur."""
+    s = db()
+    mt = ServiceDef(kind="masraf_turu", name="Eski masraf türü")
+    s.add_all([mt, Maintenance(machine_id=S["m"], planned_date=T), WorkLog(staff_id=S["u"], work="Eski mesai", start_at=datetime.combine(T, time(8)))])
+    s.flush()
+    s.add(Expense(expense_date=T, staff_id=S["u"], type_id=mt.id, amount=10, currency="TRY"))
+    s.add_all([UserPermission(user_id=S["u"], page_key=p, action="goruntule") for p in ("srv.masraf", "rapor.servis_masraf")])
+    s.commit()
+    s.close()
+    for url in ("/ssh/t/periyodik-bakim", "/ssh/t/mesai", "/ssh/t/masraflar", "/ssh/aktar/masraflar", "/raporlar/servis_masraf"):
+        assert w.c.get(url).status_code == 404, url
+    for url in ("/ssh/ajanda", "/ssh/ekip", "/raporlar", "/raporlar/servis_personel", "/ssh/t/tanim-listeleri", f"/kullanicilar/{S['u']}", "/ssh/aktar"):
+        r = w.c.get(url)
+        assert r.status_code == 200, url
+        for word in ("periyodik-bakim", "/ssh/t/mesai", "masraf", "Masraf", "Mesai"):
+            assert word not in r.text, (url, word)
+    u = Web()
+    u.login("srvp", "ServisParola1")
+    assert 'href="/raporlar"' not in u.c.get(f"/ssh/servis/{S['o']}").text  # tek yetkisi kaldırılan rapor olan boş sayfa görmez
+    assert len(q(Maintenance)) == len(q(WorkLog)) == len(q(Expense)) == 1
 
 
 def accept(w, serial, customer, note=""):
@@ -321,13 +332,7 @@ def test_ssh_parca_stogu(w):
     assert "İş emrinden geri alma" in w.c.get("/ssh/stok/islemler").text
 
 
-def test_mesai_masraf_ve_tanim_kurallari(w):
-    r = add(w, "mesai", staff_id=S["u"], work="Montaj", start_at=f"{T}T10:00", end_at=f"{T}T09:00")
-    assert "sonra olmalıdır" in r.text
-    add(w, "mesai", staff_id=S["u"], work="Montaj", order_id=str(S["o"]), start_at=f"{T}T10:00", end_at=f"{T}T11:00")
-    assert f"/ssh/servis/{S['o']}" in w.c.get("/ssh/t/mesai").text
-    add(w, "masraflar", expense_date=T.isoformat(), staff_id=S["u"], type_id=d("masraf_turu", "Yol"), amount="1.250,50", currency="TRY")
-    assert "1.250,50 TRY" in w.c.get("/ssh/t/masraflar").text
+def test_tanim_kurallari(w):
     # pasif tanım yeni işlemde seçilemez; başka sayfanın tanımı bu sayfadan düzenlenemez
     did = d("servis_turu", "Montaj")
     w.post(f"/ssh/t/tanim-listeleri/{did}", data={"kind": "servis_turu", "name": "Montaj", "color": "gray"})
@@ -339,7 +344,7 @@ def test_yetki(w):
     u = Web()
     u.login("srvp", "ServisParola1")
     assert u.c.get(f"/ssh/servis/{S['o']}").status_code == 200
-    for url in ("/ssh/servis/yeni", "/ssh/atama", "/ssh/ajanda", "/ssh/t/masraflar", "/ssh/t/markalar/yeni"):
+    for url in ("/ssh/servis/yeni", "/ssh/atama", "/ssh/ajanda", "/ssh/t/lokasyonlar", "/ssh/t/markalar/yeni"):
         assert u.c.get(url).status_code == 403, url
     for url in (f"/ssh/servis/{S['o']}/kaydet", f"/ssh/servis/{S['o']}/kapat", f"/ssh/servis/{S['o']}/satir", "/ssh/atama"):
         assert u.post(url).status_code == 403, url
@@ -472,7 +477,7 @@ def test_servis_raporlari_doviz_ekip(w):
     add(w, "doviz", currency="USD", rate_date=(T - timedelta(days=3)).isoformat(), rate="40")
     assert "sıfırdan büyük" in add(w, "doviz", currency="USD", rate_date=T.isoformat(), rate="0").text
     assert "zaten var" in add(w, "doviz", currency="USD", rate_date=(T - timedelta(days=3)).isoformat(), rate="41").text
-    for key in ("servis_is_emri", "servis_personel", "servis_maliyet", "servis_masraf"):
+    for key in ("servis_is_emri", "servis_personel", "servis_maliyet"):
         for url in (f"/raporlar/{key}", f"/raporlar/{key}?bas={T}&bit={T}", f"/raporlar/{key}/excel"):
             assert w.c.get(url).status_code == 200, url
     s = db()
@@ -587,25 +592,17 @@ def test_liste_sayfalarinda_excelden_yukle(w):
 
 
 def test_excelden_yukle_tanim_ve_kayitlar(w):
-    staff, serial = "Servis Personeli", one(Machine, Machine.serial_no == "BIRLESTIR-1").serial_no
     for kind, text in {
         "cihazlar": "Ad;Açıklama\nInverter;x", "markalar": "Ad\nMarka X", "departmanlar": "Ad\nKalite", "depolar": "Ad\nAraç deposu", "dis-servisler": "Ad\nDış X",
-        "tanim-listeleri": "Liste;Ad;Renk;Sıra\nMasraf türü;Otopark;Mavi;70", "yol-ucretleri": "Araç adı;Plaka no;Km başı ücret;Para birimi;Araç km\nTransit;34 X;1,5;TL;1000",
+        "tanim-listeleri": "Liste;Ad;Renk;Sıra\nArıza tipi;Otopark;Mavi;70", "yol-ucretleri": "Araç adı;Plaka no;Km başı ücret;Para birimi;Araç km\nTransit;34 X;1,5;TL;1000",
         "kontrol-listesi": "Liste adı;Soru no;Soru;Cevap tipi;Fotoğraf istensin\nGenel;1;Kutu sağlam mı?;evet / hayır;Evet", "doviz": "Döviz;Tarih;Satış kuru (TRY)\nEUR;01.12.2026;45,1234",
-        "haberler": "Haber başlığı;Haber;Yayın tarihi\nDuyuru;Metin;01.12.2026", "periyodik-bakim": f"Planlama tarihi;Seri no\n01.02.2027;{serial}",
-        "mesai": f"Personel;Yapılan iş;Başlangıç;Bitiş\n{staff};Montaj 2;01.12.2026 08:00;01.12.2026 10:00",
+        "haberler": "Haber başlığı;Haber;Yayın tarihi\nDuyuru;Metin;01.12.2026",
         "atik-turleri": "Atık türü adı;Tehlikeli atık\nYağlı bez;Evet", "hurda-turleri": "Hurda türü adı\nBakır X"}.items():
         assert yukle(w, kind, text)[1:] == (1, 0, 0, 0), kind
         assert yukle(w, kind, text)[1:] == (0, 0, 1, 0), kind  # ikinci kez yüklenince çift kayıt yok
     assert one(WasteType, WasteType.name == "Yağlı bez").is_hazardous
     assert one(ServiceDef, ServiceDef.name == "Otopark").color == "blue"
-    # aynı gün aynı tutarda iki masraf ikisi de yüklenir, dosya yeniden yüklenince çoğalmaz; tanınmayan değerler satırı durdurur
-    row = f"01.12.2026;{staff};Otopark;50;TL\n"
-    head = "Tarih;Personel;Masraf türü;Tutar;Para birimi\n"
-    assert yukle(w, "masraflar", head + row * 2)[1:] == (2, 0, 0, 0) and yukle(w, "masraflar", head + row * 3)[1:] == (1, 0, 2, 0)
-    assert yukle(w, "masraflar", head + "01.12.2026;Olmayan Kişi;Yeni Tür;5;TL")[4] == 1
-    assert not q(ServiceDef, ServiceDef.name == "Yeni Tür")
-    assert yukle(w, "mesai", f"Personel;Yapılan iş;Başlangıç;Bitiş\n{staff};Ters;01.12.2026 10:00;01.12.2026 08:00")[4] == 1
+    assert yukle(w, "doviz", "Döviz;Tarih;Satış kuru (TRY)\nXXX;02.12.2026;1")[4] == 1  # tanınmayan değer satırı durdurur
     assert yukle(w, "atik-turleri", "Atık türü adı;Tehlikeli atık\nBelirsiz;belki")[4] == 1
 
 

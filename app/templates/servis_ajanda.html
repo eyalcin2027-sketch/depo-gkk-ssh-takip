@@ -9,5 +9,5 @@
 <div class="cal"><div class="cal-row cal-head">{% for g in ('Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz') %}<div>{{ g }}</div>{% endfor %}</div>
 {% for w in weeks %}<div class="cal-row">{% for g in w %}<div class="cal-day{{ ' off' if g.month != first.month }}{{ ' today' if g == today }}{{ ' none' if not days.get(g) }}"><div class="cal-no"><span class="cal-short">{{ g.day }}</span><span class="cal-long">{{ g|d }}</span></div>
 {% for e in days.get(g, []) %}{% if e.url %}<a class="cal-ev b-{{ e.c }}" href="{{ e.url }}">{{ e.t }}<br><small>{{ e.s }}</small></a>{% else %}<div class="cal-ev b-{{ e.c }}">{{ e.t }}<br><small>{{ e.s }}</small></div>{% endif %}{% endfor %}</div>{% endfor %}</div>{% endfor %}</div>
-{% if not days %}<p class="muted">Bu ay için randevu veya bakım planı yok.</p>{% endif %}
+{% if not days %}<p class="muted">Bu ay için randevu yok.</p>{% endif %}
 {% endblock %}

@@ -15,7 +15,7 @@ from openpyxl import load_workbook
 from sqlalchemy import select
 
 from ..models import Customer, Product, ScrapType, User, WasteType
-from ..models_servis import (Accessory, CustomerLocation, Expense, Fault, Labor, Machine, ServiceDef, ServiceOrder, ServiceRegion)
+from ..models_servis import (Accessory, CustomerLocation, Fault, Labor, Machine, ServiceDef, ServiceOrder, ServiceRegion)
 from ..routes.servis_tanim import ANSWER_TYPES, COLORS, DEF_KINDS, TABLES, _check
 from ..security import hash_password
 from ..utils import TZ, UserError, clean, get_setting, name_key, parse_decimal
@@ -97,16 +97,14 @@ KINDS |= {
 # Tek yapıdan beslenen tanım sayfaları: alanlar TABLES'tan gelir. Değer: aynı kaydı tanıyan alanlar.
 AUTO = {"tanim-listeleri": ["kind", "name"], "cihazlar": ["name"], "markalar": ["name"], "departmanlar": ["name"], "depolar": ["name"],
         "dis-servisler": ["name"], "yol-ucretleri": ["name"], "kontrol-listesi": ["list_name", "name"], "doviz": ["currency", "rate_date"],
-        "haberler": ["name", "publish_date"], "periyodik-bakim": ["machine_id", "planned_date"], "mesai": ["staff_id", "start_at", "work"],
-        "masraflar": ["expense_date", "staff_id", "type_id", "amount", "currency", "order_id", "customer_id", "note"]}
-REF_HELP = {"staff": "Kullanıcı listesindeki SSH personelinin adı soyadı", "machine": "Müşteri Ürünleri'ndeki seri no", "order": "Ör. SRV-000125",
-            "answer_types": ", ".join(ANSWER_TYPES), "yes": YES_NO, "colors": ", ".join(v for _, v in COLORS), "def_kinds": ", ".join(v for _, v in DEF_KINDS)}
+        "haberler": ["name", "publish_date"]}
+REF_HELP = {"answer_types": ", ".join(ANSWER_TYPES), "yes": YES_NO, "colors": ", ".join(v for _, v in COLORS), "def_kinds": ", ".join(v for _, v in DEF_KINDS)}
 
 
 def _auto(slug, key):
     cfg = TABLES[slug]
     kinds = {"date": "date", "dt": "date", "money": "num", "num": "num", "rate": "num", "int": "num"}
-    fields = [F(f["name"], f["label"], f["req"], *(["Seri no"] if f["ref"] == "machine" else ["Ad", cfg["one"]] if f["name"] == "name" else []),
+    fields = [F(f["name"], f["label"], f["req"], *(["Ad", cfg["one"]] if f["name"] == "name" else []),
                 kind=kinds.get(f["kind"], "text"), help=REF_HELP.get(f["ref"], "")) | {"src": f}
               for f in cfg["fields"] if f["name"] != "parent_id"]
     return dict(title=cfg["title"], model=cfg["model"], kind=cfg.get("kind"), key=key, fields=fields)
@@ -510,22 +508,6 @@ class Run:
             return self.customer(x).id
         if ref == "region":
             return self.region(x)
-        if ref == "staff":
-            u = self.staff.get(name_key(x))
-            if u is None or not u.is_ssh_staff:
-                raise UserError(f"{x} SSH personeli olarak kullanıcı listesinde yok.")
-            return u.id
-        if ref == "machine":
-            m = self.machines.get(name_key(x))
-            if m is None:
-                raise UserError(f"{x} seri numarası Müşteri Ürünleri'nde yok.")
-            return m.id
-        if ref == "order":
-            no = clean(x).upper().removeprefix("SRV-")
-            o = self.db.get(ServiceOrder, int(no)) if no.isdecimal() else None
-            if o is None:
-                raise UserError(f"{x} iş emri bulunamadı.")
-            return o.id
         return self.definition(ref, x, label)
 
     def row_table(self, kind, v):
@@ -541,22 +523,15 @@ class Run:
             stmt = select(M)
             if M is ServiceDef:
                 stmt = stmt.where(M.kind == cfg["kind"] if cfg["kind"] else M.kind.in_([k for k, _ in DEF_KINDS]))
-            self.known, self.seen = {}, Counter()
+            self.known = {}
             for o in self.db.execute(stmt).scalars():
                 k = tuple(norm(getattr(o, f)) for f in key_fields)
                 self.known[k] = o
-                self.seen[k] += 1
         for f in cfg["fields"]:  # uzun metin, kayıttaki haliyle karşılaştırılsın
             col = getattr(M, f["name"]).type
             if isinstance(values[f["name"]], str) and getattr(col, "length", None):
                 values[f["name"]] = values[f["name"]][:col.length]
         k = tuple(norm(values[f]) for f in key_fields)
-        if M is Expense and k in self.known:  # aynı gün aynı tutarda iki masraf olabilir: dosyadaki adet kadar kayıt bulunur
-            if self.seen[k] > 0:
-                self.seen[k] -= 1
-                self.same += 1
-                return
-            del self.known[k]
         o = self.known.get(k)
         is_new = o is None
         if is_new:

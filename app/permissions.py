@@ -50,7 +50,6 @@ REPORTS = [
     ("servis_is_emri", "Servis iş emirleri raporu (açık ve kapalı)"),
     ("servis_personel", "Servis personeli raporu"),
     ("servis_maliyet", "Servis parça ve maliyet raporu"),
-    ("servis_masraf", "Servis masrafları raporu"),
     ("atik", "Atık gönderim raporu"),
     ("tehlikeli_atik", "Tehlikeli atık gönderim raporu"),
     ("hurda", "Hurda gönderim raporu"),
@@ -91,8 +90,7 @@ MENU = [
         Page("srv.atama", "Personel Atama", "/ssh/atama", ["goruntule", "duzenle"], section="Teknik Servis"),
         Page("srv.ajanda", "Ajanda", "/ssh/ajanda", V, section="Teknik Servis"),
         *[Page(k, t, f"/ssh/t/{u}", CRUD, section="Teknik Servis") for k, t, u in (
-            ("srv.bakim", "Periyodik Bakım", "periyodik-bakim"), ("srv.mesai", "Personel Mesai Takip", "mesai"),
-            ("srv.masraf", "Masraflar", "masraflar"), ("srv.urun", "Müşteri Ürünleri", "musteri-urunleri"),
+            ("srv.urun", "Müşteri Ürünleri", "musteri-urunleri"),
             ("srv.dokuman", "Servis Dokümanları", "servis-dokumanlari"))],
         Page("srv.ekip", "Ekip Takip", "/ssh/ekip", V, section="Teknik Servis"),
         Page("srv.istek", "Parça İstekleri", "/ssh/istek", ["goruntule", "olustur", "onayla"], section="Teknik Servis"),
@@ -154,7 +152,7 @@ class PermissionSet:
     def __init__(self, user, perms):
         self.user = user
         self.is_admin = bool(user and user.is_admin)
-        self._perms = set(perms)
+        self._perms = {(k, a) for k, a in perms if k in PAGES}  # kaldırılan sayfaların eski yetkileri sayılmaz
 
     def can(self, page_key: str, action: str = "goruntule") -> bool:
         if self.is_admin:

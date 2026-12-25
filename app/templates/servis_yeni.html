@@ -33,7 +33,6 @@
 {% if not open_orders %}<form method="post" action="/ssh/servis/yeni" class="panel form">
   {{ m.hidden(ctx, token) }}
   {% if receipt %}<input type="hidden" name="kabul" value="{{ receipt.id }}">{% else %}<input type="hidden" name="urun" value="{{ machine.id }}">{% endif %}
-  {% if values.get('bakim') %}<input type="hidden" name="bakim" value="{{ values.get('bakim') }}">{% endif %}
   <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur.</p>
   {{ m.field("Bildirilen arıza / talep", "complaint", values.get('complaint'), type="textarea", required=True) }}
   <div class="grid grid-3">

@@ -9,11 +9,11 @@ from sqlalchemy import func, select
 
 from ..files import attach_pending, attach_photos, photos_of
 from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
-from ..models_servis import (Accessory, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, Maintenance, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceLine, ServiceOrder,
-                             ServiceRegion, Vehicle, WorkLog)
+from ..models_servis import (Accessory, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceLine, ServiceOrder,
+                             ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
 from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, parse_date,
-                     parse_decimal, rec_no, to_local, today_local)
+                     parse_decimal, rec_no, today_local)
 from ..web import C, Listing, R, date_range, link, redirect, render
 from .common import check_choice, get_or_404, read_form
 from ..services.parca_stok import move, places
@@ -183,14 +183,6 @@ async def order_create(ctx: Ctx = Depends(login_required)):
         complaint = clean(form.get("complaint"), 4000)
         if not complaint:
             raise UserError("Bildirilen arıza / talep açıklaması zorunludur.")
-        plan = None
-        if form.get("bakim"):
-            bid = str(form.get("bakim"))
-            plan = db.get(Maintenance, int(bid)) if bid.isdecimal() else None
-            if plan is None or plan.machine_id != mach.id or not plan.is_active:
-                raise UserError("Bakım planı bulunamadı.")
-            if plan.order_id:
-                raise UserError("Bu bakım planı için iş emri zaten oluşturulmuş.")
         start, end = _appt(form)
         o = ServiceOrder(machine_id=mach.id, customer_id=customer_id,
                          location_id=mach.location_id if customer_id == mach.customer_id else None,
@@ -203,8 +195,6 @@ async def order_create(ctx: Ctx = Depends(login_required)):
                          complaint=complaint, appt_start=start, appt_end=end, created_by=ctx.user.id)
         db.add(o)
         db.flush()
-        if plan:
-            plan.order_id = o.id
         if receipt:
             receipt.order_id = o.id
         db.flush()
@@ -638,34 +628,24 @@ async def assign(ctx: Ctx = Depends(login_required)):
 # ------------------------------------------------------------------ ekip takip
 @router.get("/ssh/ekip")
 def team(ctx: Ctx = Depends(login_required)):
-    """Personelin bugünkü durumu; mesai kayıtları ve randevulardan hesaplanır, telefon konumu izlenmez."""
+    """Personelin bugünkü randevuları ve açık işleri; telefon konumu izlenmez."""
     ctx.require("srv.ekip")
     db, today = ctx.db, today_local()
-    now = to_local(utcnow()).replace(tzinfo=None)
     day0 = datetime.combine(today, time())
     lst = Listing(ctx.request, select(User).where(User.is_ssh_staff.is_(True), User.is_active.is_(True)), {"ad": User.full_name}, "ad",
                   [User.full_name], db=db)
 
-    def order_link(o):
-        return link(order_no(o), f"/ssh/servis/{o.id}") if ctx.can("srv.servis") else order_no(o)
-
     rows = []
     for u in lst.items:
-        log = db.execute(select(WorkLog).where(WorkLog.staff_id == u.id, WorkLog.is_active.is_(True), WorkLog.start_at >= day0,
-                                               WorkLog.start_at <= now, WorkLog.end_at.is_(None) | (WorkLog.end_at > now))
-                         .order_by(WorkLog.start_at.desc()).limit(1)).scalar_one_or_none()
         appts = db.execute(select(ServiceOrder).where(ServiceOrder.staff_id == u.id, ServiceOrder.closed_at.is_(None),
                                                       ServiceOrder.appt_start >= day0, ServiceOrder.appt_start < day0 + timedelta(days=1))
                            .order_by(ServiceOrder.appt_start)).scalars().all()
         n = db.execute(select(func.count(ServiceOrder.id)).where(ServiceOrder.staff_id == u.id, ServiceOrder.closed_at.is_(None))).scalar()
         rows.append(R([u.full_name, u.region.name if u.region else "", u.phone,
-                       {"badge": "Çalışıyor", "color": "green"} if log else {"badge": "Kayıt yok", "color": "gray"},
-                       log.place if log else "", f"{log.work} ({log.start_at:%H:%M}'den beri)" if log else "",
-                       order_link(log.order) if log and log.order else "",
                        {"lines": [f"{o.appt_start:%H:%M} {o.customer.name} ({order_no(o)})" for o in appts]}, n]))
     return render(ctx, "list.html", title="Ekip Takip", crumb="SSH – Teknik Servis", lst=lst, rows=rows, search_ph="Personel",
-                  intro="Bugünkü durum, Personel Mesai Takip kayıtlarından ve randevulardan gelir.", empty="SSH personeli yok.",
-                  cols=[C("Personel", "ad"), C("Bölge"), C("Telefon"), C("Şu an"), C("Çalıştığı yer"), C("Yaptığı iş"), C("İş emri"),
+                  intro="Personelin bugünkü randevuları ve üzerindeki açık işler.", empty="SSH personeli yok.",
+                  cols=[C("Personel", "ad"), C("Bölge"), C("Telefon"),
                         C("Bugünkü randevular"), C("Açık iş", num=True)])
 
 
@@ -687,23 +667,15 @@ def agenda(ctx: Ctx = Depends(login_required)):
     lo, hi = weeks[0][0], weeks[-1][-1] + timedelta(days=1)
     stmt = select(ServiceOrder).where(ServiceOrder.appt_start >= datetime.combine(lo, time()),
                                       ServiceOrder.appt_start < datetime.combine(hi, time()))
-    plans = select(Maintenance).where(Maintenance.planned_date >= lo, Maintenance.planned_date < hi,
-                                      Maintenance.is_active.is_(True), Maintenance.order_id.is_(None))
     if (q.get("personel") or "").isdecimal():
         stmt = stmt.where(ServiceOrder.staff_id == int(q["personel"]))
-        plans = plans.where(False)
     if (q.get("servis") or "").isdecimal():
         stmt = stmt.where(ServiceOrder.region_id == int(q["servis"]))
-        plans = plans.where(Maintenance.region_id == int(q["servis"]))
     days = {}
     for o in db.execute(stmt.order_by(ServiceOrder.appt_start)).scalars():
         days.setdefault(o.appt_start.date(), []).append(
             {"t": f"{o.appt_start:%H:%M} {o.customer.name}", "s": o.staff.full_name if o.staff else "Atanmamış",
              "url": f"/ssh/servis/{o.id}" if ctx.can("srv.servis") else "", "c": "gray" if o.closed_at else o.status.color})
-    for p in db.execute(plans).scalars():
-        days.setdefault(p.planned_date, []).append(
-            {"t": f"Bakım: {p.machine.customer.name}", "s": p.machine.serial_no,
-             "url": f"/ssh/t/periyodik-bakim?bas={p.planned_date}&bit={p.planned_date}" if ctx.can("srv.bakim") else "", "c": "yellow"})
     prev, nxt = (first - timedelta(days=1)).strftime("%Y-%m"), (first + timedelta(days=32)).strftime("%Y-%m")
     return render(ctx, "servis_ajanda.html", title="Ajanda", weeks=weeks, days=days, first=first, today=today, prev=prev, nxt=nxt,
                   month=f"{MONTHS[first.month - 1]} {first.year}", staff=options(db, "staff"), regions=options(db, "region"))

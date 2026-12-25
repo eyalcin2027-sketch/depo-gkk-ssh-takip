@@ -193,6 +193,7 @@ class ServiceLine(ActiveMixin, Base):
 Index("ix_srv_line_order", ServiceLine.order_id, ServiceLine.kind)
 
 
+# Periyodik bakım, mesai ve masraf ekranları 2026-12-25'te kaldırıldı; tablolar girilmiş kayıtlar silinmesin diye durur.
 class Maintenance(ActiveMixin, Base):
     __tablename__ = "srv_maintenances"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -374,7 +375,6 @@ SEED = {
     "istek_sekli": [("Telefon", "gray"), ("E-posta", "gray"), ("WhatsApp", "gray")],
     "oncelik": [("Normal", "gray"), ("Acil", "red")],
     "ariza_tipi": [("Genel arıza", "gray")],
-    "masraf_turu": [("Yol", "gray"), ("Konaklama", "gray"), ("Yemek", "gray"), ("Diğer", "gray")],
     "lokasyon_tipi": [("Merkez", "gray"), ("Şube", "gray"), ("Fabrika", "gray"), ("Depo", "gray")],
     "dokuman_turu": [("Kılavuz", "gray"), ("Servis formu", "gray"), ("Diğer", "gray")],
     "depo": [("SSH Deposu", "gray")],
