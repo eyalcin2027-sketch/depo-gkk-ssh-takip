@@ -867,12 +867,12 @@ def test_fieldco_raporlari_aktarilir(w, tmp_path):
         s.add(ServiceLine(order_id=o.id, kind="DIGER", text=FIELDCO_AMOUNT, qty=1, price=135, amount=135, currency="USD", charge="Ücretli", created_by=S["u"]))
         s.commit()
 
-    kind, rep, _ = read_report(book("gecmis.xlsx", [
-        ["Ref No.", "Servis", "Müşteri Ünvanı"], [917.0, "SSH", "Petlas"], ["Tarih", None, "Durum", "Kullanıcı"],
+    kind, rep, *_ = read_report(book("gecmis.xlsx", [
+        ["Ref No.", "Servis", "Müşteri Ünvanı", "Servis Baş. Tar.", "İşçilik Tutar"], [917.0, "SSH", "Petlas"], ["Tarih", None, "Durum", "Kullanıcı"],
         ["2026-12-24 17:25:51.0", None, "Servis Kaydı Alındı", "ALİ USTA"], ["2026-12-25 09:00:00.0", None, "İPTAL", "ALİ USTA"],
         [99999.0, "SSH", "Yok"], ["Tarih", None, "Durum", "Kullanıcı"], ["2026-12-24 10:00:00.0", None, "İPTAL", "X"]]))
     assert kind == "gecmis" and len(rep["917"]) == 2
-    res, missing = transfer(SessionLocal, S["u"], kind, rep)
+    res, missing, _ = transfer(SessionLocal, S["u"], kind, rep)
     assert res["eklenen durum geçmişi"] == 2 and missing == ["99999"] and not q(ServiceHistory)  # kaydet denmeden yazılmaz
     transfer(SessionLocal, S["u"], kind, rep, save=True)
     assert transfer(SessionLocal, S["u"], kind, rep, save=True)[0]["eklenen durum geçmişi"] == 0
@@ -884,7 +884,7 @@ def test_fieldco_raporlari_aktarilir(w, tmp_path):
     labor = [917.0, "Petlas", "İşçilik", None, 2.0, 50.0, 100.0, "USD", 1.0, "Ücretli"]
     free = [917.0, "Petlas", "İşçilik", None, 4.0, 50.0, 0.0, "USD", 1.0, "İyi Niyet Garantisi"]
     road = [917.0, "Petlas", "YOL MASRAFI", None, 0.0, 0.5, 0.0, "TL", 3.0, "Ücretli"]
-    kind, rep, empty = costs(part, labor, free, road, [918.0, "Petlas"])
+    kind, rep, empty, *_ = costs(part, labor, free, road, [918.0, "Petlas"])
     assert kind == "maliyet" and empty == 1 and rep["918"] == []
 
     def active():
@@ -926,3 +926,62 @@ def test_personel_imzasi_servis_formuna_gelir(w):
     w.post(f"/ssh/imzalar/{me.id}", data={"imza": new})
     assert f"/dosya/{new}" in w.c.get(f"/ssh/servis/{mine.id}/form").text
     assert len(q(AuditLog, AuditLog.action_type == "PERSONEL_IMZASI")) == 2
+
+
+def test_fieldco_acik_servis_raporlari(w, tmp_path):
+    from app.db import SessionLocal
+    from app.models_servis import FIELDCO_AMOUNT, ServiceHistory
+    from app.services.fieldco_rapor import read_report, transfer
+    from openpyxl import Workbook
+
+    def report(rows):
+        wb = Workbook()
+        for r in rows:
+            wb.active.append(r)
+        wb.save(tmp_path / "r.xlsx")
+        return read_report(tmp_path / "r.xlsx")
+
+    src = one(ServiceOrder, ServiceOrder.ext_no == "917")
+    with SessionLocal() as s:
+        ids = []
+        for no, amount in (("7001", 145), ("7002", 99)):
+            o = ServiceOrder(ext_no=no, machine_id=src.machine_id, customer_id=src.customer_id, status_id=src.status_id, type_id=src.type_id, created_by=S["u"],
+                             created_at=datetime(2026, 12, 1))
+            s.add(o)
+            s.flush()
+            s.add(ServiceLine(order_id=o.id, kind="DIGER", text=FIELDCO_AMOUNT, qty=1, price=amount, amount=amount, currency="USD", charge="Ücretli", created_by=S["u"]))
+            ids.append(o.id)
+        s.commit()
+    # kullanıcı sütunu kapalı rapordakinden farklı yerde
+    r = report([["İŞEMRİ LİSTESİ"], ["Ref No.", "Servis Ünvanı", "Servis", "Müşteri Ünvanı", None, "Servis Baş. Tar.", "Servis Durumu", "İşçilik Tutar"],
+                [7001.0, "A", "B", "Petlas", None, "25.12.2026", "Fabrikaya Alındı"], ["Tarih", None, "Durum", None, "Kullanıcı"],
+                ["2026-12-25 15:30:37.0", None, "Fabrikaya Alındı", None, "ALİ USTA"]])
+    transfer(SessionLocal, S["u"], r.kind, r.items, save=True)
+    assert one(ServiceHistory, ServiceHistory.order_id == ids[0]).user_name == "ALİ USTA"
+    res, _, notes = transfer(SessionLocal, S["u"], "durum", r.states, save=True)
+    assert res["durumu güncellenen servis"] == 1 and "→ Fabrikaya Alındı" in notes[0]
+    assert transfer(SessionLocal, S["u"], "durum", r.states, save=True)[0]["durumu aynı"] == 1
+
+    # stok kodu ve satış tipi yok; işlem türü başlıksız sütunda
+    r = report([["AÇIK İŞ EMRİ LİSTESİ"], ["Ref NO", "Servis Durumu", "Açıklama", "Miktar", "Birim Fiyat", "Tutar", "Döviz T.", "Tutar TL"],
+                [7001.0, "X", "SM120 BMS", 1.0, 145.0, 145.0, "USD", None, None, 0.0], [7001.0, "X", "İşçilik", 1.0, 50.0, 0.0, "USD", None, None, 1.0],
+                [7002.0, "X", "Yeni BMS", 1.0, 460.0, 460.0, "USD", None, None, 6.0]])
+    res, _, notes = transfer(SessionLocal, S["u"], r.kind, r.items, save=True)
+
+    def active(oid):
+        return [(x.kind, x.text, x.amount, x.charge) for x in q(ServiceLine, ServiceLine.order_id == oid, ServiceLine.is_active.is_(True))]
+    assert sorted(active(ids[0])) == [("ISCILIK", "İşçilik", 0, "Belirtilmemiş"), ("PARCA", "SM120 BMS", 145, "Ücretli")]  # toplam listedeki tutara eşit
+    assert active(ids[1]) == [("DIGER", FIELDCO_AMOUNT, 99, "Ücretli")] and notes[0].startswith("7002")  # uyuşmayan tutar tahminle değişmez
+    assert not transfer(SessionLocal, S["u"], r.kind, r.items, save=True)[0]["eklenen maliyet kalemi"]
+
+    # servis sonra kapanınca satış tipli kalemler eskilerin yerine geçer, tipsiz tekrar alınmaz
+    head = ["Ref No", "Müşteri Ünvanı", "Servis Bit. Tar.", "Servis Durumu", "Açıklama", "Kullanılan Model", "Miktar", "Birim Fiyat", "Tutar", "Döviz T.", "İşlem T.", "Satış Tipi"]
+    part = [7001.0, "Petlas", "26.12.2026 10:00", "İPTAL", "SM120 BMS", "K1", 1.0, 145.0, 145.0, "USD", 0.0]
+    r = report([head, [*part, "Ücretli"], [*part, None]])
+    assert r.repeated == 1
+    transfer(SessionLocal, S["u"], r.kind, r.items, save=True)
+    assert active(ids[0]) == [("PARCA", "SM120 BMS", 145, "Ücretli")]
+    res = transfer(SessionLocal, S["u"], "durum", r.states | {"917": ("İPTAL", None)}, save=True)[0]
+    assert res["kapatılan servis"] == 1 and res["durumu farklı, dokunulmayan servis"] == 1  # sitede işlem görmüş kayıt değişmez
+    o = one(ServiceOrder, ServiceOrder.id == ids[0])
+    assert o.closed_at.isoformat() == "2026-12-26T07:00:00"
