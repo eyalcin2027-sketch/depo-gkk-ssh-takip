@@ -395,3 +395,13 @@ pre.json { background: #f8fafc; border: 1px solid var(--line); padding: 10px; bo
 .terms-pick h2 { margin-top: 0; }
 .terms-pick textarea { font: inherit; width: 100%; padding: 8px 10px; border: 1px solid #b8c1cc; border-radius: var(--radius); }
 .warn-text { color: #92400e; background: #fffbeb; border-left: 3px solid #f59e0b; padding: 6px 10px; }
+
+/* İş emrinde Başlat / Duruş / Bitir */
+.work-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.work-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 10px; }
+.work-actions summary { list-style: none; }
+.work-actions summary::-webkit-details-marker { display: none; }
+.work-actions details[open] { flex: 1 1 100%; }
+.work-actions details .form { margin-top: 10px; }
+.work-log { margin-top: 10px; }
+@media screen and (max-width: 820px) { .work-actions > form, .work-actions > details { flex: 1 1 100%; } .work-actions .btn { width: 100%; font-size: 1.05rem; } .work-actions .upload-multi .btn { width: auto; } }

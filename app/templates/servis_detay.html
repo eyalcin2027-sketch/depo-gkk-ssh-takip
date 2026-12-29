@@ -15,7 +15,7 @@
 {% endmacro %}
 {% macro datalist(id, items) %}<datalist id="{{ id }}">{% for i in items %}<option value="{{ i }}"></option>{% endfor %}</datalist>{% endmacro %}
 {% block content %}
-<div class="page-head"><div><div class="crumb"><a href="/ssh/servis">Servis Listesi</a></div>
+<div class="page-head"><div><div class="crumb"><a href="/ssh/servis">{{ 'Bana Atanan İşler' if ctx.own_only else 'Servis Listesi' }}</a></div>
 <h1>{{ no }} · {{ o.machine.model }}</h1><div class="muted">{{ o.customer.name }}{{ " – " ~ o.location.name if o.location }} · Seri no: {{ o.machine.serial_no }}</div></div>
 <div class="actions"><a class="btn" href="/ssh/servis/{{ o.id }}/form">Servis formu</a>{{ m.cell(status) }}{% if o.closed_at %}<span class="badge b-gray">Kapalı</span>{% endif %}
 {% if in_factory and not o.closed_at %}<span class="badge b-{{ 'green' if all_ready else 'yellow' }}">{{ 'Sevke hazır' if all_ready else 'Ürün fabrikada' }}</span>
@@ -29,6 +29,19 @@
   <a class="btn" href="/ssh/servis/{{ o.id }}/imza">✍️ Müşteriye imzalat</a>
   <input type="text" maxlength="1000" placeholder="Açıklama (isteğe bağlı)" aria-label="Çekilen dosyanın açıklaması">
   <span class="upload-status muted" aria-live="polite">Çektiğiniz dosya bu işe hemen eklenir.</span></div>{% endif %}
+{% if work or can_work %}<section class="panel work no-print"><div class="work-head"><b>Çalışma</b> {{ m.cell(work_badge) }}{% if work %} <span class="muted">Toplam {{ work_time }} (duruşlar hariç)</span>{% endif %}</div>
+{% if can_work %}<div class="work-actions">
+{% if work_state != 'CALISIYOR' %}<form method="post" action="/ssh/servis/{{ o.id }}/calisma">{{ m.hidden(ctx, token) }}<input type="hidden" name="eylem" value="baslat"><button class="btn {{ 'btn-primary' if work_state != 'BITTI' }}">▶ {{ {'BASLAMADI': 'Başlat', 'DURUS': 'Devam et', 'BITTI': 'Yeniden başlat'}[work_state] }}</button></form>{% endif %}
+{% if work_state == 'CALISIYOR' %}<details><summary class="btn">⏸ Duruş</summary><form method="post" action="/ssh/servis/{{ o.id }}/calisma" class="form">{{ m.hidden(ctx, token) }}<input type="hidden" name="eylem" value="durus">
+  {{ m.select("Duruş nedeni", "neden", stop_reasons, required=True) }}{{ m.field("Açıklama", "aciklama", attrs='maxlength="1000"') }}
+  <div class="form-actions"><button class="btn btn-primary">Duruşu kaydet</button></div></form></details>{% endif %}
+{% if work_state in ('CALISIYOR', 'DURUS') %}<details><summary class="btn">✔ Bitir</summary><form method="post" action="/ssh/servis/{{ o.id }}/calisma" class="form">{{ m.hidden(ctx, token) }}<input type="hidden" name="eylem" value="bitir">
+  {{ m.field("Yapılanlar", "done_text", o.done_text, type="textarea", required=True) }}
+  {% if work_files %}<p class="muted">Bu işe {{ work_files }} dosya eklediniz. İsterseniz yenisini ekleyin.</p>{% endif %}
+  {{ m.photo_multi("servis_dosya", "servis_dosya", "Fotoğraf, video veya PDF", 0 if work_files else 1, accept="image/*,video/mp4,video/quicktime,application/pdf", video=True) }}
+  <div class="form-actions"><button class="btn btn-primary">İşi bitir</button></div></form></details>{% endif %}</div>{% endif %}
+{% if work %}<details class="work-log"><summary>Çalışma kayıtları ({{ work|length }})</summary><div class="table-wrap"><table class="tbl" data-plain><thead><tr><th>Personel</th><th>Başlangıç</th><th>Bitiş</th><th>Neden</th></tr></thead><tbody>
+{% for x in work %}<tr><td data-label="Personel">{{ x.staff.full_name }}</td><td data-label="Başlangıç">{{ x.start_at|dt }}</td><td data-label="Bitiş">{{ x.end_at|dt if x.end_at else 'Sürüyor' }}</td><td data-label="Neden">{{ 'Bitirildi' if x.finished else x.reason or '—' }}{{ ' · ' ~ x.note if x.note }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}</section>{% endif %}
 {{ m.tabs(tabs, tab) }}
 {% set ro = '' if can_edit else 'disabled' %}
 
@@ -43,7 +56,7 @@
   {{ m.select("Servis türü", "type_id", ref.servis_turu, o.type_id, required=True, attrs=ro) }}
   {{ m.select("İstek nasıl geldi", "request_id", ref.istek_sekli, o.request_id or '', attrs=ro) }}
   {{ m.select("Öncelik", "priority_id", ref.oncelik, o.priority_id or '', attrs=ro) }}
-  {{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, blank="Atanmadı") }}</div>
+  {% if not ctx.own_only %}{{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, blank="Atanmadı") }}{% endif %}</div>
   {{ m.field("Yapılanlar", "done_text", o.done_text, type="textarea", attrs=ro) }}
   {% if done and can_edit %}<p class="muted">Hazır yapılanlar: {% for d in done %}<button type="button" class="btn btn-sm" data-add-done="{{ d }}">{{ d }}</button> {% endfor %}</p>{% endif %}
   {{ m.field("Özel açıklama", "note", o.note, type="textarea", attrs=ro) }}
@@ -66,7 +79,7 @@
   {{ m.field("Gidiş (müşteriye varış)", "visit_start", o.visit_start.strftime('%Y-%m-%dT%H:%M') if o.visit_start else '', type="datetime-local", attrs=ro) }}
   {{ m.field("Ayrılış", "visit_end", o.visit_end.strftime('%Y-%m-%dT%H:%M') if o.visit_end else '', type="datetime-local", attrs=ro, help="Gidiş ve ayrılış, servis formunda toplam çalışma saati olarak hesaplanır.") }}
   {{ m.select("Servis (bölge)", "region_id", ref.region, o.region_id or '', attrs=ro) }}
-  {{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, help="Kullanıcı ve Yetki Yönetimi'nde \"SSH personeli\" olarak işaretli kullanıcılar.") }}{% if can_staff %}<p class="muted">Kişi listede yoksa <a href="/ssh/atama">Personel Atama</a> sayfasından ekleyin.</p>{% endif %}</div>
+  {% if not ctx.own_only %}{{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, help="Kullanıcı ve Yetki Yönetimi'nde \"SSH personeli\" olarak işaretli kullanıcılar.") }}{% endif %}{% if can_staff %}<p class="muted">Kişi listede yoksa <a href="/ssh/atama">Personel Atama</a> sayfasından ekleyin.</p>{% endif %}</div>
   {% if can_edit %}<div class="form-actions"><button class="btn btn-primary">Kaydet</button></div>{% endif %}</form>
 
 {% elif tab == 'maliyet' %}

@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
 from ..files import full_path, store_upload
-from ..models import StoredFile
+from ..models import SshReceipt, StoredFile
 from ..security import Ctx, Forbidden, login_required
 from ..services import ocr
 
@@ -77,6 +77,18 @@ async def run_ocr(file_id: int, ctx: Ctx = Depends(login_required)):
     return result
 
 
+def _of_own_job(ctx, sf):
+    """Yalnızca kendi işlerini gören personel: kendi imzası, kendi iş emirlerinin ve onlara bağlı depo kabullerinin dosyaları."""
+    if sf.entity_type == "user":
+        return sf.entity_id == ctx.user.id
+    if sf.entity_type == "srv_order":
+        return ctx.sees_order(sf.entity_id)
+    if sf.entity_type == "ssh_receipt":
+        r = ctx.db.get(SshReceipt, sf.entity_id)
+        return r is not None and ctx.sees_order(r.order_id)
+    return False
+
+
 @router.get("/dosya/{file_id}")
 def download(file_id: int, ctx: Ctx = Depends(login_required)):
     sf = ctx.db.get(StoredFile, file_id)
@@ -84,6 +96,8 @@ def download(file_id: int, ctx: Ctx = Depends(login_required)):
         raise HTTPException(404)
     own_pending = sf.uploaded_by == ctx.user.id and sf.entity_type is None
     if not own_pending and not any(ctx.can(p, a) for p, a in VIEW_PERMS.get(sf.purpose, [])):
+        raise Forbidden()
+    if ctx.own_only and not own_pending and not _of_own_job(ctx, sf):
         raise Forbidden()
     path = full_path(sf)
     ctx.db.rollback()

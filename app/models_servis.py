@@ -212,6 +212,25 @@ class ServiceLine(ActiveMixin, Base):
 Index("ix_srv_line_order", ServiceLine.order_id, ServiceLine.kind)
 
 
+class WorkSession(TimestampMixin, Base):
+    """İş emrindeki çalışma: Başlat ile açılır, Duruş veya Bitir ile kapanır. Zamanlar UTC'dir."""
+    __tablename__ = "srv_work_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), nullable=False, index=True)
+    staff_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    start_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    end_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished: Mapped[bool] = mapped_column(Boolean, default=False)  # Bitir ile kapandı (değilse duruş)
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    started_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    staff = relationship("User", foreign_keys=[staff_id])
+
+
+# Bir işte aynı anda tek çalışma sürer
+Index("ux_srv_work_open", WorkSession.order_id, unique=True, sqlite_where=WorkSession.end_at.is_(None), postgresql_where=WorkSession.end_at.is_(None))
+
+
 class StaffSignature(TimestampMixin, Base):
     """SSH personelinin servis formuna kendiliğinden gelen imzası."""
     __tablename__ = "srv_staff_signatures"
@@ -414,6 +433,7 @@ SEED = {
                       ("İrsaliye Hazırlama / Onay", "yellow"), ("Dış Saha Görevi Tamamlandı", "green"),
                       ("Müşteriye Teslim Edildi", "green")],
     "servis_turu": [("Arıza / Onarım", "gray"), ("Periyodik Bakım", "gray"), ("Montaj", "gray")],
+    "durus_nedeni": [("Parça bekleniyor", "gray"), ("Müşteri bekleniyor", "gray"), ("Mola", "gray"), ("Gün sonu", "gray"), ("Diğer", "gray")],
     "istek_sekli": [("Telefon", "gray"), ("E-posta", "gray"), ("WhatsApp", "gray")],
     "oncelik": [("Normal", "gray"), ("Acil", "red")],
     "ariza_tipi": [("Genel arıza", "gray")],

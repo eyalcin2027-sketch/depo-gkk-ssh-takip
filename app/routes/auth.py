@@ -60,10 +60,13 @@ async def pw_change(ctx: Ctx = Depends(login_required)):
         if form.get("yeni") != form.get("yeni2"):
             raise UserError("Yeni parolalar birbiriyle aynı değil.")
         validate_password(form.get("yeni"))
+        if form.get("yeni") == form.get("eski"):
+            raise UserError("Yeni parola mevcut paroladan farklı olmalıdır.")
     except UserError as e:
         return render(ctx, "password.html", error=str(e))
     user = ctx.db.get(User, ctx.user.id)
     user.password_hash = hash_password(form.get("yeni"))
+    user.must_change_pw = False
     ctx.audit("PAROLA_DEGISIKLIGI", "user", user.id, user.username)
     ctx.db.commit()
     ctx.request.session["pwv"] = user.password_hash[-12:]

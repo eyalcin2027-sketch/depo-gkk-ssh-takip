@@ -46,6 +46,10 @@ class Forbidden(Exception):
         self.msg = msg
 
 
+class MustChangePassword(Exception):
+    pass
+
+
 class DuplicateSubmit(Exception):
     pass
 
@@ -64,6 +68,19 @@ class Ctx:
                                .where(UserPermission.user_id == user.id)).all()
         self.perms = PermissionSet(user, [tuple(p) for p in perms])
         self.page_key = None  # sayfanın yetki anahtarı (Excel'e aktarma yetkisi için)
+
+    @property
+    def own_only(self):
+        """Kullanıcı yalnızca kendisine atanan iş emirlerini mi görür?"""
+        return self.perms.own_only
+
+    def sees_order(self, order_id):
+        """İş emri bu kullanıcıya açık mı? Yalnızca atanan işleri gören personelde her istekte veritabanından bakılır."""
+        if not self.own_only:
+            return True
+        from .models_servis import ServiceOrder
+        return order_id is not None and self.db.execute(
+            select(ServiceOrder.id).where(ServiceOrder.id == order_id, ServiceOrder.staff_id == self.user.id)).first() is not None
 
     def can(self, page, action="goruntule"):
         return self.perms.can(page, action)
@@ -160,4 +177,6 @@ def get_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
 def login_required(ctx: Ctx = Depends(get_ctx)) -> Ctx:
     if not ctx.user:
         raise NotLoggedIn()
+    if ctx.user.must_change_pw and ctx.request.url.path != "/parola":
+        raise MustChangePassword()
     return ctx

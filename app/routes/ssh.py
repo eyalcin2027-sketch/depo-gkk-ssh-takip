@@ -225,6 +225,8 @@ def detail(rid: int, ctx: Ctx = Depends(login_required)):
     if not any(ctx.can(p) for p in VIEW_PAGES):
         raise Forbidden()
     r = get_or_404(ctx.db, SshReceipt, rid)
+    if not ctx.sees_order(r.order_id):
+        raise Forbidden("Bu kayıt size atanmış bir işe ait değil.")
     ocr_fields = json.loads(r.ocr_fields_json or "{}")
     return render(ctx, "ssh_detail.html", title=f"SSH kaydı {ssh_no(r)}", r=r, no=ssh_no(r), state=ssh_state(r),
                   holder=holder(r), days=days_in(r), ocr_fields=ocr_fields, staff=ssh_staff(ctx.db),

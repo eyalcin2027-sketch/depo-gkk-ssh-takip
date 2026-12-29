@@ -29,7 +29,7 @@ def perm_labels(perms):
 
 def user_state(u):
     return {"kullanici_adi": u.username, "ad": u.full_name, "yonetici": u.is_admin, "aktif": u.is_active,
-            "giris": u.can_login, "ssh_personeli": u.is_ssh_staff,
+            "giris": u.can_login, "ssh_personeli": u.is_ssh_staff, "yalniz_kendi_isleri": u.own_jobs_only,
             "departman": u.department.name if u.department else None, "bolge": u.region.name if u.region else None,
             "telefon": u.phone, "ise_baslama": fmt_date(u.hired_on) if u.hired_on else None}
 
@@ -46,7 +46,7 @@ def users(ctx: Ctx = Depends(login_required)):
         n = len(u.permissions)
         rows.append(R([link(u.full_name, f"/kullanicilar/{u.id}") if ctx.can("kullanicilar", "duzenle") else u.full_name,
                        u.username, u.department.name if u.department else "", u.region.name if u.region else "", u.phone,
-                       fmt_date(u.hired_on) if u.hired_on else "", "Yönetici (tüm yetkiler)" if u.is_admin else f"{n} yetki",
+                       fmt_date(u.hired_on) if u.hired_on else "", "Yönetici (tüm yetkiler)" if u.is_admin else "Yalnızca kendi işleri" if u.own_jobs_only else f"{n} yetki",
                        "Evet" if u.is_ssh_staff else "Hayır", "Evet" if u.can_login else "Hayır",
                        badge("active", u.is_active)]))
     actions = [("Yeni kullanıcı", "/kullanicilar/yeni", "btn-primary")] if ctx.can("kullanicilar", "olustur") else []
@@ -118,6 +118,10 @@ async def save_user(uid: str, ctx: Ctx = Depends(login_required)):
         u.is_active = form.get("is_active") == "1" or creating
         u.can_login = form.get("can_login") == "1"
         u.is_ssh_staff = form.get("is_ssh_staff") == "1"
+        own_only = form.get("own_jobs_only") == "1"
+        if u.own_jobs_only and not own_only and not (me.is_admin or ctx.can("srv.servis")):
+            raise Forbidden("Kendiniz bütün işleri göremediğiniz için bu sınırlamayı kaldıramazsınız.")
+        u.own_jobs_only = own_only
         u.department_id = pick(db, "departman", form.get("department_id"), "Departman", current=u.department_id)
         u.region_id = pick(db, "region", form.get("region_id"), "Bölge", current=u.region_id)
         u.phone = clean(form.get("phone"), 50)

@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from ..files import full_path, photos_of
 from ..models_servis import COST_KINDS, FIELDCO_AMOUNT, OrderTerms, ServiceDef, StaffSignature
+from . import calisma
 from ..utils import D, UserError, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, rec_no, to_local
 
 FONTS = Path(__file__).resolve().parent.parent / "fonts"
@@ -26,8 +27,7 @@ def _range(a, b):
 def _duration(a, b):
     if not a or not b:
         return ""
-    m = int((b - a).total_seconds() // 60)
-    return f"{m // 60} saat {m % 60} dk"
+    return calisma.fmt_minutes(int((b - a).total_seconds() // 60))
 
 
 def chosen_terms(db, oid):
@@ -47,6 +47,7 @@ def term_choices(db, oid):
 
 
 def build(db, o, with_price=True):
+    work = calisma.sessions(db, o.id)  # Başlat/Bitir kullanıldıysa duruşlar düşülmüş süre yazılır
     mac, cust, loc, reg = o.machine, o.customer, o.location, o.region
     lines = [x for x in o.lines if x.is_active]
     texts = {k: [x.text for x in lines if x.kind == k] for k in ("BILDIRILEN", "TESPIT", "AKSESUAR")}
@@ -84,7 +85,7 @@ def build(db, o, with_price=True):
     return {
         "no": rec_no("SRV", o.id), "ref": o.ext_no or rec_no("SRV", o.id), "ext": o.ext_no, "region": reg.name if reg else "",
         "times": [("Arıza bildirim tarihi", "Call receive date", fmt_dt(o.created_at)), ("Gidiş tarihi", "Arrive date", _local(o.visit_start)),
-                  ("Ayrılış tarihi", "Leaving date", _local(o.visit_end)), ("Toplam çalışma", "Total workhour", _duration(o.visit_start, o.visit_end))],
+                  ("Ayrılış tarihi", "Leaving date", _local(o.visit_end)), ("Toplam çalışma", "Total workhour", calisma.fmt_minutes(calisma.minutes(work)) if work else _duration(o.visit_start, o.visit_end))],
         "customer": [("Müşteri / Customer", f"{cust.name}{' / ' + loc.name if loc else ''}"), ("Adres / Address", addr.address),
                      ("İl, ilçe / City", ", ".join(x for x in (addr.city, addr.district) if x)), ("Telefon / Tel", phone),
                      ("Yetkili / Authorized person", person or cust.contact)],

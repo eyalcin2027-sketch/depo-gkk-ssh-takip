@@ -20,7 +20,7 @@ from .common import get_or_404, read_form
 router = APIRouter()
 
 DEF_KINDS = [("servis_durumu", "Servis durumu"), ("servis_turu", "Servis türü"), ("istek_sekli", "İstek şekli"),
-             ("oncelik", "Öncelik seviyesi"), ("ariza_tipi", "Arıza tipi"),
+             ("oncelik", "Öncelik seviyesi"), ("ariza_tipi", "Arıza tipi"), ("durus_nedeni", "Duruş nedeni"),
              ("lokasyon_tipi", "Lokasyon tipi"), ("dokuman_turu", "Doküman türü")]
 ANSWER_TYPES = ["Evet / Hayır", "Metin", "Sayı"]
 COLORS = [("gray", "Gri"), ("blue", "Mavi"), ("yellow", "Sarı"), ("green", "Yeşil"), ("red", "Kırmızı")]

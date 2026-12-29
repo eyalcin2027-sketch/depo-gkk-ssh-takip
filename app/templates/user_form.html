@@ -17,6 +17,7 @@
     </div>
     <label class="check"><input type="checkbox" name="can_login" value="1" {{ 'checked' if (u.can_login if u else True) }}> <span>Sisteme giriş yapabilir</span></label>
     <label class="check"><input type="checkbox" name="is_ssh_staff" value="1" {{ 'checked' if u and u.is_ssh_staff }}> <span>SSH personeli <small class="muted">(ürün teslimi ve malzeme gönderiminde seçilebilir)</small></span></label>
+    <label class="check"><input type="checkbox" name="own_jobs_only" value="1" {{ 'checked' if u and u.own_jobs_only }}> <span>Yalnızca kendisine atanan işleri görür <small class="muted">(aşağıda yalnızca "Servis Listesi ve İş Emri" sayfasının Görüntüleme, Düzenleme, Belge ve Rapor yetkileri geçerli olur, diğer sayfalar kapalıdır)</small></span></label>
     {% if u %}<label class="check"><input type="checkbox" name="is_active" value="1" {{ 'checked' if u.is_active }}> <span>Aktif</span></label>{% endif %}
     {% if user.is_admin %}<label class="check"><input type="checkbox" name="is_admin" value="1" {{ 'checked' if u and u.is_admin }}> <span><b>Yönetici</b> <small class="muted">(tüm sayfa ve işlemlere erişir; aşağıdaki seçimler dikkate alınmaz)</small></span></label>{% endif %}
   </div>

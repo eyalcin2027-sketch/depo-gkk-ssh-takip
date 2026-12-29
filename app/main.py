@@ -14,7 +14,7 @@ from . import config
 from .db import Base, SessionLocal, engine
 from .models import DB_TRIGGERS_SQLITE, AuditLog, User, UserPermission
 from .models_servis import seed_defs
-from .security import Ctx, DuplicateSubmit, Forbidden, NotLoggedIn, hash_password
+from .security import Ctx, DuplicateSubmit, Forbidden, MustChangePassword, NotLoggedIn, hash_password
 from .utils import UserError
 from .web import redirect, render
 
@@ -45,6 +45,8 @@ NEW_COLUMNS = [
     ("users", "region_id", "INTEGER REFERENCES srv_regions(id)"),
     ("users", "phone", "VARCHAR(50) NOT NULL DEFAULT ''"),
     ("users", "hired_on", "DATE"),
+    *[("users", col, "BOOLEAN NOT NULL DEFAULT " + ("0" if engine.url.get_backend_name() == "sqlite" else "FALSE"))
+      for col in ("own_jobs_only", "must_change_pw")],
     *[("customers", col, f"{typ} NOT NULL DEFAULT ''") for col, typ in (
         ("mobile", "VARCHAR(50)"), ("email", "VARCHAR(200)"), ("city", "VARCHAR(60)"), ("district", "VARCHAR(80)"),
         ("neighborhood", "VARCHAR(120)"), ("address", "TEXT"), ("postal_code", "VARCHAR(20)"), ("gps", "VARCHAR(100)"),
@@ -130,6 +132,13 @@ def create_app():
         if _wants_json(request):
             return JSONResponse({"hata": "Oturum açmanız gerekiyor."}, status_code=401)
         return redirect(f"/giris?sonra={request.url.path}")
+
+    @app.exception_handler(MustChangePassword)
+    async def _pw(request: Request, exc):
+        msg = "Devam etmek için önce kendi parolanızı belirleyin."
+        if _wants_json(request):
+            return JSONResponse({"hata": msg}, status_code=403)
+        return redirect("/parola", request, msg, "warning")
 
     @app.exception_handler(Forbidden)
     async def _fb(request: Request, exc: Forbidden):

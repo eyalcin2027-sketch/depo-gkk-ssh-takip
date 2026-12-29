@@ -101,6 +101,11 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
 - SSH parça stoğu (`app/services/parca_stok.py`) yalnızca SSH deposu ve SSH personelinin üzerindeki parçaları tutar; ana stok ERP'dedir.
   Malzeme gönderimi personelin stoğunu artırır, iş emrinde kullanılan parça azaltır. Eski gönderimler stoğa eklenmez, "Devir" ile girilir.
 - Personel ve kullanıcılar tek listededir (Kullanıcı ve Yetki Yönetimi); departman ve bölge seçenekleri Servis Tanımları'ndan gelir.
+- "Yalnızca kendisine atanan işleri görür" işaretli kullanıcıya (saha personeli) yalnızca `permissions.py` içindeki OWN_JOBS_PERMS açıktır; iş emri adresleri
+  `servis.py` içindeki `_own_job`, dosyalar `files.py`, depo kabulü `ssh.py` ile atamaya göre süzülür (Emine kararı).
+- Başlat / Duruş / Bitir (`app/services/calisma.py`): Bitir için Yapılanlar ve personelin eklediği en az bir dosya zorunludur (Emine kararı).
+  Bitir iş emrini kapatmaz; kapatma onaylama yetkisindedir. Duruş nedenleri Tanım Listeleri'nden düzenlenir.
+- Fieldco personelini ekleme: `python scripts/ssh_personel_ekle.py --liste personel.csv` sayar, `--kaydet` ekler (açıklama dosyanın başında).
 - Parça isteği (`app/routes/servis_istek.py`): SSH ister → yetkili onaylar → depo Malzeme Gönderimi'nden aynı kayıtla (parça parça da) gönderir.
 - Liste sayfalarındaki "Excel'den yükle" ve "Fieldco Kayıtlarını Aktar" aynı yapıyı kullanır (`app/services/servis_aktarim.py`, `app/routes/servis_aktar.py`).
   Kaydetmeden önce kontrol sonucu gösterilir; yeniden yükleme çift kayıt açmaz. Yeni liste eklemek için KINDS ve LISTS'e kayıt eklenir.

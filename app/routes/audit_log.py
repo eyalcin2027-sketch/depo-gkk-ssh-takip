@@ -19,6 +19,7 @@ ACTION_LABELS = {
     "SERVIS_YENIDEN_ACMA": "Servis iş emri yeniden açma", "SERVIS_SATIR_EKLEME": "Servis satırı ekleme",
     "SERVIS_SATIR_KALDIRMA": "Servis satırı kaldırma", "SERVIS_DOSYA": "Servis dosyası ekleme",
     "SERVIS_KONTROL": "Servis kontrol listesi", "MUSTERI_BIRLESTIRME": "Müşteri birleştirme",
+    "SERVIS_BASLAT": "Servis işine başlama", "SERVIS_DURUS": "Servis işinde duruş", "SERVIS_BITIR": "Servis işini bitirme",
     "SERVIS_AKTARIM": "Excel'den liste yükleme",
     "PARCA_ISTEGI": "Parça isteği", "PARCA_ISTEGI_KARAR": "Parça isteği kararı",
     "PERSONEL_IMZASI": "Personel imzası kaydetme",
