@@ -180,6 +180,13 @@ class ServiceOrder(TimestampMixin, Base):
     __mapper_args__ = {"version_id_col": version}
 
 
+class OrderTerms(TimestampMixin, Base):
+    """İş emrinin servis formuna seçilen ticari koşullar. Metin bu forma özel değiştirilebilir, ana koşul listesi etkilenmez."""
+    __tablename__ = "srv_order_terms"
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), primary_key=True)
+    items_json: Mapped[str] = mapped_column(Text, default="[]")  # [{"id": koşul no, "name": başlık, "note": metin}]
+
+
 class ServiceLine(ActiveMixin, Base):
     """İş emri alt kayıtları.
 

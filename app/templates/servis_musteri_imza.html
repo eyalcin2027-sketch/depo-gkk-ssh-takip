@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/ssh/servis/{{ o.id }}">İş emri {{ f.no }}</a></div><h1>Müşteri İmzası</h1>
+<div class="muted">{{ o.customer.name }}{{ " – " ~ o.location.name if o.location }} · {{ o.machine.model }} · Seri no: {{ o.machine.serial_no }}</div></div>
+<div class="actions"><a class="btn" href="/ssh/servis/{{ o.id }}/form">Servis formunu göster</a></div></div>
+<form class="panel form sign-form" data-no-draft>
+  <p><b>Yapılanlar:</b> <span class="pre">{{ f.done or "—" }}</span></p>
+  {% for t in f.totals %}<p><b>Genel toplam (KDV dahil):</b> {{ t[-1][1] }}</p>{% endfor %}
+  {% if f.terms %}<p><b>Ticari koşullar:</b></p><ol class="rep-terms">{% for x in f.terms %}<li><b>{{ x.name }}:</b> <span class="pre">{{ x.note }}</span></li>{% endfor %}</ol>{% endif %}
+  <label class="field req"><span class="lbl">İmzalayanın adı soyadı <span class="star">*</span></span>
+  <input type="text" maxlength="200" autocomplete="off"></label>
+  <p class="muted">Bilgilerin doğruluğunu onaylarım. / I confirm the accuracy of the information.</p>
+  <canvas class="sign-pad" aria-label="İmza alanı"></canvas>
+  <p class="upload-status muted" aria-live="polite">Müşteri yukarıdaki alana parmağıyla imzasını atar.</p>
+  <div class="form-actions"><button class="btn btn-primary">İmzayı kaydet</button><button type="button" class="btn" data-clear>Temizle</button></div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="/static/imza.js?v=1"></script>{% endblock %}

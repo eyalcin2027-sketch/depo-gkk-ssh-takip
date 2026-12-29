@@ -26,6 +26,7 @@
 {% if can_files %}<div class="quick no-print" data-quick="/ssh/servis/{{ o.id }}/dosya" data-purpose="servis_dosya" {{ 'data-reload' if tab == 'dosya' }}>
   <label class="btn btn-primary">📷 Fotoğraf çek<input type="file" accept="image/*" capture="environment" hidden></label>
   <label class="btn btn-primary">🎥 Video çek<input type="file" accept="video/*" capture="environment" hidden></label>
+  <a class="btn" href="/ssh/servis/{{ o.id }}/imza">✍️ Müşteriye imzalat</a>
   <input type="text" maxlength="1000" placeholder="Açıklama (isteğe bağlı)" aria-label="Çekilen dosyanın açıklaması">
   <span class="upload-status muted" aria-live="polite">Çektiğiniz dosya bu işe hemen eklenir.</span></div>{% endif %}
 {{ m.tabs(tabs, tab) }}

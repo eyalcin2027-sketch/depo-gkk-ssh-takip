@@ -380,3 +380,18 @@ pre.json { background: #f8fafc; border: 1px solid var(--line); padding: 10px; bo
   .rep-head, .rep-pairs, .srv-form .sign { grid-template-columns: 1fr; } .rep-title { text-align: left; }
   .rep-times { grid-template-columns: 1fr 1fr; } .rep-times > div { border-left: 0; }
 }
+
+/* Listelerde her kayıt tek satır ve aynı yükseklikte (telefondaki kart görünümü ve yazdırma hariç); kesilen metin tıklanınca açılır */
+@media screen and (min-width: 821px) {
+  .tbl[data-list] tbody tr:not(.empty) td { height: 42px; padding-top: 4px; padding-bottom: 4px; vertical-align: middle; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .tbl[data-list] tbody td:has(form) { max-width: none; overflow: visible; }
+  .tbl[data-list] .clip { display: block; min-width: 0; max-width: none; text-overflow: ellipsis; }
+  .tbl[data-list] td > div:not(.clip) { display: inline; }
+  .tbl[data-list] td > div:not(.clip) + div::before { content: " · "; color: var(--muted); }
+  .tbl[data-list] td.cut { cursor: pointer; }
+}
+.pop-text { max-height: 50vh; overflow-y: auto; white-space: pre-line; overflow-wrap: anywhere; }
+.sign-pad { display: block; box-sizing: border-box; width: 100%; max-width: 640px; height: 240px; border: 2px dashed #8a94a3; border-radius: var(--radius); background: #fff; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.terms-pick h2 { margin-top: 0; }
+.terms-pick textarea { font: inherit; width: 100%; padding: 8px 10px; border: 1px solid #b8c1cc; border-radius: var(--radius); }
+.warn-text { color: #92400e; background: #fffbeb; border-left: 3px solid #f59e0b; padding: 6px 10px; }

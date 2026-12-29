@@ -1,4 +1,5 @@
 """El yazısı not listesindeki revizeler (2026-12-29). Tek başına da çalışır: python -m pytest tests/test_revize.py"""
+import base64
 import io
 import re
 from datetime import date, datetime, time, timedelta
@@ -9,8 +10,8 @@ from openpyxl import load_workbook
 
 from tests.test_senaryolar import O, Web, db, one, q  # ortam değişkenlerini de ayarlar
 from tests.test_servis import add, d, order
-from app.models import Customer, StoredFile, User
-from app.models_servis import Machine, ServiceOrder
+from app.models import AuditLog, Customer, StoredFile, User
+from app.models_servis import Machine, ServiceDef, ServiceOrder
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
 
@@ -191,6 +192,8 @@ def test_servis_formu_fieldco_duzeni_ve_pdf(w):
     for text, price, qty, charge in (("SM120 BMS", "145", "1", "Garanti"), ("Balans", "100", "1", "Ücretli"), ("İşçilik X", "50", "2", "İyi Niyet Garantisi")):
         w.post(f"/ssh/servis/{oid}/satir", data={"form_token": w.token(page), "kind": "DIGER", "text": text, "qty": qty, "price": price, "currency": "USD", "charge": charge})
     add(w, "ticari-kosullar", name="Test koşulu", note="Test metni ğüşıöç", sort="1")
+    term = one(ServiceDef, ServiceDef.name == "Test koşulu")
+    w.c.post(f"/ssh/servis/{oid}/form/kosullar", data={"csrf": w.csrf, "kosul": term.id, f"metin_{term.id}": term.note})
     fid = w.upload("servis_dosya", "bms.jpg", O.jpg_bytes()).json()["id"]
     w.c.post(f"/ssh/servis/{oid}/dosya", data={"csrf": w.csrf, "hemen": "1", "servis_dosya": fid, "dosya_aciklama": "Yeni BMS SM120"})
     form = w.c.get(f"/ssh/servis/{oid}/form").text
@@ -206,3 +209,61 @@ def test_servis_formu_fieldco_duzeni_ve_pdf(w):
         s.commit()
     r = w.c.get(f"/ssh/servis/{oid}/form.pdf?fiyat=0", follow_redirects=False)
     assert r.status_code == 200 and r.content[:4] == b"%PDF"
+
+
+def _png(blank=False):
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (400, 160), "white")
+    if not blank:
+        ImageDraw.Draw(im).line([(20, 120), (120, 30), (200, 130), (380, 40)], fill="#0b1f4b", width=7)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def test_musteri_imzasi_forma_gelir(w):
+    oid = S["n1"]
+    url = f"/ssh/servis/{oid}/imza"
+    assert url in w.c.get(f"/ssh/servis/{oid}").text and "sign-pad" in w.c.get(url).text
+
+    def sign(**data):
+        return w.c.post(url, data={"csrf": w.csrf, **data})
+    for data, msg in (({"ad": "", "imza": _png()}, "adını soyadını"), ({"ad": "Ali", "imza": ""}, "Önce müşteri"), ({"ad": "Ali", "imza": _png(True)}, "Önce müşteri"),
+                      ({"ad": "Ali", "imza": "data:image/png;base64,QUJD"}, "okunamadı"), ({"ad": "Ali", "imza": "data:image/svg+xml;base64,QUJD"}, "Önce müşteri")):
+        r = sign(**data)
+        assert r.status_code == 400 and msg in r.json()["hata"], data["imza"][:40]
+    assert not q(StoredFile, StoredFile.purpose == "musteri_imza")
+    assert sign(ad="Ali Şen", imza=_png()).json() == {"adres": f"/ssh/servis/{oid}/form"}
+    assert sign(ad="Veli Öz", imza=_png()).status_code == 200  # yeni imza eskisinin yerine geçer
+    old, new = q(StoredFile, StoredFile.purpose == "musteri_imza")
+    form = w.c.get(f"/ssh/servis/{oid}/form").text
+    assert f'src="/dosya/{new.id}"' in form and f"/dosya/{old.id}" not in form and "Ad soyad: Veli Öz" in form
+    assert w.c.get(f"/ssh/servis/{oid}/form.pdf").content[:4] == b"%PDF"
+    assert len(q(AuditLog, AuditLog.action_type == "MUSTERI_IMZASI")) == 2
+    x = Web()
+    x.login("bakan", "BakanParola1")
+    assert x.c.get(url).status_code == 403 and x.c.post(url, data={"csrf": x.csrf, "ad": "A", "imza": _png()}).status_code == 403
+
+
+def test_ticari_kosullar_secmeli(w):
+    oid = S["n1"]
+    url = f"/ssh/servis/{oid}/form"
+    add(w, "ticari-kosullar", name="Ödeme", note="Ana ödeme metni", sort="2")
+    t = one(ServiceDef, ServiceDef.name == "Ödeme")
+
+    def printed():
+        return w.c.get(url).text.split('id="kosullar"')[1].split("</div>")[0]
+    assert "Ana ödeme" not in printed() and "Ana ödeme metni" in w.c.get(url).text  # seçilmeden formda çıkmaz
+    r = w.c.post(url + "/kosullar", data={"csrf": w.csrf, "kosul": t.id, f"metin_{t.id}": "Bu forma özel <metin>"})
+    assert r.json() == {"tamam": True}
+    assert "Bu forma özel &lt;metin&gt;" in printed() and "Test koşulu" not in printed()
+    assert one(ServiceDef, ServiceDef.id == t.id).note == "Ana ödeme metni"  # ana liste değişmez
+    assert "Bu forma özel" in w.c.get(f"/ssh/servis/{oid}/imza").text
+    assert w.c.get(url + ".pdf").content[:4] == b"%PDF"
+    other = next(o for o in q(ServiceOrder) if o.id != oid)
+    assert "Bu forma özel" not in w.c.get(f"/ssh/servis/{other.id}/form").text
+    w.c.post(url + "/kosullar", data={"csrf": w.csrf})
+    assert "Bu forma özel" not in w.c.get(url).text
+    x = Web()
+    x.login("bakan", "BakanParola1")
+    assert x.c.post(url + "/kosullar", data={"csrf": x.csrf}).status_code == 403

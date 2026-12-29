@@ -1,5 +1,8 @@
 """SSH teknik servis: iş emri, servis listesi, personel atama, ajanda ve grafikler."""
+import base64
+import binascii
 import calendar
+import io
 import json
 import re
 import secrets
@@ -12,9 +15,9 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import func, or_, select
 
 from ..db import text_has
-from ..files import attach_pending, attach_photos, photos_of
+from ..files import attach_pending, attach_photos, photos_of, store_bytes
 from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
-from ..models_servis import (COST_KINDS as COST, Accessory, CustomerLocation, new_status, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, 
+from ..models_servis import (COST_KINDS as COST, Accessory, CustomerLocation, new_status, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, OrderTerms, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, 
                              ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
 from ..utils import (D, UserError, clean, fold, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
@@ -342,12 +345,41 @@ def _form_data(ctx, oid):
     return o, servis_formu.build(ctx.db, o, with_price=ctx.request.query_params.get("fiyat") != "0")
 
 
+def _can_terms(ctx):
+    return ctx.can("srv.servis", "duzenle") or ctx.can("srv.servis", "belge")
+
+
+@router.post("/ssh/servis/{oid}/form/kosullar")
+async def order_form_terms(oid: int, ctx: Ctx = Depends(login_required)):
+    """Formda görünecek ticari koşullar ve bu forma özel metinleri. Kapalı işin formu da çıktı alınabildiği için kapalıyken de seçilir."""
+    ctx.require_any([("srv.servis", "duzenle"), ("srv.servis", "belge")])
+    form = await read_form(ctx)
+    db = ctx.db
+    o = get_or_404(db, ServiceOrder, oid)
+    ids = set(form.getlist("kosul"))
+    items = [{"id": x["id"], "name": x["name"], "note": clean(form.get(f"metin_{x['id']}"), 8000)}
+             for x in servis_formu.term_choices(db, oid) if str(x["id"]) in ids]
+    before = servis_formu.chosen_terms(db, oid)
+    if items != before:
+        row = db.get(OrderTerms, oid)
+        if row is None:
+            db.add(row := OrderTerms(order_id=oid))
+        row.items_json = json.dumps(items, ensure_ascii=False)
+        ctx.audit("SERVIS_FORM_KOSUL", "srv_order", oid, order_no(o), {x["name"]: x["note"] for x in before}, {x["name"]: x["note"] for x in items})
+        db.commit()
+    else:
+        db.rollback()
+    return {"tamam": True}
+
+
 @router.get("/ssh/servis/{oid}/form")
 def order_form(oid: int, ctx: Ctx = Depends(login_required)):
     """Müşteriye verilen servis raporu (yazdırılabilir); ?fiyat=0 fiyatsız gösterir."""
     o, f = _form_data(ctx, oid)
     return render(ctx, "servis_formu.html", title=f"Servis formu {f['no']}", o=o, f=f, own_export=True,
-                  can_sign=o.staff_id is not None and can_set_signature(ctx, o.staff))
+                  can_sign=o.staff_id is not None and can_set_signature(ctx, o.staff),
+                  choices=servis_formu.term_choices(ctx.db, oid) if _can_terms(ctx) else None, can_define_terms=ctx.can("srv.kosul", "olustur"),
+                  can_customer_sign=ctx.can("srv.servis", "belge") and o.closed_at is None)
 
 
 @router.get("/ssh/servis/{oid}/form.pdf")
@@ -671,6 +703,59 @@ async def order_files(oid: int, ctx: Ctx = Depends(login_required)):
     if direct:
         return {"eklenen": len(out)}
     return redirect(url, ctx.request, f"{len(out)} dosya eklendi.")
+
+
+# ------------------------------------------------------------------ müşteri imzası
+def _signature_png(value):
+    """Ekranda çizilen imzayı (data:image/png;base64,...) denetleyip bayt olarak döner."""
+    from PIL import Image
+    head, _, body = (value or "").partition(",")
+    if head != "data:image/png;base64" or not body:
+        raise UserError("Önce müşteri imza alanına imzasını atmalıdır.")
+    if len(body) > 2_000_000:
+        raise UserError("İmza resmi çok büyük. Temizleyip yeniden deneyin.")
+    try:
+        data = base64.b64decode(body, validate=True)
+        with Image.open(io.BytesIO(data), formats=["PNG"]) as im:
+            if im.width * im.height > 8_000_000:
+                raise ValueError
+            low, high = im.convert("L").getextrema()
+    except (binascii.Error, ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        raise UserError("İmza okunamadı. Temizleyip yeniden deneyin.")
+    if high - low < 50:
+        raise UserError("Önce müşteri imza alanına imzasını atmalıdır.")
+    return data
+
+
+@router.get("/ssh/servis/{oid}/imza")
+def customer_sign(oid: int, ctx: Ctx = Depends(login_required)):
+    ctx.require("srv.servis", "belge")
+    o = get_or_404(ctx.db, ServiceOrder, oid)
+    if o.closed_at is not None:
+        return redirect(f"/ssh/servis/{oid}", ctx.request, "Kapalı iş emrine imza alınamaz. Önce yeniden açın.", "error")
+    return render(ctx, "servis_musteri_imza.html", title="Müşteri İmzası", o=o, f=servis_formu.build(ctx.db, o))
+
+
+@router.post("/ssh/servis/{oid}/imza")
+async def customer_sign_save(oid: int, ctx: Ctx = Depends(login_required)):
+    """Bağlantı koparsa çizim ekranda kalsın diye sayfa değişmeden kaydedilir. Yeni imza eskisinin yerine geçer, eskisi dosyalarda kalır."""
+    ctx.require("srv.servis", "belge")
+    form = await read_form(ctx)
+    db = ctx.db
+    try:
+        o = _open_order(db, oid)
+        name = clean(form.get("ad"), 200)
+        if not name:
+            raise UserError("İmzalayan kişinin adını soyadını yazın.")
+        sf = store_bytes(db, _signature_png(form.get("imza")), f"imza_{order_no(o)}.png", "musteri_imza", ctx.user.id, entity_type="srv_order", entity_id=o.id)
+        sf.note = f"Müşteri imzası: {name}"
+        db.add(Attachment(entity_type="srv_order", entity_id=o.id, file_id=sf.id))
+    except UserError as e:
+        db.rollback()
+        return JSONResponse({"hata": str(e)}, status_code=400)
+    ctx.audit("MUSTERI_IMZASI", "srv_order", o.id, order_no(o), None, {"imzalayan": name, "dosya": sf.id})
+    db.commit()
+    return {"adres": f"/ssh/servis/{oid}/form"}
 
 
 # ------------------------------------------------------------------ personel atama

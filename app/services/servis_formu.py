@@ -1,12 +1,13 @@
 """Servis formu (servis raporu): ekran ve PDF aynı veriden üretilir. Düzen Fieldco'daki servis raporuyla aynıdır."""
 import io
+import json
 from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import select
 
 from ..files import full_path, photos_of
-from ..models_servis import COST_KINDS, FIELDCO_AMOUNT, ServiceDef, StaffSignature
+from ..models_servis import COST_KINDS, FIELDCO_AMOUNT, OrderTerms, ServiceDef, StaffSignature
 from ..utils import D, UserError, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, rec_no, to_local
 
 FONTS = Path(__file__).resolve().parent.parent / "fonts"
@@ -27,6 +28,22 @@ def _duration(a, b):
         return ""
     m = int((b - a).total_seconds() // 60)
     return f"{m // 60} saat {m % 60} dk"
+
+
+def chosen_terms(db, oid):
+    row = db.get(OrderTerms, oid)
+    return json.loads(row.items_json) if row else []
+
+
+def term_choices(db, oid):
+    """Forma seçilebilecek koşullar: aktif koşullar ve daha önce seçilmiş olup listeden kaldırılanlar."""
+    chosen = {x["id"]: x for x in chosen_terms(db, oid)}
+    out = []
+    for d in db.execute(select(ServiceDef).where(ServiceDef.kind == "ticari_kosul", ServiceDef.is_active.is_(True) | ServiceDef.id.in_(chosen))
+                        .order_by(ServiceDef.sort, ServiceDef.id)).scalars():
+        c = chosen.get(d.id)
+        out.append({"id": d.id, "name": c["name"] if c else d.name, "note": c["note"] if c else d.note, "original": d.note, "on": c is not None})
+    return out
 
 
 def build(db, o, with_price=True):
@@ -56,14 +73,14 @@ def build(db, o, with_price=True):
     day = to_local(o.created_at).date()
     warranty = "" if not mac.warranty_end else "Garanti kapsamında" if mac.warranty_end >= day else "Garanti süresi dolmuş"
     files = photos_of(db, "srv_order", o.id, None)
-    signed = [f for f in files if f.original_name.startswith("imza_") and f.mime.startswith("image/")]  # Fieldco'dan aktarılan müşteri imzası
-    rest = [f for f in files if not f.original_name.startswith("imza_")]
+    # Ekranda atılan son imza; yoksa Fieldco'dan aktarılan imza
+    drawn = [f for f in files if f.purpose == "musteri_imza"]
+    signed = drawn or [f for f in files if f.original_name.startswith("imza_") and f.mime.startswith("image/")]
+    rest = [f for f in files if f.purpose != "musteri_imza" and not f.original_name.startswith("imza_")]
     addr = loc if loc and (loc.address or loc.city) else cust
     phone = " / ".join(dict.fromkeys(x for x in ((loc.phone, loc.mobile) if loc and (loc.phone or loc.mobile) else (cust.phone, cust.mobile)) if x))
     person = f"{loc.contact_first} {loc.contact_last}".strip() if loc else ""
     staff_sign = db.get(StaffSignature, o.staff_id) if o.staff_id else None
-    terms = db.execute(select(ServiceDef).where(ServiceDef.kind == "ticari_kosul", ServiceDef.is_active.is_(True))
-                       .order_by(ServiceDef.sort, ServiceDef.id)).scalars().all()
     return {
         "no": rec_no("SRV", o.id), "ref": o.ext_no or rec_no("SRV", o.id), "ext": o.ext_no, "region": reg.name if reg else "",
         "times": [("Arıza bildirim tarihi", "Call receive date", fmt_dt(o.created_at)), ("Gidiş tarihi", "Arrive date", _local(o.visit_start)),
@@ -77,9 +94,10 @@ def build(db, o, with_price=True):
                    ("Hücre garantisi / Cell warranty", _range(mac.warranty_start, mac.warranty_end)),
                    ("Elektronik garantisi / Electronic warranty", _range(mac.elec_warranty_start, mac.elec_warranty_end))],
         "reported": texts["BILDIRILEN"], "found": texts["TESPIT"], "complaint": o.complaint, "done": o.done_text, "accessories": texts["AKSESUAR"],
-        "costs": costs, "totals": totals if with_price else [], "with_price": with_price, "terms": terms,
+        "costs": costs, "totals": totals if with_price else [], "with_price": with_price, "terms": chosen_terms(db, o.id),
         "staff": o.staff.full_name if o.staff else "", "staff_sign": staff_sign.file_id if staff_sign else None,
         "customer_sign": signed[-1].id if signed else None, "customer_signer": signed[-1].note.removeprefix("Müşteri imzası:").strip() if signed else "",
+        "customer_sign_at": fmt_dt(drawn[-1].uploaded_at) if drawn else "",
         "service": ([x for x in (reg.company or reg.name, reg.address, ", ".join(y for y in (reg.district, reg.city) if y), reg.phone) if x] if reg else []),
         "images": [f for f in rest if f.mime.startswith("image/")], "others": [f for f in rest if not f.mime.startswith("image/")],
         "contact": get_setting(db, "servis_formu_iletisim"),
@@ -190,13 +208,13 @@ def pdf(db, o, f):
                                       ("INNERGRID", (0, 0), (-1, -1), .4, line), hAlign="RIGHT"))]
     if f["terms"]:
         story += [gap, H("TİCARİ KOŞULLAR / COMMERCIAL TERMS")]
-        story += [P(f"{i}. {x.name}: {x.note}", 7.5) for i, x in enumerate(f["terms"], 1)]
+        story += [P(f"{i}. {x['name']}: {x['note']}", 7.5) for i, x in enumerate(f["terms"], 1)]
 
-    def sign(title, name, fid):
+    def sign(title, name, fid, at=""):
         sf = db.get(StoredFile, fid) if fid else None
-        return [P(title, 7, color=soft), P(f"Adı soyadı: {name}", 8), Spacer(1, 1 * mm), (_picture(sf, 48 * mm, 17 * mm, 600) if sf else None) or Spacer(1, 17 * mm)]
+        return [P(title, 7, color=soft), P(f"Adı soyadı: {name}", 8), Spacer(1, 1 * mm), (_picture(sf, 48 * mm, 17 * mm, 600) if sf else None) or Spacer(1, 17 * mm)] + ([P(at, 7, color=soft)] if at else [])
     story += [gap, KeepTogether([P("Bilgilerin doğruluğunu onaylarım. / I confirm the accuracy of the information.", 7.5, color=soft), Spacer(1, 1 * mm),
-                                 T([[sign("Müşteri yetkilisi / Customer", f["customer_signer"], f["customer_sign"]),
+                                 T([[sign("Müşteri yetkilisi / Customer", f["customer_signer"], f["customer_sign"], f["customer_sign_at"]),
                                      sign("Servis personeli / Service staff", f["staff"], f["staff_sign"]),
                                      [P("Yetkili servis / Authorized service", 7, color=soft)] + [P(x, 8, i == 0) for i, x in enumerate(f["service"])]]],
                                    [W / 3] * 3, ("INNERGRID", (0, 0), (-1, -1), .8, line))])]

@@ -104,6 +104,8 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
 - Parça isteği (`app/routes/servis_istek.py`): SSH ister → yetkili onaylar → depo Malzeme Gönderimi'nden aynı kayıtla (parça parça da) gönderir.
 - Liste sayfalarındaki "Excel'den yükle" ve "Fieldco Kayıtlarını Aktar" aynı yapıyı kullanır (`app/services/servis_aktarim.py`, `app/routes/servis_aktar.py`).
   Kaydetmeden önce kontrol sonucu gösterilir; yeniden yükleme çift kayıt açmaz. Yeni liste eklemek için KINDS ve LISTS'e kayıt eklenir.
+- Servis formu (`app/services/servis_formu.py`): müşteri, iş emrindeki "Müşteriye imzalat" ekranında imza atar, son imza forma ve PDF'e gelir (Emine kararı).
+  Ticari koşullar form ekranında seçilir ve o form için değiştirilebilir (`srv_order_terms`), ana koşul listesi etkilenmez (Emine kararı).
 - Şimdilik eklenmeyenler (Emine kararı): Hakediş, Hakediş Onay, Anket, Servis Şirketleri.
 - Yedek parça bilgileri (fiyat, marka vb.) Ürün Tanımları'ndadır; ürün Excel'i bu alanlara dokunmaz.
 - Sipariş, dokümanlar, servis raporları ve personel alanları henüz eklenmedi.

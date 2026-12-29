@@ -35,6 +35,7 @@ VIEW_PERMS = {
     "ssh_etiket": SSH_VIEW,
     "servis_dosya": [("srv.servis", "goruntule")],
     "personel_imza": [("srv.servis", "goruntule"), ("kullanicilar", "duzenle")],
+    "musteri_imza": [("srv.servis", "goruntule")],
     "servis_dokuman": [("srv.dokuman", "goruntule")],
     "servis_aktarim": [("srv.aktar", "goruntule")],
     "servis_patlak": [("srv.patlak", "goruntule")],

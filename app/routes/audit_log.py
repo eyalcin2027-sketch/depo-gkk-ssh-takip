@@ -22,6 +22,8 @@ ACTION_LABELS = {
     "SERVIS_AKTARIM": "Excel'den liste yükleme",
     "PARCA_ISTEGI": "Parça isteği", "PARCA_ISTEGI_KARAR": "Parça isteği kararı",
     "PERSONEL_IMZASI": "Personel imzası kaydetme",
+    "SERVIS_FORM_KOSUL": "Servis formu ticari koşulları",
+    "MUSTERI_IMZASI": "Müşteri imzası alma",
     "SERVIS_STOK": "SSH stok işlemi",
     "SERVIS_SEVKE_HAZIR": "SSH ürünü sevke hazır",
     "SERVIS_KABUL_BAGLAMA": "SSH kabulünü iş emrine bağlama",

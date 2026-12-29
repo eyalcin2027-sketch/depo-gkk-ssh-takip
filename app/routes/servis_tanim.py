@@ -84,7 +84,7 @@ TABLES = {
     "depolar": defs("Depo Tanımları", "Depo", "srv.depolar", "depo"),
     "dis-servisler": defs("Dış Servis Tanımları", "Dış servis", "srv.dis_servis", "dis_servis"),
     "ticari-kosullar": dict(model=ServiceDef, title="Ticari Koşullar", one="Koşul", page="srv.kosul", kind="ticari_kosul", sort="sira",
-                            intro="Aktif koşullar, sıra numarasına göre servis formunun Ticari koşullar bölümünde maddeler halinde çıkar.",
+                            intro="Buradaki koşullar servis formu ekranında seçilebilir. Seçilenler formda maddeler halinde çıkar, metni o form için ayrıca değiştirilebilir.",
                             fields=[F("sort", "Sıra", "int"), F("name", "Başlık", req=True), F("note", "Koşul metni", "area", True)]),
     "servis-dokumanlari": dict(model=ServiceDocument, title="Servis Dokümanları", one="Doküman", page="srv.dokuman", sort="ad",
                                intro="Kılavuzlar ve servis formları. Ürün çizimleri Teknik Doküman Yönetimi'ndedir.",

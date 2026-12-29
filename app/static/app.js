@@ -511,6 +511,20 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
     box.append(list); place(box, anchor);
   };
 
+  // Tek satıra sığmayan hücre: üzerine gelince ipucu, tıklayınca pencere olarak tamamı gösterilir
+  const isCut = td => [td, ...td.children].some(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).textOverflow === "ellipsis");
+  const cutCell = e => { const td = e.target.closest("table[data-list] tbody td"); return td && isCut(td) ? td : null; };
+  const fullText = td => td.children.length > 1 ? [...td.children].map(x => x.textContent.trim()).join("\n") : td.textContent.trim();
+  document.addEventListener("mouseover", e => {
+    const td = cutCell(e);
+    if (td) { td.classList.add("cut"); td.title = fullText(td); }
+  });
+  document.addEventListener("click", e => {
+    if (e.target.closest("a, button, input, select, form") || String(getSelection())) return;
+    const td = cutCell(e);
+    if (td) { const box = open(td, td.dataset.label || "Tam metin"); box.append(el("div", "pop-text", fullText(td))); place(box, td); }
+  });
+
   // --- liste sayfaları
   document.querySelectorAll("table[data-list]").forEach(tbl => {
     const buttons = [...tbl.querySelectorAll("thead .col-f")], bar = tbl.closest(".table-wrap").previousElementSibling;

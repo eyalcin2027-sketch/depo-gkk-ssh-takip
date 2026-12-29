@@ -6,6 +6,16 @@
 <div class="page-head no-print"><div class="crumb"><a href="/ssh/servis/{{ o.id }}">İş emri {{ f.no }}</a></div>
 <div class="actions"><a class="btn" href="/ssh/servis/{{ o.id }}/form{{ '?fiyat=0' if f.with_price }}">{{ "Fiyatsız göster" if f.with_price else "Fiyatlı göster" }}</a>
 <a class="btn btn-primary" href="/ssh/servis/{{ o.id }}/form.pdf{{ qs }}">⬇ PDF indir</a></div></div>
+{% if choices is not none %}<form class="panel no-print terms-pick" action="/ssh/servis/{{ o.id }}/form/kosullar">
+<h2>Ticari koşullar</h2>
+{% if choices %}<p class="muted">Bu formda çıkacak koşulları işaretleyin. Metni burada değiştirirseniz yalnızca bu form değişir.</p>
+{% if f.customer_sign_at %}<p class="warn-text">Müşteri bu formu imzaladı. Koşulları değiştirirseniz yeniden imzalatın.</p>{% endif %}
+{% for x in choices %}<div class="term"><label class="check"><input type="checkbox" name="kosul" value="{{ x.id }}" autocomplete="off" {{ 'checked' if x.on }}><b>{{ x.name }}</b></label>
+<textarea name="metin_{{ x.id }}" rows="3" maxlength="8000" aria-label="{{ x.name }} metni" autocomplete="off" data-original="{{ x.original }}" {{ 'hidden' if not x.on }}>
+{{ x.note }}</textarea></div>{% endfor %}
+<p class="upload-status muted" aria-live="polite">Seçiminiz kendiliğinden kaydedilir.</p>
+{% else %}<p class="muted">Henüz koşul eklenmemiş.</p>{% endif %}
+{% if can_define_terms %}<p><a href="/ssh/t/ticari-kosullar">Koşul listesini düzenle</a></p>{% endif %}</form>{% endif %}
 <div class="srv-form panel">
 <div class="rep-head"><img src="/static/solion-logo.png?v=2" alt="Solion" width="146" height="29"><div class="rep-title"><h1>Servis Raporu</h1><span class="muted">Service Report</span></div>
 <div class="rep-ref"><b>Referans / Ref. No: {{ f.ref }}</b><br>{% if f.ext %}İş emri: {{ f.no }}<br>{% endif %}Bölge / Region: {{ f.region or "—" }}</div></div>
@@ -19,9 +29,10 @@
 <div class="table-wrap"><table class="tbl" data-plain><thead><tr><th>Stok kodu</th><th>Açıklama</th><th>Tür</th><th>Servis tipi</th>{% if f.with_price %}<th class="num">Birim fiyat</th><th class="num">İndirim %</th>{% endif %}<th class="num">Miktar</th>{% if f.with_price %}<th class="num">Tutar</th>{% endif %}</tr></thead><tbody>
 {% for x in f.costs %}<tr><td data-label="Stok kodu">{{ x.code or "—" }}</td><td data-label="Açıklama">{{ x.text }}</td><td data-label="Tür">{{ x.kind }}</td><td data-label="Servis tipi">{{ x.charge }}</td>{% if f.with_price %}<td data-label="Birim fiyat" class="num">{{ x.price }}</td><td data-label="İndirim %" class="num">{{ x.discount }}</td>{% endif %}<td data-label="Miktar" class="num">{{ x.qty }}</td>{% if f.with_price %}<td data-label="Tutar" class="num">{{ x.amount }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
 {% for t in f.totals %}<dl class="rep-total">{% for k, v in t %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>{% endfor %}{% endif %}
-{% if f.terms %}<h2>Ticari koşullar / Commercial terms</h2><ol class="rep-terms">{% for x in f.terms %}<li><b>{{ x.name }}:</b> <span class="pre">{{ x.note }}</span></li>{% endfor %}</ol>{% endif %}
+<div id="kosullar" {{ 'hidden' if not f.terms }}><h2>Ticari koşullar / Commercial terms</h2><ol class="rep-terms">{% for x in f.terms %}<li><b>{{ x.name }}:</b> <span class="pre">{{ x.note }}</span></li>{% endfor %}</ol></div>
 <p class="muted">Bilgilerin doğruluğunu onaylarım. / I confirm the accuracy of the information.</p>
-<div class="sign"><div><b>Müşteri yetkilisi / Customer</b><br>Ad soyad: {{ f.customer_signer }}<br>{% if f.customer_sign %}<img src="/dosya/{{ f.customer_sign }}" alt="Müşteri imzası">{% else %}<span class="muted">İmza / tarih</span>{% endif %}</div>
+<div class="sign"><div><b>Müşteri yetkilisi / Customer</b><br>Ad soyad: {{ f.customer_signer }}<br>{% if f.customer_sign %}<img src="/dosya/{{ f.customer_sign }}" alt="Müşteri imzası">{% if f.customer_sign_at %}<span class="muted">{{ f.customer_sign_at }}</span>{% endif %}{% else %}<span class="muted">İmza / tarih</span>{% endif %}
+{% if can_customer_sign %}<a class="no-print" href="/ssh/servis/{{ o.id }}/imza">{{ "Yeniden imzalat" if f.customer_sign else "Müşteriye imzalat" }}</a>{% endif %}</div>
 <div><b>Servis personeli / Service staff</b><br>Ad soyad: {{ f.staff }}<br>{% if f.staff_sign %}<img src="/dosya/{{ f.staff_sign }}" alt="{{ f.staff }} imzası">{% else %}<span class="muted">İmza / tarih</span>{% endif %}
 {% if can_sign %}<a class="no-print" href="/ssh/imzalar">{{ "İmzayı değiştir" if f.staff_sign else "İmza ekle" }}</a>{% endif %}</div>
 <div><b>Yetkili servis / Authorized service</b>{% for x in f.service %}<br>{{ x }}{% endfor %}</div></div>
@@ -31,3 +42,43 @@
 {% for x in f.others %}<p><a href="/dosya/{{ x.id }}" target="_blank" rel="noopener">{{ "🎬" if x.mime.startswith("video/") else "📄" }} {{ x.note or x.original_name }}</a></p>{% endfor %}{% endif %}
 </div>
 {% endblock %}
+{% block scripts %}{% if choices %}<script>
+(() => {
+  const form = document.querySelector(".terms-pick"), out = document.getElementById("kosullar"), list = out.querySelector("ol"), status = form.querySelector(".upload-status");
+  let dirty = false, queue = Promise.resolve();
+  const render = () => {
+    list.innerHTML = "";
+    form.querySelectorAll(".term").forEach(t => {
+      if (!t.querySelector("input").checked) return;
+      const li = document.createElement("li"), b = document.createElement("b"), s = document.createElement("span");
+      b.textContent = t.querySelector("b").textContent + ":"; s.className = "pre"; s.textContent = t.querySelector("textarea").value.trim();
+      li.append(b, " ", s); list.append(li);
+    });
+    out.hidden = !list.children.length;
+  };
+  // Kayıtlar sırayla gönderilir; en son hal her zaman en son kaydedilir
+  const save = () => queue = queue.then(async () => {
+    if (!dirty) return;
+    dirty = false; status.className = "upload-status muted"; status.textContent = "Kaydediliyor...";
+    try {
+      const r = await fetch(form.getAttribute("action"), { method: "POST", body: new URLSearchParams(new FormData(form)),
+        headers: { "X-CSRF-Token": document.body.dataset.csrf || "", Accept: "application/json" } });
+      if (!r.ok || !(await r.json()).tamam) throw 0;
+      status.className = "upload-status ok"; status.textContent = "Kaydedildi.";
+    } catch (e) { dirty = true; status.className = "upload-status err"; status.textContent = "Kaydedilemedi. Bağlantıyı kontrol edip yeniden deneyin."; }
+  });
+  let timer;
+  form.addEventListener("input", e => {
+    const t = e.target.closest(".term"), area = t.querySelector("textarea");
+    if (e.target.type === "checkbox") { area.hidden = !e.target.checked; if (!e.target.checked) area.value = area.dataset.original; }
+    dirty = true; render(); clearTimeout(timer); timer = setTimeout(save, e.target.type === "checkbox" ? 0 : 700);
+  });
+  form.addEventListener("submit", e => e.preventDefault());
+  addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
+  document.querySelectorAll(".page-head a, .sign a").forEach(a => a.addEventListener("click", async e => {
+    if (!dirty && status.textContent !== "Kaydediliyor...") return;
+    e.preventDefault(); clearTimeout(timer); await save();
+    if (!dirty) location.href = a.href;
+  }));
+})();
+</script>{% endif %}{% endblock %}

@@ -30,6 +30,7 @@ PURPOSES = {
     "gkk_foto": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "servis_dosya": (PHOTO_DOC_EXT | VIDEO_EXT, "Fotoğraf, video veya PDF"),
     "personel_imza": (IMAGE_EXT, "İmza fotoğrafı"),
+    "musteri_imza": ({"png"}, "Müşteri imzası"),
     "servis_dokuman": (PHOTO_DOC_EXT | {"docx", "xlsx"}, "Servis dokümanı"),
     "liste_yukleme": ({"xlsx", "xlsm", "csv"}, "Excel (.xlsx) veya CSV"),
     "servis_aktarim": ({"xlsx", "xlsm", "csv"}, "Excel (.xlsx) veya CSV"),
