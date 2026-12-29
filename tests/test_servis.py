@@ -1,10 +1,10 @@
-"""Faz 2 – SSH teknik servis ekranları. test_senaryolar ile aynı geçici veritabanını kullanır."""
+"""Faz 2 – SSH teknik servis ekranları. Boş veritabanıyla başlar, ürünleri kendisi yükler."""
 import re
 from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from tests.test_senaryolar import O, Web, db, flash, one, q  # ortam değişkenlerini de ayarlar
+from tests.test_senaryolar import BASE, O, Web, db, flash, one, q, upload_products  # ortam değişkenlerini de ayarlar
 from app.models import AuditLog, Customer, Product, SshReceipt, StoredFile, User, UserPermission, WasteType
 from app.models_servis import (ChecklistAnswer, ChecklistQuestion, CustomerLocation, Expense, Labor, Machine, Maintenance, PartRequest, PartRequestItem,
                                 ServiceDef, ServiceDocument, ServiceLine, ServiceOrder, ServiceRegion, StockMove, WorkLog)
@@ -22,6 +22,8 @@ S = {}
 def w():
     w = Web()
     w.login("yonetici", "Yonetici123!")
+    up, _ = upload_products(w, O.product_xlsx(BASE))
+    w.post(f"/excel/{up.id}/tamamla")
     return w
 
 
