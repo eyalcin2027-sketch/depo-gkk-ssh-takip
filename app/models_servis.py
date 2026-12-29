@@ -207,6 +207,11 @@ def assigned_to(user_id):
     return or_(ServiceOrder.staff_id == user_id, ServiceOrder.id.in_(select(OrderStaff.order_id).where(OrderStaff.user_id == user_id)))
 
 
+def unassigned():
+    """Sorgu koşulu: iş emrine hiç personel atanmamış."""
+    return ServiceOrder.staff_id.is_(None) & ServiceOrder.id.not_in(select(OrderStaff.order_id))
+
+
 def set_staff(db, o, ids):
     """İşin personelini ids yapar (boşsa atama kalkar). Zaten atanmış olanların sırası korunur. o kaydedilmiş (flush) olmalıdır."""
     now = [u.id for u in o.team]
