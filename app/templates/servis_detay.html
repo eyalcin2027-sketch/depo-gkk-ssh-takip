@@ -39,7 +39,7 @@
   {{ m.field("Yapılanlar", "done_text", o.done_text, type="textarea", required=True) }}
   {% if work_files %}<p class="muted">Bu işe {{ work_files }} dosya eklediniz. İsterseniz yenisini ekleyin.</p>{% endif %}
   {{ m.photo_multi("servis_dosya", "servis_dosya", "Fotoğraf, video veya PDF", 0 if work_files else 1, accept="image/*,video/mp4,video/quicktime,application/pdf", video=True) }}
-  <div class="form-actions"><button class="btn btn-primary">İşi bitir</button></div></form></details>{% endif %}</div>{% endif %}
+  <div class="form-actions"><button class="btn btn-primary" data-gate>İşi bitir</button></div></form></details>{% endif %}</div>{% endif %}
 {% if work %}<details class="work-log"><summary>Çalışma kayıtları ({{ work|length }})</summary><div class="table-wrap"><table class="tbl" data-plain><thead><tr><th>Personel</th><th>Başlangıç</th><th>Bitiş</th><th>Neden</th></tr></thead><tbody>
 {% for x in work %}<tr><td data-label="Personel">{{ x.staff.full_name }}</td><td data-label="Başlangıç">{{ x.start_at|dt }}</td><td data-label="Bitiş">{{ x.end_at|dt if x.end_at else 'Sürüyor' }}</td><td data-label="Neden">{{ 'Bitirildi' if x.finished else x.reason or '—' }}{{ ' · ' ~ x.note if x.note }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}</section>{% endif %}
 {{ m.tabs(tabs, tab) }}
@@ -144,6 +144,9 @@
 document.querySelectorAll("[data-add-done]").forEach(b => b.addEventListener("click", () => {
   const t = document.querySelector("[name=done_text]"); t.value = (t.value.trim() ? t.value.trim() + "\n" : "") + b.dataset.addDone; t.focus();
 }));
+// Kapalı bölümdeki zorunlu dosya alanı açılınca denetlenir; hata mesajıyla dönülünce Bitir formu açık gelir
+document.querySelectorAll(".work-actions details").forEach(x => x.addEventListener("toggle", () => window.refreshGates && window.refreshGates(x.querySelector("form"))));
+document.addEventListener("form-restored", () => { const t = document.querySelector(".work [name=done_text]"); if (t && t.value !== t.defaultValue) t.closest("details").open = true; });
 const code = document.querySelector("[name=stock_code]");
 if (code) code.addEventListener("change", async () => {
   const k = code.value.split(" – ")[0].trim(), price = document.querySelector("[name=price]");

@@ -271,6 +271,7 @@ async def order_create(ctx: Ctx = Depends(login_required)):
         db.flush()
         if receipt:
             receipt.order_id = o.id
+        labors = _add_montaj_labor(ctx, o)
         db.flush()
     except UserError as e:
         db.rollback()
@@ -278,8 +279,25 @@ async def order_create(ctx: Ctx = Depends(login_required)):
     ctx.audit("SERVIS_IS_EMRI", "srv_order", o.id, order_no(o), None,
               {"seri_no": mach.serial_no, "musteri": db.get(Customer, customer_id).name, "aciklama": complaint,
                "ssh_kabul": rec_no("SSH", receipt.id) if receipt else None})
+    for x in labors:
+        ctx.audit("SERVIS_SATIR_EKLEME", "srv_order", o.id, order_no(o), None,
+                  {"tur": COST["ISCILIK"], "aciklama": x.text, "miktar": x.qty, "tutar": x.amount, "para": x.currency}, note="Montaj işçiliği kendiliğinden eklendi")
     db.commit()
     return redirect(f"/ssh/servis/{o.id}", ctx.request, f"{order_no(o)} numaralı iş emri oluşturuldu.")
+
+
+def _add_montaj_labor(ctx, o):
+    """Montaj işinde, İşçilikler'de "Montaj otomatik eklensin" seçilmiş işçilikleri maliyete ekler (Emine kararı). Aktarılan servisler buradan geçmez."""
+    db = ctx.db
+    if name_key(db.get(ServiceDef, o.type_id).name) != name_key("Montaj"):
+        return []
+    out = []
+    for w in db.execute(select(Labor).where(Labor.is_active.is_(True), Labor.auto_montaj == "Evet").order_by(Labor.name)).scalars():
+        price = D(w.price)
+        out.append(ServiceLine(order_id=o.id, kind="ISCILIK", text=w.name, qty=Decimal(1), price=price, discount=Decimal(0), charge="Ücretli",
+                               amount=price.quantize(Decimal("0.01")), currency=w.currency or get_setting(db, "para_birimleri")[0], created_by=ctx.user.id))
+    db.add_all(out)
+    return out
 
 
 def attach_receipt(ctx, o, r):

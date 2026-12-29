@@ -73,6 +73,7 @@ class Labor(ActiveMixin, Base):
     extra_price: Mapped[object | None] = mapped_column(MONEY)  # artan saat
     vat: Mapped[object | None] = mapped_column(MONEY)  # KDV %
     cost_price: Mapped[object | None] = mapped_column(MONEY)
+    auto_montaj: Mapped[str] = mapped_column(String(10), default="", server_default="")  # "Evet": yeni montaj iş emrine kendiliğinden eklenir
     currency: Mapped[str] = mapped_column(String(10), default="")
 
 

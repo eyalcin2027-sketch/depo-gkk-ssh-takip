@@ -36,6 +36,7 @@ NEW_COLUMNS = [
     *[("srv_machines", col, "DATE") for col in ("warranty_start", "elec_warranty_start", "elec_warranty_end")],
     *[("srv_orders", col, "DATETIME" if engine.url.get_backend_name() == "sqlite" else "TIMESTAMP") for col in ("visit_start", "visit_end")],
     ("srv_orders", "ext_no", "VARCHAR(50) NOT NULL DEFAULT ''"),
+    ("srv_labors", "auto_montaj", "VARCHAR(10) NOT NULL DEFAULT ''"),
     ("srv_labors", "group_code", "VARCHAR(50) NOT NULL DEFAULT ''"),
     *[("srv_labors", col, "NUMERIC(18, 4)") for col in ("extra_price", "vat", "cost_price")],
     ("stored_files", "note", "TEXT NOT NULL DEFAULT ''"),

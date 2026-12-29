@@ -277,3 +277,25 @@ def test_fieldco_personeli_eklenir(w, tmp_path):
     page = p.c.get("/ssh/servis?gorunum=kapali").text
     assert "FC-1" in page and "FC-4" not in page and "GIZLI" not in page
     assert "Eklenen kullanıcı: 0" in _tool("--liste", csv_path, "--kaydet").stdout  # yeniden çalıştırılabilir
+
+
+def test_montaj_isciligi_kendiliginden_eklenir(w):
+    add(w, "iscilikler", name="Montaj işçiliği", price="1.250,50", currency="TRY", auto_montaj="Evet")
+    add(w, "iscilikler", name="Onarım işçiliği", price="900", currency="TRY")
+    add(w, "iscilikler", name="Fiyatsız montaj", auto_montaj="Evet")
+    lines = lambda oid: [(x.text, x.amount, x.currency, x.charge) for x in q(ServiceLine, ServiceLine.order_id == oid)]
+    got = {x[0]: x for x in lines(new_order(w, "MONTAJ-1", "Benim Müşterim", ""))}  # new_order montaj türünde açar
+    assert set(got) == {"Montaj işçiliği", "Fiyatsız montaj"} and str(got["Montaj işçiliği"][1]) == "1250.5000" and got["Montaj işçiliği"][2:] == ("TRY", "Ücretli")
+    assert "Montaj işçiliği" in w.c.get(f"/ssh/servis/{q(ServiceOrder)[-1].id}?sekme=maliyet").text
+    assert not lines(S["mine"]) and not lines(q(ServiceOrder, ServiceOrder.ext_no == "5001")[0].id)  # eski ve aktarılan işlere dokunmaz
+    w.post("/ssh/t/iscilikler/" + str(one(Labor, Labor.name == "Fiyatsız montaj").id), data={"name": "Fiyatsız montaj", "is_active": "1"})
+    mid = one(Machine, Machine.serial_no == "MONTAJ-1").id
+    assert len(lines(new_order(w, "MONTAJ-1", "Benim Müşterim", ""))) == 1
+    o = q(ServiceOrder, ServiceOrder.machine_id == mid)[-1]
+    for x in q(ServiceOrder, ServiceOrder.machine_id == mid):
+        w.post(f"/ssh/servis/{x.id}/kaydet", data={"sekme": "detay", "version": x.version, "status_id": x.status_id, "type_id": x.type_id, "done_text": "ok"})
+        w.post(f"/ssh/servis/{x.id}/kapat", data={"version": order(x.id).version})
+    url = "/ssh/servis/yeni"
+    w.post(url, data={"form_token": w.token(f"{url}?urun={mid}"), "urun": mid, "type_id": d("servis_turu", "Arıza / Onarım"), "complaint": "arıza"})
+    last = q(ServiceOrder, ServiceOrder.machine_id == mid)[-1]
+    assert last.id > o.id and not lines(last.id)
