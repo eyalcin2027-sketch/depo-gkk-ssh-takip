@@ -432,6 +432,18 @@ def test_garanti_excel_yuklemesi(w):
     assert _warranty("GR-4") == ["2026-01-01", None, None, None]  # kayıtlı ürün
 
 
+def test_garanti_basliklari(w):
+    from app.services.servis_aktarim import KINDS, norm_header
+    for url in ("/ssh/t/musteri-urunleri/yeni", f"/ssh/t/musteri-urunleri/{_machine('GR-1').id}"):
+        page = w.c.get(url).text
+        assert "Hücre garanti başlangıcı" in page and "Hücre garanti bitişi" in page
+        assert "Garanti başlangıç tarihi" not in page and ">Hücre garantisi<" not in page
+    assert "Hücre garanti bitişi" in w.c.get("/ssh/t/musteri-urunleri").text
+    keys = {f["name"]: f["keys"] for f in KINDS["urunler"]["fields"]}  # eski Excel ve Fieldco başlıkları tanınır
+    assert all(norm_header(x) in keys["warranty_start"] for x in ("Garanti başlangıç tarihi", "Garanti başlangıç", "Hücre garanti başlangıcı"))
+    assert all(norm_header(x) in keys["warranty_end"] for x in ("Garanti bitiş tarihi", "Garanti Bitiş", "Hücre garanti bitişi"))
+
+
 def test_garanti_durumu():
     from app.services.garanti import status
     day = date(2026, 1, 6)

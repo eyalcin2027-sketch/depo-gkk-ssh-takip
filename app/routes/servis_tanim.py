@@ -60,8 +60,8 @@ TABLES = {
                                      F("location_id", "Konum", "ref", ref="location"), F("model", "Model", req=True),
                                      F("device_id", "Ürün kategori", "ref", ref="cihaz"), F("brand_id", "Marka", "ref", ref="marka"),
                                      F("stock_code", "Stok kodu", show=False), F("serial_no2", "Seri no 2", show=False),
-                                     F("warranty_start", "Garanti başlangıç tarihi", "date", show=False, help="Hücre garantisi"),
-                                     F("warranty_end", "Garanti bitiş tarihi", "date", help="Hücre garantisi"),
+                                     F("warranty_start", "Hücre garanti başlangıcı", "date", show=False),
+                                     F("warranty_end", "Hücre garanti bitişi", "date"),
                                      F("elec_warranty_start", "Elektronik garanti başlangıcı", "date", show=False),
                                      F("elec_warranty_end", "Elektronik garanti bitişi", "date", show=False), NOTE]),
     "servisler": dict(model=ServiceRegion, title="Servisler (Bölgeler)", one="Servis", page="srv.bolge", sort="ad",
@@ -388,7 +388,7 @@ def _check(db, obj, before):
     if isinstance(obj, Labor) and obj.vat is not None and obj.vat > 100:
         raise UserError("KDV %100'den büyük olamaz.")
     if isinstance(obj, Machine):
-        for a, b, label in ((obj.warranty_start, obj.warranty_end, "Garanti"), (obj.elec_warranty_start, obj.elec_warranty_end, "Elektronik garanti")):
+        for a, b, label in ((obj.warranty_start, obj.warranty_end, "Hücre garanti"), (obj.elec_warranty_start, obj.elec_warranty_end, "Elektronik garanti")):
             if a and b and b < a:
                 raise UserError(f"{label} bitişi başlangıcından önce olamaz.")
     if isinstance(obj, News) and obj.end_date and obj.end_date < obj.publish_date:

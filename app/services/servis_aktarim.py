@@ -52,9 +52,9 @@ KINDS = {
     "urunler": dict(title="Müşteri ürünleri (seri numaralı)", source="Müşteri ürünleri listesi", fields=[
         F("serial_no", "Seri no", True, "Seri numarası", "Serino"), CUST, F("location", "Konum", False, "Lokasyon", "Lokasyon adı"),
         MODEL, DEVICE, BRAND, F("stock_code", "Stok kodu", False, "Ürün kodu"),
-        F("warranty_end", "Garanti bitiş tarihi", False, "Garanti bitiş", "Garanti bitişi", "Hücre garanti bitiş tarihi", kind="date"),
+        F("warranty_end", "Hücre garanti bitişi", False, "Garanti bitiş tarihi", "Garanti bitiş", "Garanti bitişi", "Hücre garanti bitiş tarihi", kind="date"),
         F("serial_no2", "Seri no 2", False, "S/N 2", "Seri numarası 2"),
-        F("warranty_start", "Garanti başlangıç tarihi", False, "Garanti başlangıç", "Hücre garanti başlangıç tarihi", kind="date"),
+        F("warranty_start", "Hücre garanti başlangıcı", False, "Garanti başlangıç tarihi", "Garanti başlangıcı", "Garanti başlangıç", "Hücre garanti başlangıç tarihi", kind="date"),
         F("elec_warranty_start", "Elektronik garanti başlangıcı", False, "Elektronik garanti başlangıç tarihi", kind="date"),
         F("elec_warranty_end", "Elektronik garanti bitişi", False, "Elektronik garanti bitiş tarihi", kind="date"), NOTE]),
     "parcalar": dict(title="Yedek parça bilgileri (fiyat, marka ...)", source="Tanımlar > Ürün ve Yedek Parçalar",
