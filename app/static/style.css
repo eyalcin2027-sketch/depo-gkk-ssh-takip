@@ -280,6 +280,10 @@ pre.json { background: #f8fafc; border: 1px solid var(--line); padding: 10px; bo
 .bars td { padding: 5px 0; }
 .bars td.num { width: 44px; text-align: right; font-weight: 600; }
 .bars tr:hover { background: #f4f6f8; }
+.bars tr { position: relative; }
+.bars th a { color: inherit; }
+.bars th a::after { content: ""; position: absolute; inset: 0; } /* bağlantı bütün satırı kaplar */
+.bars tr:hover th a { color: var(--blue); text-decoration: underline; }
 .bar { display: block; height: 16px; min-width: 3px; background: var(--blue); border-radius: 0 4px 4px 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 @media (max-width: 760px) {
   .cal-head, .cal-day.none { display: none; }
