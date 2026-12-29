@@ -6,6 +6,7 @@ import io
 import json
 import re
 import secrets
+from collections import Counter
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from urllib.parse import quote
@@ -18,9 +19,9 @@ from ..db import text_has
 from ..files import attach_pending, attach_photos, photos_of, store_bytes
 from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
 from ..models_servis import (COST_KINDS as COST, Accessory, CustomerLocation, new_status, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, OrderTerms, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, 
-                             ServiceRegion, Vehicle, WorkSession)
+                             ServiceRegion, Vehicle, WorkSession, assigned_to, set_staff)
 from ..security import Ctx, Forbidden, login_required
-from ..utils import (D, UserError, clean, fold, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
+from ..utils import (D, Names, UserError, clean, fold, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
                      parse_decimal, rec_no, today_local)
 from ..web import C, Listing, R, date_range, link, redirect, render
 from .common import check_choice, get_or_404, read_form
@@ -114,16 +115,18 @@ def order_list(ctx: Ctx = Depends(login_required)):
             .join(Customer, ServiceOrder.customer_id == Customer.id))
     view = q.get("gorunum") or "acik"
     if ctx.own_only:
-        return _own_list(ctx, stmt.where(ServiceOrder.staff_id == ctx.user.id), view)
+        return _own_list(ctx, stmt.where(assigned_to(ctx.user.id)), view)
     if view == "bekleyen":
         return _waiting_list(ctx)
     if view == "acik":
         stmt = stmt.where(ServiceOrder.closed_at.is_(None))
     elif view == "kapali":
         stmt = stmt.where(ServiceOrder.closed_at.is_not(None))
-    for key, col in (("durum", ServiceOrder.status_id), ("personel", ServiceOrder.staff_id), ("tur", ServiceOrder.type_id)):
+    for key, col in (("durum", ServiceOrder.status_id), ("tur", ServiceOrder.type_id)):
         if (q.get(key) or "").isdecimal():
             stmt = stmt.where(col == int(q[key]))
+    if (q.get("personel") or "").isdecimal():
+        stmt = stmt.where(assigned_to(int(q["personel"])))
     stmt = date_range(ctx.request, stmt, ServiceOrder.created_at, utc=True)
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no, "model": Machine.model,
                                       "musteri": Customer.name, "planlama": ServiceOrder.appt_start, "bitis": ServiceOrder.closed_at}, "-no",
@@ -132,7 +135,7 @@ def order_list(ctx: Ctx = Depends(login_required)):
     rows = [R([totals(o), link(order_no(o), f"/ssh/servis/{o.id}"), fmt_dt(o.created_at), o.machine.serial_no,
                o.machine.device.name if o.machine.device else "", o.machine.model, status_badge(o), o.customer.name,
                o.location.name if o.location else "", o.location.city if o.location else "", o.location.district if o.location else "",
-               o.staff.full_name if o.staff else "", fmt_local(o.appt_start) if o.appt_start else "", o.region.name if o.region else "",
+               o.staff_names, fmt_local(o.appt_start) if o.appt_start else "", o.region.name if o.region else "",
                {"text": o.complaint, "clip": True}, {"text": o.done_text, "clip": True}, o.type.name, o.priority.name if o.priority else "",
                o.machine.brand.name if o.machine.brand else "", fmt_dt(o.closed_at) if o.closed_at else ""]) for o in lst.items]
     tabs = _list_tabs(ctx.db)
@@ -157,14 +160,14 @@ def _own_list(ctx, stmt, view):
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no, "model": Machine.model,
                                       "musteri": Customer.name, "planlama": ServiceOrder.appt_start, "bitis": ServiceOrder.closed_at}, "-no",
                   [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no], db=ctx.db)
-    rows = [R([link(order_no(o), f"/ssh/servis/{o.id}"), calisma.badge(calisma.sessions(ctx.db, o.id)), status_badge(o), o.customer.name,
+    rows = [R([link(order_no(o), f"/ssh/servis/{o.id}"), calisma.badge(calisma.sessions(ctx.db, o.id)), status_badge(o), Names(u.full_name for u in o.team if u.id != ctx.user.id), o.customer.name,
                o.location.name if o.location else "", o.location.city if o.location else "", o.machine.model, o.machine.serial_no,
                fmt_local(o.appt_start) if o.appt_start else "", {"text": o.complaint, "clip": True}, fmt_dt(o.created_at),
                fmt_dt(o.closed_at) if o.closed_at else ""]) for o in lst.items]
     return render(ctx, "list.html", title="Bana Atanan İşler", crumb="SSH – Teknik Servis", lst=lst, rows=rows, date_filter=True, tab_active=view,
                   tabs=[(t, f"/ssh/servis?gorunum={k}", k) for k, t in (("acik", "Açık İşler"), ("kapali", "Kapalı İşler"), ("tumu", "Tümü"))],
                   keep={"gorunum": view}, search_ph="Seri no, model, müşteri, açıklama", empty="Size atanmış iş yok.",
-                  cols=[C("Kayıt no", "no"), C("Çalışma"), C("Servis durumu"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("Model", "model"),
+                  cols=[C("Kayıt no", "no"), C("Çalışma"), C("Servis durumu"), C("Birlikte"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("Model", "model"),
                         C("Seri no", "seri"), C("Planlama", "planlama"), C("Servis kayıt açıklama"), C("Kayıt tarihi", "tarih"), C("Bitiş tarihi", "bitis")])
 
 
@@ -196,9 +199,10 @@ def _new_form(ctx, token, values, error=None):
     ref = {k: options(db, k) for k in ("servis_turu", "istek_sekli", "oncelik", "region", "staff")}
     if receipt:
         values = {"complaint": receipt.note, **values}
+    chosen = {str(x) for x in (values.get("staff_ids") or [values.get("staff_id")])}
     return render(ctx, "servis_yeni.html", title="Ürünü İşleme Al" if receipt else "İş Emri Oluştur", token=token, values=values,
                   machine=machine, receipt=receipt, open_orders=_open_orders(db, machine) if receipt else [],
-                  history=history, ref=ref, order_no=order_no, new_status=new_status(db), status_badge=status_badge, error=error,
+                  history=history, ref=ref, chosen_staff=[i for i, _ in ref["staff"] if str(i) in chosen], order_no=order_no, new_status=new_status(db), status_badge=status_badge, error=error,
                   **({} if machine or receipt else _find_machines(db, values.get("ara"))))
 
 
@@ -265,17 +269,18 @@ async def order_create(ctx: Ctx = Depends(login_required)):
                          request_id=pick(db, "istek_sekli", form.get("request_id"), "İstek şekli"),
                          priority_id=pick(db, "oncelik", form.get("priority_id"), "Öncelik"),
                          region_id=pick(db, "region", form.get("region_id"), "Servis"),
-                         staff_id=pick(db, "staff", form.get("staff_id"), "Personel"),
                          complaint=complaint, appt_start=start, appt_end=end, created_by=ctx.user.id)
+        staff = _picked_staff(db, form)
         db.add(o)
         db.flush()
+        set_staff(db, o, staff)
         if receipt:
             receipt.order_id = o.id
         labors = _add_montaj_labor(ctx, o)
         db.flush()
     except UserError as e:
         db.rollback()
-        return _new_form(ctx, form.get("form_token"), dict(form), str(e))
+        return _new_form(ctx, form.get("form_token"), {**form, "staff_ids": form.getlist("staff_id")}, str(e))
     ctx.audit("SERVIS_IS_EMRI", "srv_order", o.id, order_no(o), None,
               {"seri_no": mach.serial_no, "musteri": db.get(Customer, customer_id).name, "aciklama": complaint,
                "ssh_kabul": rec_no("SSH", receipt.id) if receipt else None})
@@ -284,6 +289,12 @@ async def order_create(ctx: Ctx = Depends(login_required)):
                   {"tur": COST["ISCILIK"], "aciklama": x.text, "miktar": x.qty, "tutar": x.amount, "para": x.currency}, note="Montaj işçiliği kendiliğinden eklendi")
     db.commit()
     return redirect(f"/ssh/servis/{o.id}", ctx.request, f"{order_no(o)} numaralı iş emri oluşturuldu.")
+
+
+def _picked_staff(db, form, field="staff_id", current=()):
+    """Formda seçilen personel. İşte zaten atanmış olan, sonradan pasife alınmış olsa da kabul edilir."""
+    now = {str(u.id): u.id for u in current}
+    return [pick(db, "staff", x, "Personel", current=now.get(x)) for x in dict.fromkeys(form.getlist(field)) if x]
 
 
 def _add_montaj_labor(ctx, o):
@@ -355,7 +366,8 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
                          .order_by(ServiceHistory.at.desc(), ServiceHistory.id.desc())).scalars().all() if tab == "kayit" else []
     ref = {k: options(db, k, cur) for k, cur in (("servis_durumu", o.status_id), ("servis_turu", o.type_id),
                                                  ("istek_sekli", o.request_id), ("oncelik", o.priority_id),
-                                                 ("region", o.region_id), ("staff", o.staff_id))}
+                                                 ("region", o.region_id))}
+    ref["staff"] = sorted(dict(options(db, "staff")).items() | {(u.id, u.full_name) for u in o.team}, key=lambda x: x[1].casefold())
 
     def names(M):
         return db.execute(select(M.name).where(M.is_active.is_(True)).order_by(M.name)).scalars().all()
@@ -372,8 +384,11 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
     done = db.execute(select(ServiceDef.name).where(ServiceDef.kind == "yapilan", ServiceDef.is_active.is_(True))).scalars().all()
     other = db.execute(select(func.count(ServiceOrder.id)).where(ServiceOrder.machine_id == o.machine_id,
                                                                  ServiceOrder.id != o.id,
-                                                                 *([ServiceOrder.staff_id == ctx.user.id] if ctx.own_only else []))).scalar()
+                                                                 *([assigned_to(ctx.user.id)] if ctx.own_only else []))).scalar()
     work = calisma.sessions(db, oid)
+    mine = any(u.id == ctx.user.id for u in o.team)
+    states = [calisma.person_state(work, i) for i in _work_targets(ctx, o)]
+    people = {u.id: u.full_name for u in o.team} | {x.staff_id: x.staff.full_name for x in work}
     return render(ctx, "servis_detay.html", title=f"İş emri {order_no(o)}", o=o, no=order_no(o), tab=tab, lines=lines, logs=logs, history=history,
                   tabs=[(t, f"/ssh/servis/{oid}?sekme={k}", k) for k, t in TABS], ref=ref, COST=COST, CHARGE=CHARGE,
                   faults=names(Fault), accessories=names(Accessory), labors=names(Labor), vehicles=names(Vehicle), done=done,
@@ -383,7 +398,12 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
                   product_docs=product_files(ServiceDocument, "srv.dokuman") + product_files(PartDiagram, "srv.patlak"),
                   files=photos_of(db, "srv_order", oid, None),
                   part_requests=db.execute(select(PartRequest).where(PartRequest.order_id == oid).order_by(PartRequest.id)).scalars().all(),
-                  work=work, work_state=calisma.state(work), work_badge=calisma.badge(work), work_time=calisma.fmt_minutes(calisma.minutes(work)),
+                  work=work, work_state=states[0] if mine else calisma.state(work), mine=mine, chosen_staff=[u.id for u in o.team],
+                  own_team=[u.full_name for u in o.team if u.id != ctx.user.id] if mine else [],
+                  work_people=[(name, calisma.person_badge(work, i), calisma.fmt_minutes(calisma.minutes([x for x in work if x.staff_id == i])))
+                               for i, name in people.items()],
+                  can_start=any(s != "CALISIYOR" for s in states), can_pause="CALISIYOR" in states,
+                  can_finish=calisma.state(work) in ("CALISIYOR", "DURUS"), work_badge=calisma.badge(work), work_time=calisma.fmt_minutes(calisma.minutes(work)),
                   can_work=_can_work(ctx, o), work_files=calisma.new_file_count(db, o, work, ctx.user.id), stop_reasons=options(db, "durus_nedeni"),
                   places=_places(ctx, o), place_names=dict(places(db, only_active=False)),
                   accept_files=[f for r in o.receipts for f in ([r.label_photo] if r.label_photo else []) + photos_of(db, "ssh_receipt", r.id)],
@@ -400,12 +420,21 @@ def _places(ctx, o):
 
 def _can_work(ctx, o):
     """Başlat / Duruş / Bitir: işin atandığı personel, ayrıca unutulanı düzeltebilsin diye iş emrini düzenleyebilenler."""
-    return o.closed_at is None and o.staff_id is not None and (o.staff_id == ctx.user.id or ctx.can("srv.servis", "duzenle"))
+    return o.closed_at is None and bool(o.team) and (any(u.id == ctx.user.id for u in o.team) or ctx.can("srv.servis", "duzenle"))
+
+
+def _work_targets(ctx, o):
+    """Başlat ve Duruş kimin süresine yazılır: atanan kişi kendisine; işi düzenleyen ofis, atananların hepsine."""
+    ids = [u.id for u in o.team]
+    return [ctx.user.id] if ctx.user.id in ids else ids
 
 
 @router.post("/ssh/servis/{oid}/calisma")
 async def order_work(oid: int, ctx: Ctx = Depends(login_required)):
-    """eylem: baslat | durus (neden zorunlu) | bitir (yapılanlar ve en az bir dosya zorunlu; iş emri kapanmaz, kapatma onaylama yetkisindedir)."""
+    """eylem: baslat | durus (neden zorunlu) | bitir (yapılanlar ve en az bir dosya zorunlu; iş emri kapanmaz, kapatma onaylama yetkisindedir).
+
+    Birlikte yapılan işte herkesin süresi ayrıdır; Bitir'e bir kişinin basması ve bir kişinin dosya eklemesi yeter, iş herkes için biter.
+    """
     ctx.require("srv.servis")
     form = await read_form(ctx)
     db = ctx.db
@@ -419,12 +448,12 @@ async def order_work(oid: int, ctx: Ctx = Depends(login_required)):
             raise Forbidden("Bu iş size atanmamış.")
         items, before, extra = calisma.sessions(db, oid), _state(o), {}
         if what == "baslat":
-            calisma.start(db, o, items, ctx.user.id)
+            calisma.start(db, o, items, ctx.user.id, _work_targets(ctx, o))
             msg = "İş başlatıldı."
         elif what == "durus":
             reason = db.get(ServiceDef, pick(db, "durus_nedeni", form.get("neden"), "Duruş nedeni", True)).name
             extra = {"neden": reason, "aciklama": clean(form.get("aciklama"), 1000)}
-            calisma.pause(db, o, items, reason, extra["aciklama"])
+            calisma.pause(db, o, items, reason, extra["aciklama"], _work_targets(ctx, o))
             msg = "Duruş kaydedildi. Devam ederken Devam et'e basın."
         elif what == "bitir":
             done = clean(form.get("done_text"), 8000)
@@ -446,7 +475,7 @@ async def order_work(oid: int, ctx: Ctx = Depends(login_required)):
         db.rollback()
         return redirect(url, ctx.request, str(e), "error")
     ctx.audit({"baslat": "SERVIS_BASLAT", "durus": "SERVIS_DURUS", "bitir": "SERVIS_BITIR"}[what], "srv_order", o.id, order_no(o), None,
-              {"personel": o.staff.full_name, "toplam_calisma": calisma.fmt_minutes(calisma.minutes(calisma.sessions(db, oid))), **extra})
+              {"personel": Names(u.full_name for u in o.team if what == "bitir" or u.id in _work_targets(ctx, o)), "toplam_calisma": calisma.fmt_minutes(calisma.minutes(calisma.sessions(db, oid))), **extra})
     db.commit()
     return redirect(url, ctx.request, msg)
 
@@ -489,7 +518,7 @@ def order_form(oid: int, ctx: Ctx = Depends(login_required)):
     """Müşteriye verilen servis raporu (yazdırılabilir); ?fiyat=0 fiyatsız gösterir."""
     o, f = _form_data(ctx, oid)
     return render(ctx, "servis_formu.html", title=f"Servis formu {f['no']}", o=o, f=f, own_export=True,
-                  can_sign=o.staff_id is not None and can_set_signature(ctx, o.staff),
+                  can_sign=any(can_set_signature(ctx, u) for u in o.team),
                   choices=servis_formu.term_choices(ctx.db, oid) if _can_terms(ctx) else None, can_define_terms=ctx.can("srv.kosul", "olustur"),
                   can_customer_sign=ctx.can("srv.servis", "belge") and o.closed_at is None)
 
@@ -521,7 +550,7 @@ def _open_order(db, oid, version=None):
 
 
 def _state(o):
-    return {"durum": o.status.name, "personel": o.staff.full_name if o.staff else None, "yapilanlar": o.done_text,
+    return {"durum": o.status.name, "personel": o.staff_names or None, "yapilanlar": o.done_text,
             "randevu": o.appt_start, "randevu_bitis": o.appt_end, "gidis": o.visit_start, "ayrilis": o.visit_end, "servis": o.region.name if o.region else None,
             "tur": o.type.name, "oncelik": o.priority.name if o.priority else None, "ariza_aciklama": o.complaint,
             "istek": o.request.name if o.request else None, "ozel_aciklama": o.note}
@@ -530,9 +559,7 @@ def _state(o):
 def _audit_change(ctx, o, before, action="SERVIS_GUNCELLEME"):
     ctx.db.flush()
     ctx.db.refresh(o)
-    work = calisma.sessions(ctx.db, o.id)
-    if work and work[-1].staff_id != o.staff_id:
-        calisma.stop_open(ctx.db, o, "Personel değişti")
+    calisma.stop_open(ctx.db, o, "Personel değişti", keep=[u.id for u in o.team])
     after = _state(o)
     diff = [k for k in after if after[k] != before[k]]
     if diff:
@@ -554,8 +581,8 @@ async def order_save(oid: int, ctx: Ctx = Depends(login_required)):
             o.type_id = pick(db, "servis_turu", form.get("type_id"), "Servis türü", True, o.type_id)
             o.request_id = pick(db, "istek_sekli", form.get("request_id"), "İstek şekli", current=o.request_id)
             o.priority_id = pick(db, "oncelik", form.get("priority_id"), "Öncelik", current=o.priority_id)
-            if "staff_id" in form and not ctx.own_only:  # personel işi başkasına devredemez, atamayı ofis yapar
-                o.staff_id = pick(db, "staff", form.get("staff_id"), "Personel", current=o.staff_id)
+            if ("staff_id" in form or "staff_id_secimi" in form) and not ctx.own_only:  # personel işi başkasına devredemez, atamayı ofis yapar
+                set_staff(db, o, _picked_staff(db, form, current=o.team))
             o.done_text = clean(form.get("done_text"), 8000)
             o.note = clean(form.get("note"), 4000)
         elif tab == "ariza":
@@ -570,7 +597,7 @@ async def order_save(oid: int, ctx: Ctx = Depends(login_required)):
                     raise UserError("Ayrılış, gidişten (müşteriye varış) sonra olmalıdır.")
             o.region_id = pick(db, "region", form.get("region_id"), "Servis", current=o.region_id)
             if not ctx.own_only:
-                o.staff_id = pick(db, "staff", form.get("staff_id"), "Personel", current=o.staff_id)
+                set_staff(db, o, _picked_staff(db, form, current=o.team))
         _audit_change(ctx, o, before)
     except UserError as e:
         db.rollback()
@@ -755,7 +782,8 @@ async def line_add(oid: int, ctx: Ctx = Depends(login_required)):
         db.add(x)
         db.flush()
         if part and form.get("source") != "yok":
-            x.source_key = form.get("source") or (f"P:{o.staff_id}" if o.staff_id else "")
+            mine = any(u.id == ctx.user.id for u in o.team)
+            x.source_key = form.get("source") or (f"P:{ctx.user.id if mine else o.staff_id}" if o.staff_id else "")
             if x.source_key not in dict(_places(ctx, o)):
                 raise UserError("Parçanın hangi stoktan kullanıldığını seçin (veya \"Stoktan düşme\").")
             move(db, ctx.user.id, "IS_EMRI", part, x.qty, src=x.source_key, date=today_local(), line_id=x.id)
@@ -888,10 +916,10 @@ def board(ctx: Ctx = Depends(login_required)):
     orders = db.execute(stmt).scalars().all()
     staff = db.execute(select(User).where(User.is_ssh_staff.is_(True), User.is_active.is_(True)).order_by(User.full_name)).scalars().all()
     known = {u.id for u in staff}
-    extra = {o.staff_id: o.staff for o in orders if o.staff_id and o.staff_id not in known}  # ayrılan personelin açık işleri
+    extra = {u.id: u for o in orders for u in o.team if u.id not in known}  # ayrılan personelin açık işleri
     cols = [(None, "Atanmamış işler")] + [(u.id, u.full_name) for u in staff + list(extra.values())]
     return render(ctx, "servis_atama.html", title="Personel Atama", regions=options(db, "region"), region=region,
-                  columns=[(sid, name, [o for o in orders if o.staff_id == sid]) for sid, name in cols], order_no=order_no,
+                  columns=[(sid, name, [o for o in orders if sid in ([u.id for u in o.team] or [None])]) for sid, name in cols], order_no=order_no,
                   status_badge=status_badge, fmt_local=fmt_local, staff=[(u.id, u.full_name) for u in staff], can_staff=_can_staff(ctx),
                   others=[(u.id, u.full_name) for u in _not_staff(ctx)] if _can_staff(ctx) else [], can_new=ctx.can("kullanicilar", "olustur"),
                   can_assign=ctx.can("srv.atama", "duzenle"))
@@ -955,15 +983,18 @@ async def assign(ctx: Ctx = Depends(login_required)):
     db = ctx.db
     region = form.get("servis") or ""
     url = "/ssh/atama" + (f"?servis={region}" if region.isdecimal() else "")
-    ids = [int(x) for x in form.getlist("is") if x.isdecimal()]
+    ids = list(dict.fromkeys(int(x) for x in form.getlist("is") if x.isdecimal()))  # birlikte yapılan iş birden çok sütunda işaretlenebilir
     try:
         if not ids:
             raise UserError("Önce atanacak işleri işaretleyin.")
-        target = None if form.get("personel") == "yok" else pick(db, "staff", form.get("personel"), "Personel", True)
+        what = form.get("islem")
+        target = [] if what == "kaldir" else _picked_staff(db, form, "personel")
+        if not target and what != "kaldir":
+            raise UserError("Önce personel seçin.")
         for i in ids:
             o = _open_order(db, i)
             before = _state(o)
-            o.staff_id = target
+            set_staff(db, o, ([u.id for u in o.team] if what == "ekle" else []) + target)
             _audit_change(ctx, o, before, "SERVIS_ATAMA")
     except UserError as e:
         db.rollback()
@@ -973,6 +1004,11 @@ async def assign(ctx: Ctx = Depends(login_required)):
 
 
 # ------------------------------------------------------------------ ekip takip
+def _with(o, u):
+    others = [x.full_name for x in o.team if x.id != u.id]
+    return f" · {', '.join(others)} ile" if others else ""
+
+
 @router.get("/ssh/ekip")
 def team(ctx: Ctx = Depends(login_required)):
     """Personelin bugünkü randevuları ve açık işleri; telefon konumu izlenmez."""
@@ -984,14 +1020,14 @@ def team(ctx: Ctx = Depends(login_required)):
 
     rows = []
     for u in lst.items:
-        appts = db.execute(select(ServiceOrder).where(ServiceOrder.staff_id == u.id, ServiceOrder.closed_at.is_(None),
+        appts = db.execute(select(ServiceOrder).where(assigned_to(u.id), ServiceOrder.closed_at.is_(None),
                                                       ServiceOrder.appt_start >= day0, ServiceOrder.appt_start < day0 + timedelta(days=1))
                            .order_by(ServiceOrder.appt_start)).scalars().all()
-        n = db.execute(select(func.count(ServiceOrder.id)).where(ServiceOrder.staff_id == u.id, ServiceOrder.closed_at.is_(None))).scalar()
+        n = db.execute(select(func.count(ServiceOrder.id)).where(assigned_to(u.id), ServiceOrder.closed_at.is_(None))).scalar()
         busy = db.execute(select(ServiceOrder).join(WorkSession, WorkSession.order_id == ServiceOrder.id)
                           .where(WorkSession.staff_id == u.id, WorkSession.end_at.is_(None))).scalars().all()
-        rows.append(R([u.full_name, {"lines": [f"{order_no(o)} {o.customer.name}" for o in busy]}, u.region.name if u.region else "", u.phone,
-                       {"lines": [f"{o.appt_start:%H:%M} {o.customer.name} ({order_no(o)})" for o in appts]}, n]))
+        rows.append(R([u.full_name, {"lines": [f"{order_no(o)} {o.customer.name}" + _with(o, u) for o in busy]}, u.region.name if u.region else "", u.phone,
+                       {"lines": [f"{o.appt_start:%H:%M} {o.customer.name} ({order_no(o)})" + _with(o, u) for o in appts]}, n]))
     return render(ctx, "list.html", title="Ekip Takip", crumb="SSH – Teknik Servis", lst=lst, rows=rows, search_ph="Personel",
                   intro="Personelin bugünkü randevuları ve üzerindeki açık işler.", empty="SSH personeli yok.",
                   cols=[C("Personel", "ad"), C("Şu an çalıştığı iş"), C("Bölge"), C("Telefon"),
@@ -1017,14 +1053,14 @@ def agenda(ctx: Ctx = Depends(login_required)):
     stmt = select(ServiceOrder).where(ServiceOrder.appt_start >= datetime.combine(lo, time()),
                                       ServiceOrder.appt_start < datetime.combine(hi, time()))
     if (q.get("personel") or "").isdecimal():
-        stmt = stmt.where(ServiceOrder.staff_id == int(q["personel"]))
+        stmt = stmt.where(assigned_to(int(q["personel"])))
     if (q.get("servis") or "").isdecimal():
         stmt = stmt.where(ServiceOrder.region_id == int(q["servis"]))
     can_move = ctx.can("srv.servis", "duzenle")
 
     def card(o):
         at = f"{o.appt_start:%H:%M}" if o.appt_start else ""
-        return {"at": at, "t": o.customer.name, "s": o.staff.full_name if o.staff else "Atanmamış", "no": order_no(o), "id": o.id, "v": o.version,
+        return {"at": at, "t": o.customer.name, "s": o.staff_names or "Atanmamış", "no": order_no(o), "id": o.id, "v": o.version,
                 "url": f"/ssh/servis/{o.id}" if ctx.can("srv.servis") else "", "c": "gray" if o.closed_at else o.status.color,
                 "move": can_move and o.closed_at is None}
     days = {}
@@ -1033,11 +1069,11 @@ def agenda(ctx: Ctx = Depends(login_required)):
     free, free_total = [], 0
     if can_move:  # randevusu olmayan açık işler, güne sürüklenerek planlanır
         rest = select(ServiceOrder).where(ServiceOrder.closed_at.is_(None), ServiceOrder.appt_start.is_(None))
-        for key, col in (("personel", ServiceOrder.staff_id), ("servis", ServiceOrder.region_id)):
+        for key, cond in (("personel", assigned_to), ("servis", lambda v: ServiceOrder.region_id == v)):
             if (q.get(key) or "").isdecimal():
-                rest = rest.where(col == int(q[key]))
+                rest = rest.where(cond(int(q[key])))
         free_total = db.execute(select(func.count()).select_from(rest.subquery())).scalar()
-        free = [card(o) | {"s": f"{o.machine.model} · {o.staff.full_name if o.staff else 'Atanmamış'}"}
+        free = [card(o) | {"s": f"{o.machine.model} · {o.staff_names or 'Atanmamış'}"}
                 for o in db.execute(rest.order_by(ServiceOrder.id.desc()).limit(300)).scalars()]
     prev, nxt = (first - timedelta(days=1)).strftime("%Y-%m"), (first + timedelta(days=32)).strftime("%Y-%m")
     return render(ctx, "servis_ajanda.html", title="Ajanda", weeks=weeks, days=days, first=first, today=today, prev=prev, nxt=nxt,
@@ -1102,8 +1138,11 @@ def charts(ctx: Ctx = Depends(login_required)):
         return db.execute(select(func.count(ServiceOrder.id)).where(*where)).scalar()
 
     is_open = ServiceOrder.closed_at.is_(None)
+    staff = Counter()  # birlikte yapılan iş, atanan her personelde sayılır
+    for o in db.execute(select(ServiceOrder).where(is_open)).scalars():
+        staff.update([u.full_name for u in o.team] or ["Atanmamış"])
     groups = [("Açık iş emirleri: servis durumu (şu an)", by(ServiceOrder.status_id, is_open)),
-              ("Açık iş emirleri: personel (şu an)", by(ServiceOrder.staff_id, is_open, join=User, name=User.full_name, empty="Atanmamış")),
+              ("Açık iş emirleri: personel (şu an)", staff.most_common()),
               ("Açılan iş emirleri: servis türü", by(ServiceOrder.type_id, in_range)),
               ("Açılan iş emirleri: ürün kategorisi", by(Machine.device_id, in_range)),
               ("Açılan iş emirleri: müşteri (ilk 10)", by(ServiceOrder.customer_id, in_range, join=Customer)[:10])]

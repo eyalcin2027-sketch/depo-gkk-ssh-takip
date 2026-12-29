@@ -187,7 +187,7 @@ def test_04b_toplu_secim_yalniz_yonetici(admin):
     """Dosyada olmayan ürünlerde toplu seçim ve "aynen kalsın" yalnızca yöneticide; toplu pasife alma onay ister."""
     s = db()
     s.add_all([Product(stock_code=f"TPL-{i:04d}", name=f"Toplu ürün {i}", name_key=f"TOPLU URUN {i}") for i in range(1200)])
-    s.add(User(username="topludepo", full_name="Toplu Depo", password_hash=hash_password("DepoParola1"),
+    s.add(User(username="topludepo", full_name="Toplu Depo", password_hash=hash_password("DepoParola12"),
                permissions=[UserPermission(page_key="excel", action=a) for a in ("goruntule", "excel")]))
     s.commit()
     s.close()
@@ -199,7 +199,7 @@ def test_04b_toplu_secim_yalniz_yonetici(admin):
     state = lambda: one(ExcelUpload, ExcelUpload.id == up.id)
     assert len(ids) == before and "data-bulk-set" in admin.c.get(f"/excel/{up.id}").text
     depo = Web()
-    depo.login("topludepo", "DepoParola1")
+    depo.login("topludepo", "DepoParola12")
     page = depo.c.get(f"/excel/{up.id}").text
     assert 'value="pasif"' in page and "data-bulk" not in page and 'value="kalsin"' not in page
     assert depo.post(url, data=pick("pasif") | {"toplu": "1", "onay_adet": str(before)}).status_code == 403
@@ -645,12 +645,12 @@ def test_31_fiyatli_hurda(admin):
 def test_32_33_sayfa_bazli_yetki(admin):
     tok = admin.token("/kullanicilar/yeni")
     admin.post("/kullanicilar/yeni", data={"form_token": tok, "full_name": "Depo Bir", "username": "depo1",
-                                            "password": "DepoParola1", "can_login": "1",
+                                            "password": "DepoParola12", "can_login": "1",
                                             "perm__gelen.satinalma__goruntule": "1", "perm__gelen.satinalma__olustur": "1",
                                             "perm__giden.atik__goruntule": "1", "perm__giden.hurda__goruntule": "1"})
     assert q(AuditLog, AuditLog.action_type == "YETKI_DEGISIKLIGI")
     u = Web()
-    u.login("depo1", "DepoParola1")
+    u.login("depo1", "DepoParola12")
     home = u.c.get("/")
     assert "Satın Alma Ürünleri" in home.text and "Atık Gönderimi" in home.text
     assert "Kontrol Bekleyen Ürünler" not in home.text and "Kullanıcı ve Yetki" not in home.text
@@ -829,7 +829,7 @@ def test_tablo_excel_ve_yetki(admin):
     assert wb.sheetnames == ["Teslimatlar"] and wb.active.cell(row=5, column=2).value == "60"
     # Rapor / Excel indirme yetkisi olmayan kullanıcı görüntüleyebilir, yazdırabilir ama Excel'e aktaramaz
     u = Web()
-    u.login("depo1", "DepoParola1")
+    u.login("depo1", "DepoParola12")
     page = u.c.get("/gelen/satinalma/gelecek").text
     assert "data-print" in page and "excel=1" not in page
     assert u.c.get("/gelen/satinalma/gelecek?excel=1").status_code == 403

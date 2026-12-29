@@ -44,7 +44,7 @@
     {{ m.select("Öncelik", "priority_id", ref.oncelik, values.get('priority_id')) }}
     {{ m.select("İstek nasıl geldi", "request_id", ref.istek_sekli, values.get('request_id')) }}
     {{ m.select("Servis (bölge)", "region_id", ref.region, values.get('region_id')) }}
-    {{ m.select("Personel", "staff_id", ref.staff, values.get('staff_id'), help="" if ref.staff else "Tanımlı SSH personeli yok. Personel Atama sayfasından ekleyin.") }}
+    {{ m.people("Personel", "staff_id", ref.staff, chosen_staff, help="Birden çok kişi seçilebilir." if ref.staff else "Tanımlı SSH personeli yok. Personel Atama sayfasından ekleyin.") }}
     {{ m.field("Randevu başlangıcı", "appt_start", values.get('appt_start'), type="datetime-local") }}
     {{ m.field("Randevu bitişi", "appt_end", values.get('appt_end'), type="datetime-local") }}
   </div>

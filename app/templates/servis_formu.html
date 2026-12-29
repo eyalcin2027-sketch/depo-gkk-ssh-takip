@@ -33,8 +33,8 @@
 <p class="muted">Bilgilerin doğruluğunu onaylarım. / I confirm the accuracy of the information.</p>
 <div class="sign"><div><b>Müşteri yetkilisi / Customer</b><br>Ad soyad: {{ f.customer_signer }}<br>{% if f.customer_sign %}<img src="/dosya/{{ f.customer_sign }}" alt="Müşteri imzası">{% if f.customer_sign_at %}<span class="muted">{{ f.customer_sign_at }}</span>{% endif %}{% else %}<span class="muted">İmza / tarih</span>{% endif %}
 {% if can_customer_sign %}<a class="no-print" href="/ssh/servis/{{ o.id }}/imza">{{ "Yeniden imzalat" if f.customer_sign else "Müşteriye imzalat" }}</a>{% endif %}</div>
-<div><b>Servis personeli / Service staff</b><br>Ad soyad: {{ f.staff }}<br>{% if f.staff_sign %}<img src="/dosya/{{ f.staff_sign }}" alt="{{ f.staff }} imzası">{% else %}<span class="muted">İmza / tarih</span>{% endif %}
-{% if can_sign %}<a class="no-print" href="/ssh/imzalar">{{ "İmzayı değiştir" if f.staff_sign else "İmza ekle" }}</a>{% endif %}</div>
+<div><b>Servis personeli / Service staff</b>{% for name, fid in f.staff_signs %}<br>Ad soyad: {{ name }}<br>{% if fid %}<img src="/dosya/{{ fid }}" alt="{{ name }} imzası">{% else %}<span class="muted">İmza / tarih</span>{% endif %}{% endfor %}
+{% if can_sign %}<a class="no-print" href="/ssh/imzalar">İmza ekle veya değiştir</a>{% endif %}</div>
 <div><b>Yetkili servis / Authorized service</b>{% for x in f.service %}<br>{{ x }}{% endfor %}</div></div>
 <div class="rep-foot"><span>{{ f.contact.get("web", "") }}</span><span>{{ f.contact.get("eposta", "") }}</span></div>
 {% if f.images or f.others %}<h2 class="rep-images">Görseller</h2>

@@ -161,6 +161,14 @@ def clean(s, maxlen=None):
     return s[:maxlen] if maxlen else s
 
 
+class Names(str):
+    """"Ali Usta, Berk Usta" yazısı. Sütun filtresi kişileri ayrı ayrı listeler (birlikte yapılan iş, her kişinin filtresinde çıkar)."""
+    def __new__(cls, people):
+        s = super().__new__(cls, ", ".join(people))
+        s.people = list(people)
+        return s
+
+
 def rec_no(prefix, id_):
     return f"{prefix}-{id_:06d}" if id_ else ""
 

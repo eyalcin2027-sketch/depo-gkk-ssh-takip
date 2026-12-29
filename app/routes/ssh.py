@@ -99,7 +99,7 @@ def expected_list(ctx: Ctx = Depends(login_required)):
     can, see = ctx.can("gelen.ssh", "olustur"), ctx.can("srv.servis")
     rows = [R([link(order_no(o), f"/ssh/servis/{o.id}") if see else order_no(o), fmt_date(o.created_at), o.customer.name,
                o.location.name if o.location else "", o.machine.stock_code, o.machine.model, o.machine.serial_no,
-               {"text": o.complaint, "clip": True}, o.staff.full_name if o.staff else "",
+               {"text": o.complaint, "clip": True}, o.staff_names,
                link("Teslim al", f"/gelen/ssh/yeni?is_emri={o.id}") if can else ""]) for o in lst.items]
     return render(ctx, "list.html", title="Kabul Edilecek SSH Ürünleri", crumb="SSH / Gelen", tabs=IN_TABS, tab_active="bekleyen",
                   lst=lst, rows=rows, date_filter=True, search_ph="Seri no, model, müşteri, açıklama",
@@ -299,7 +299,7 @@ def v_in(ctx: Ctx = Depends(login_required)):
             o = db.get(ServiceOrder, oid)
             no = rec_no("SRV", o.id)
             row = R([link(no, f"/ssh/servis/{o.id}") if ctx.can("srv.servis") else no, o.customer.name, o.machine.stock_code, o.machine.model,
-                     o.machine.serial_no, "", {"badge": o.status.name, "color": o.status.color}, o.staff.full_name if o.staff else "", "", "", ""])
+                     o.machine.serial_no, "", {"badge": o.status.name, "color": o.status.color}, o.staff_names, "", "", ""])
         rows.append(row)
     return render(ctx, "list.html", title="Gelen SSH Ürünleri", crumb="SSH – Satış Sonrası Hizmetler", tabs=_tabs(ctx),
                   tab_active="ssh.gelen", lst=lst, cols=RECEIPT_COLS + [C("Personele teslim tarihi"), C("Teslim eden")], rows=rows,

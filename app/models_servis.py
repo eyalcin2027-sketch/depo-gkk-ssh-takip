@@ -4,11 +4,13 @@ Yalnızca yeni tablolar eklenir; Faz 1 tablolarına yabancı anahtarla bağlanı
 """
 from datetime import datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, func, select
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, delete, event, func, or_, select
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm.attributes import flag_modified
 
 from .db import Base
 from .models import MONEY, QTY, AuditLog, TimestampMixin
+from .utils import Names
 
 
 class ActiveMixin(TimestampMixin):
@@ -174,11 +176,53 @@ class ServiceOrder(TimestampMixin, Base):
     priority = relationship("ServiceDef", foreign_keys=[priority_id])
     region = relationship("ServiceRegion")
     staff = relationship("User", foreign_keys=[staff_id])
+    helpers = relationship("User", secondary="srv_order_staff", order_by="OrderStaff.id", viewonly=True, lazy="selectin")  # staff dışındaki atananlar
     closer = relationship("User", foreign_keys=[closed_by])
     creator = relationship("User", foreign_keys=[created_by])
     lines = relationship("ServiceLine", order_by="ServiceLine.id")
     receipts = relationship("SshReceipt", back_populates="order", order_by="SshReceipt.id")
     __mapper_args__ = {"version_id_col": version}
+
+    @property
+    def team(self):
+        """İşe birlikte atanan bütün personel. Yetkileri aynıdır; staff yalnızca ilk sıradakidir."""
+        return ([self.staff] if self.staff else []) + [u for u in self.helpers if u.id != self.staff_id]
+
+    @property
+    def staff_names(self):
+        return Names(u.full_name for u in self.team)
+
+
+class OrderStaff(Base):
+    """Birden çok personele atanan işte, srv_orders.staff_id dışındaki personel. Yalnızca set_staff yazar."""
+    __tablename__ = "srv_order_staff"
+    __table_args__ = (UniqueConstraint("order_id", "user_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+
+
+def assigned_to(user_id):
+    """Sorgu koşulu: iş emri bu personele (tek başına veya birlikte) atanmış."""
+    return or_(ServiceOrder.staff_id == user_id, ServiceOrder.id.in_(select(OrderStaff.order_id).where(OrderStaff.user_id == user_id)))
+
+
+def set_staff(db, o, ids):
+    """İşin personelini ids yapar (boşsa atama kalkar). Zaten atanmış olanların sırası korunur. o kaydedilmiş (flush) olmalıdır."""
+    now = [u.id for u in o.team]
+    ids = list(dict.fromkeys(ids))
+    ids = [i for i in now if i in ids] + [i for i in ids if i not in now]
+    if ids == now:
+        return False
+    if (ids[0] if ids else None) == o.staff_id:
+        flag_modified(o, "staff_id")  # yalnızca diğer kişiler değişse de satır sürümü artsın (eş zamanlı değişiklik kontrolü)
+    o.staff_id = ids[0] if ids else None
+    db.execute(delete(OrderStaff).where(OrderStaff.order_id == o.id, OrderStaff.user_id.not_in(ids[1:])))
+    have = set(db.execute(select(OrderStaff.user_id).where(OrderStaff.order_id == o.id)).scalars())
+    db.add_all([OrderStaff(order_id=o.id, user_id=i) for i in ids[1:] if i not in have])
+    db.flush()
+    db.expire(o, ["staff", "helpers"])
+    return True
 
 
 class OrderTerms(TimestampMixin, Base):
@@ -231,14 +275,15 @@ class WorkSession(TimestampMixin, Base):
     start_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     end_at: Mapped[datetime | None] = mapped_column(DateTime)
     finished: Mapped[bool] = mapped_column(Boolean, default=False)  # Bitir ile kapandı (değilse duruş)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)  # Bitir'e basıldığı an (duruştayken bitirilirse end_at'ten sonradır)
     reason: Mapped[str] = mapped_column(String(200), default="")
     note: Mapped[str] = mapped_column(Text, default="")
     started_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     staff = relationship("User", foreign_keys=[staff_id])
 
 
-# Bir işte aynı anda tek çalışma sürer
-Index("ux_srv_work_open", WorkSession.order_id, unique=True, sqlite_where=WorkSession.end_at.is_(None), postgresql_where=WorkSession.end_at.is_(None))
+# Bir personelin aynı işte aynı anda tek çalışması sürer; birlikte yapılan işte herkesin kaydı ayrıdır
+WORK_INDEX = Index("ux_srv_work_person", WorkSession.order_id, WorkSession.staff_id, unique=True, sqlite_where=WorkSession.end_at.is_(None), postgresql_where=WorkSession.end_at.is_(None))
 
 
 class StaffSignature(TimestampMixin, Base):

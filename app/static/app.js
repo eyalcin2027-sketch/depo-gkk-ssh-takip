@@ -89,6 +89,14 @@
     });
   })();
 
+  // Çoklu personel seçimi: kapalı kutuda seçilen adlar görünür
+  document.querySelectorAll("[data-people]").forEach(d => {
+    const show = () => { d.querySelector("summary").textContent =
+      [...d.querySelectorAll("input:checked")].map(i => i.nextElementSibling.textContent).join(", ") || d.dataset.people; };
+    d.addEventListener("change", show); show();
+    document.addEventListener("click", e => { if (!d.contains(e.target)) d.open = false; });
+  });
+
   // Mobil menü
   document.querySelectorAll("[data-menu-toggle]").forEach(el =>
     el.addEventListener("click", () => document.body.classList.toggle("menu-open")));

@@ -55,7 +55,7 @@ def request_new(ctx: Ctx = Depends(login_required)):
     oid = ctx.request.query_params.get("is_emri") or ""
     o = ctx.db.get(ServiceOrder, int(oid)) if oid.isdecimal() else None
     if o is not None:
-        values = {"is_emri": rec_no("SRV", o.id), "personel": o.staff_id or ctx.user.id}
+        values = {"is_emri": rec_no("SRV", o.id), "personel": ctx.user.id if any(u.id == ctx.user.id for u in o.team) else o.staff_id or ctx.user.id}
     return _form(ctx, ctx.new_form_token(), values)
 
 

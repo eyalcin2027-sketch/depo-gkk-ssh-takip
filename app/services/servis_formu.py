@@ -81,7 +81,7 @@ def build(db, o, with_price=True):
     addr = loc if loc and (loc.address or loc.city) else cust
     phone = " / ".join(dict.fromkeys(x for x in ((loc.phone, loc.mobile) if loc and (loc.phone or loc.mobile) else (cust.phone, cust.mobile)) if x))
     person = f"{loc.contact_first} {loc.contact_last}".strip() if loc else ""
-    staff_sign = db.get(StaffSignature, o.staff_id) if o.staff_id else None
+    signs = [(u.full_name, s.file_id if (s := db.get(StaffSignature, u.id)) else None) for u in o.team]
     return {
         "no": rec_no("SRV", o.id), "ref": o.ext_no or rec_no("SRV", o.id), "ext": o.ext_no, "region": reg.name if reg else "",
         "times": [("Arıza bildirim tarihi", "Call receive date", fmt_dt(o.created_at)), ("Gidiş tarihi", "Arrive date", _local(o.visit_start)),
@@ -96,7 +96,7 @@ def build(db, o, with_price=True):
                    ("Elektronik garantisi / Electronic warranty", _range(mac.elec_warranty_start, mac.elec_warranty_end))],
         "reported": texts["BILDIRILEN"], "found": texts["TESPIT"], "complaint": o.complaint, "done": o.done_text, "accessories": texts["AKSESUAR"],
         "costs": costs, "totals": totals if with_price else [], "with_price": with_price, "terms": chosen_terms(db, o.id),
-        "staff": o.staff.full_name if o.staff else "", "staff_sign": staff_sign.file_id if staff_sign else None,
+        "staff_signs": signs or [("", None)],
         "customer_sign": signed[-1].id if signed else None, "customer_signer": signed[-1].note.removeprefix("Müşteri imzası:").strip() if signed else "",
         "customer_sign_at": fmt_dt(drawn[-1].uploaded_at) if drawn else "",
         "service": ([x for x in (reg.company or reg.name, reg.address, ", ".join(y for y in (reg.district, reg.city) if y), reg.phone) if x] if reg else []),
@@ -213,10 +213,10 @@ def pdf(db, o, f):
 
     def sign(title, name, fid, at=""):
         sf = db.get(StoredFile, fid) if fid else None
-        return [P(title, 7, color=soft), P(f"Adı soyadı: {name}", 8), Spacer(1, 1 * mm), (_picture(sf, 48 * mm, 17 * mm, 600) if sf else None) or Spacer(1, 17 * mm)] + ([P(at, 7, color=soft)] if at else [])
+        return ([P(title, 7, color=soft)] if title else []) + [P(f"Adı soyadı: {name}", 8), Spacer(1, 1 * mm), (_picture(sf, 48 * mm, 17 * mm, 600) if sf else None) or Spacer(1, 17 * mm)] + ([P(at, 7, color=soft)] if at else [])
     story += [gap, KeepTogether([P("Bilgilerin doğruluğunu onaylarım. / I confirm the accuracy of the information.", 7.5, color=soft), Spacer(1, 1 * mm),
                                  T([[sign("Müşteri yetkilisi / Customer", f["customer_signer"], f["customer_sign"], f["customer_sign_at"]),
-                                     sign("Servis personeli / Service staff", f["staff"], f["staff_sign"]),
+                                     [x for i, (name, fid) in enumerate(f["staff_signs"]) for x in sign("" if i else "Servis personeli / Service staff", name, fid)],
                                      [P("Yetkili servis / Authorized service", 7, color=soft)] + [P(x, 8, i == 0) for i, x in enumerate(f["service"])]]],
                                    [W / 3] * 3, ("INNERGRID", (0, 0), (-1, -1), .8, line))])]
     if f["images"] or f["others"]:

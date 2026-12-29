@@ -29,15 +29,18 @@
   <a class="btn" href="/ssh/servis/{{ o.id }}/imza">✍️ Müşteriye imzalat</a>
   <input type="text" maxlength="1000" placeholder="Açıklama (isteğe bağlı)" aria-label="Çekilen dosyanın açıklaması">
   <span class="upload-status muted" aria-live="polite">Çektiğiniz dosya bu işe hemen eklenir.</span></div>{% endif %}
+{% if own_team %}<p class="alert a-info team"><b>Bu işi birlikte yapıyorsunuz:</b> {{ own_team|join(", ") }}</p>{% endif %}
 {% if work or can_work %}<section class="panel work no-print"><div class="work-head"><b>Çalışma</b> {{ m.cell(work_badge) }}{% if work %} <span class="muted">Toplam {{ work_time }} (duruşlar hariç)</span>{% endif %}</div>
+{% if work_people|length > 1 %}<ul class="work-people">{% for name, b, t in work_people %}<li>{{ name }} {{ m.cell(b) }} <span class="muted">{{ t }}</span></li>{% endfor %}</ul>
+{% if can_work %}<p class="muted">{{ "Başlat ve Duruş yalnızca sizin sürenizi etkiler." if mine else "Başlat ve Duruş, atanan herkes için kaydedilir." }} Bitir işi herkes için bitirir.</p>{% endif %}{% endif %}
 {% if can_work %}<div class="work-actions">
-{% if work_state != 'CALISIYOR' %}<form method="post" action="/ssh/servis/{{ o.id }}/calisma">{{ m.hidden(ctx, token) }}<input type="hidden" name="eylem" value="baslat"><button class="btn {{ 'btn-primary' if work_state != 'BITTI' }}">▶ {{ {'BASLAMADI': 'Başlat', 'DURUS': 'Devam et', 'BITTI': 'Yeniden başlat'}[work_state] }}</button></form>{% endif %}
-{% if work_state == 'CALISIYOR' %}<details><summary class="btn">⏸ Duruş</summary><form method="post" action="/ssh/servis/{{ o.id }}/calisma" class="form">{{ m.hidden(ctx, token) }}<input type="hidden" name="eylem" value="durus">
+{% if can_start %}<form method="post" action="/ssh/servis/{{ o.id }}/calisma">{{ m.hidden(ctx, token) }}<input type="hidden" name="eylem" value="baslat"><button class="btn {{ 'btn-primary' if work_state != 'BITTI' }}">▶ {{ {'BASLAMADI': 'Başlat', 'CALISIYOR': 'Başlat', 'DURUS': 'Devam et', 'BITTI': 'Yeniden başlat'}[work_state] }}</button></form>{% endif %}
+{% if can_pause %}<details><summary class="btn">⏸ Duruş</summary><form method="post" action="/ssh/servis/{{ o.id }}/calisma" class="form">{{ m.hidden(ctx, token) }}<input type="hidden" name="eylem" value="durus">
   {{ m.select("Duruş nedeni", "neden", stop_reasons, required=True) }}{{ m.field("Açıklama", "aciklama", attrs='maxlength="1000"') }}
   <div class="form-actions"><button class="btn btn-primary">Duruşu kaydet</button></div></form></details>{% endif %}
-{% if work_state in ('CALISIYOR', 'DURUS') %}<details><summary class="btn">✔ Bitir</summary><form method="post" action="/ssh/servis/{{ o.id }}/calisma" class="form">{{ m.hidden(ctx, token) }}<input type="hidden" name="eylem" value="bitir">
+{% if can_finish %}<details><summary class="btn">✔ Bitir</summary><form method="post" action="/ssh/servis/{{ o.id }}/calisma" class="form">{{ m.hidden(ctx, token) }}<input type="hidden" name="eylem" value="bitir">
   {{ m.field("Yapılanlar", "done_text", o.done_text, type="textarea", required=True) }}
-  {% if work_files %}<p class="muted">Bu işe {{ work_files }} dosya eklediniz. İsterseniz yenisini ekleyin.</p>{% endif %}
+  {% if work_files %}<p class="muted">Bu işe personel {{ work_files }} dosya ekledi. İsterseniz yenisini ekleyin.</p>{% endif %}
   {{ m.photo_multi("servis_dosya", "servis_dosya", "Fotoğraf, video veya PDF", 0 if work_files else 1, accept="image/*,video/mp4,video/quicktime,application/pdf", video=True) }}
   <div class="form-actions"><button class="btn btn-primary" data-gate>İşi bitir</button></div></form></details>{% endif %}</div>{% endif %}
 {% if work %}<details class="work-log"><summary>Çalışma kayıtları ({{ work|length }})</summary><div class="table-wrap"><table class="tbl" data-plain><thead><tr><th>Personel</th><th>Başlangıç</th><th>Bitiş</th><th>Neden</th></tr></thead><tbody>
@@ -46,7 +49,7 @@
 {% set ro = '' if can_edit else 'disabled' %}
 
 {% if tab == 'detay' %}
-<div class="panel">{{ m.dl(([("Aktarılan servis no", o.ext_no)] if o.ext_no else []) + [("Kayıt tarihi", o.created_at|dt), ("Oluşturan", o.creator.full_name), ("Personel", o.staff.full_name if o.staff else None),
+<div class="panel">{{ m.dl(([("Aktarılan servis no", o.ext_no)] if o.ext_no else []) + [("Kayıt tarihi", o.created_at|dt), ("Oluşturan", o.creator.full_name), ("Personel", o.staff_names or None),
   ("Randevu", fmt_local(o.appt_start) if o.appt_start else None), ("Bitiş tarihi", o.closed_at|dt if o.closed_at else None),
   ("Kapatan", o.closer.full_name if o.closer else None), ("Garanti bitiş", o.machine.warranty_end|d if o.machine.warranty_end else None),
   ("Ücretli toplam", total or None), ("Bu ürünün diğer servis kayıtları", link(other ~ " kayıt", "/ssh/servis?gorunum=tumu&q=" ~ (o.machine.serial_no|urlencode)) if other else None)]) }}</div>
@@ -56,7 +59,7 @@
   {{ m.select("Servis türü", "type_id", ref.servis_turu, o.type_id, required=True, attrs=ro) }}
   {{ m.select("İstek nasıl geldi", "request_id", ref.istek_sekli, o.request_id or '', attrs=ro) }}
   {{ m.select("Öncelik", "priority_id", ref.oncelik, o.priority_id or '', attrs=ro) }}
-  {% if not ctx.own_only %}{{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, blank="Atanmadı") }}{% endif %}</div>
+  {% if not ctx.own_only %}{{ m.people("Personel", "staff_id", ref.staff, chosen_staff, readonly=not can_edit, help="Birden çok kişi seçilebilir.") }}{% endif %}</div>
   {{ m.field("Yapılanlar", "done_text", o.done_text, type="textarea", attrs=ro) }}
   {% if done and can_edit %}<p class="muted">Hazır yapılanlar: {% for d in done %}<button type="button" class="btn btn-sm" data-add-done="{{ d }}">{{ d }}</button> {% endfor %}</p>{% endif %}
   {{ m.field("Özel açıklama", "note", o.note, type="textarea", attrs=ro) }}
@@ -79,7 +82,7 @@
   {{ m.field("Gidiş (müşteriye varış)", "visit_start", o.visit_start.strftime('%Y-%m-%dT%H:%M') if o.visit_start else '', type="datetime-local", attrs=ro) }}
   {{ m.field("Ayrılış", "visit_end", o.visit_end.strftime('%Y-%m-%dT%H:%M') if o.visit_end else '', type="datetime-local", attrs=ro, help="Gidiş ve ayrılış, servis formunda toplam çalışma saati olarak hesaplanır.") }}
   {{ m.select("Servis (bölge)", "region_id", ref.region, o.region_id or '', attrs=ro) }}
-  {% if not ctx.own_only %}{{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, help="Kullanıcı ve Yetki Yönetimi'nde \"SSH personeli\" olarak işaretli kullanıcılar.") }}{% endif %}{% if can_staff %}<p class="muted">Kişi listede yoksa <a href="/ssh/atama">Personel Atama</a> sayfasından ekleyin.</p>{% endif %}</div>
+  {% if not ctx.own_only %}{{ m.people("Personel", "staff_id", ref.staff, chosen_staff, readonly=not can_edit, help="Birden çok kişi seçilebilir. Kullanıcı ve Yetki Yönetimi'nde \"SSH personeli\" olarak işaretli kullanıcılar.") }}{% endif %}{% if can_staff %}<p class="muted">Kişi listede yoksa <a href="/ssh/atama">Personel Atama</a> sayfasından ekleyin.</p>{% endif %}</div>
   {% if can_edit %}<div class="form-actions"><button class="btn btn-primary">Kaydet</button></div>{% endif %}</form>
 
 {% elif tab == 'maliyet' %}
@@ -100,7 +103,7 @@
   {{ m.field("Miktar / saat / km", "qty", "1", required=True, attrs='inputmode="decimal"') }}
   {{ m.field("Birim fiyat", "price", attrs='inputmode="decimal"', help="Parçada boş bırakılırsa ürün listesindeki satış fiyatı alınır.") }}
   {{ m.field("İskonto %", "discount", attrs='inputmode="decimal"') }}
-  {{ m.select("Parça nereden kullanıldı", "source", places + [("yok", "Stoktan düşme")], "P:%d" % o.staff_id if o.staff_id else '', help="Stok kodu seçilen parçalarda SSH stoğundan düşülür.") }}
+  {{ m.select("Parça nereden kullanıldı", "source", places + [("yok", "Stoktan düşme")], "P:%d" % (ctx.user.id if mine else o.staff_id) if o.staff_id else '', help="Stok kodu seçilen parçalarda SSH stoğundan düşülür.") }}
   {{ m.select("Para birimi", "currency", currencies, currencies[0], required=True, blank="") }}
   {{ m.select("Servis tipi", "charge", CHARGE, "Ücretli", required=True, blank="", help="Garanti kalemleri ücretli toplama eklenmez.") }}</div>
   <div class="form-actions"><button class="btn btn-primary">Ekle</button></div></form>{% endif %}

@@ -7,7 +7,8 @@ Servis listesi, siteye yüklenmiş dosyalardan okunur (başka dosya: --excel yol
 personel.csv'de "Eklenecek ad" sütunu düzeltilebilir: boş bırakılan ad atlanır, iki satıra aynı ad yazılırsa ikisi tek kişi olur,
 sitede kayıtlı birinin adı yazılırsa yeni kullanıcı açılmaz, servisler ona bağlanır. "Kullanıcı adı" ve diğer sütunlar bilgi içindir.
 İlk parolalar ekrana yazılmaz; veri klasöründeki ssh_personel_ilk_parolalar_*.xlsx dosyasındadır. Herkes ilk girişte parolasını değiştirir.
-Önce yedek alın. Yeniden çalıştırılabilir; personeli dolu olan servise dokunulmaz.
+Virgülle ayrılmış iki ad iki ayrı kişidir, servis ikisine birden bağlanır. Birim adlarında (SSH Marmara, SSH Merkez, Yönetim) personel boş kalır.
+Önce yedek alın. Yeniden çalıştırılabilir; mevcut kullanıcıların parolası ve yetkileri değişmez, elle başka birine atanmış işe dokunulmaz.
 """
 import argparse
 import csv
@@ -46,7 +47,7 @@ def count(db):
         raise UserError(f"{args.liste} zaten var. Üzerine yazılmadı; başka bir ad verin.")
     with args.liste.open("w", encoding="utf-8-sig", newline="") as f:
         csv.writer(f, delimiter=";").writerows([HEADERS, *rows])
-    print(f"\nPersoneli boş servislerde {len(rows)} ad, {sum(r[1] for r in rows)} servis ({sum(r[2] for r in rows)} açık):")
+    print(f"\nBağlanacak {len(rows)} ad, {sum(r[1] for r in rows)} servis bağı ({sum(r[2] for r in rows)} açık; iki adlı servis iki kişide de sayılır):")
     for name, n, n_open, _, login, note in rows:
         print(f"  {name} | {n} servis, {n_open} açık | {login}{' | ' + note if note else ''}")
     print(f"\nHiçbir şey kaydedilmedi. Kararlar için liste: {args.liste}")

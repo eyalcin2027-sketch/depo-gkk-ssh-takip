@@ -119,6 +119,17 @@
 </label>
 {%- endmacro %}
 
+{# Birden çok personel seçimi. Kapalıyken seçilenlerin adı görünür. #}
+{% macro people(label, name, options, chosen=[], readonly=False, help="", empty="Atanmadı") -%}
+<div class="field"><span class="lbl">{{ label }}</span>
+{% set names = [] %}{% for v, l in options if v in chosen %}{% if names.append(l) %}{% endif %}{% endfor %}
+{% if readonly %}<div>{{ names|join(", ") or "Atanmadı" }}</div>{% else %}
+<input type="hidden" name="{{ name }}_secimi" value="1">
+<details class="people" data-people="{{ empty }}"><summary>{{ names|join(", ") or empty }}</summary><div class="people-list">
+{% for v, l in options %}<label class="check"><input type="checkbox" name="{{ name }}" value="{{ v }}" {{ 'checked' if v in chosen }}><span>{{ l }}</span></label>{% else %}<p class="muted">Tanımlı SSH personeli yok.</p>{% endfor %}</div></details>{% endif %}
+{% if help %}<small class="help">{{ help }}</small>{% endif %}</div>
+{%- endmacro %}
+
 {% macro hidden(ctx, token=None) -%}
 <input type="hidden" name="csrf" value="{{ ctx.csrf }}">
 {% if token %}<input type="hidden" name="form_token" value="{{ token }}">{% endif %}

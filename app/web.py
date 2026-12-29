@@ -10,7 +10,7 @@ from sqlalchemy import func, or_, select
 from . import config
 from .db import text_has
 from .permissions import ACTIONS
-from .utils import ILLER, fold, fmt_date, fmt_dt, fmt_money, fmt_num, rec_no
+from .utils import ILLER, Names, fold, fmt_date, fmt_dt, fmt_money, fmt_num, rec_no
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 env = templates.env
@@ -21,6 +21,7 @@ env.filters["dt"] = fmt_dt
 env.globals["rec_no"] = rec_no
 env.globals["ILLER"] = ILLER
 env.globals["ACTIONS"] = ACTIONS
+env.globals["MIN_PASSWORD"] = config.MIN_PASSWORD
 
 
 def _photos(ctx, entity_type, entity_id, purpose="urun_foto"):
@@ -193,6 +194,11 @@ def cell_value(v):
     return m.group(1) if m else s if len(s) <= 120 else s[:120] + "…"
 
 
+def cell_values(v):
+    """Hücrenin filtrede seçilebilen değerleri; birden çok kişi olan hücrede her kişi ayrı değerdir."""
+    return (list(v.people) or [""]) if isinstance(v, Names) else [cell_value(v)]
+
+
 def _value_order(s):
     if not s:
         return (0, 0, "")
@@ -227,7 +233,7 @@ class ColumnFilter:
 
         def ok(row):
             c = _cells(row)
-            return (all(i < len(c) and cell_value(c[i]) in v for i, v in chosen.items())
+            return (all(i < len(c) and any(x in v for x in cell_values(c[i])) for i, v in chosen.items())
                     and all(i < len(c) and t in fold(cell_text(c[i])) for i, t in texts.items()))
         return [r for r in rows if ok(r)]
 
@@ -237,8 +243,8 @@ class ColumnFilter:
         for r in self.apply(rows, skip=i):
             c = _cells(r)
             if i < len(c):
-                v = cell_value(c[i])
-                n[v] = n.get(v, 0) + 1
+                for v in cell_values(c[i]):
+                    n[v] = n.get(v, 0) + 1
         out = sorted(n.items(), key=lambda x: _value_order(x[0]))
         return {"degerler": out[:3000], "eksik": len(out) > 3000}
 

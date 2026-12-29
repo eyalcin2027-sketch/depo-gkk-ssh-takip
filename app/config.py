@@ -27,6 +27,8 @@ def _secret_key() -> str:
 
 SECRET_KEY = _secret_key()
 SESSION_MAX_AGE = int(os.environ.get("DEPO_OTURUM_SURESI", 60 * 60 * 10))  # 10 saat
+SESSION_MAX_DAYS = 30  # kullanılsa bile en geç bu kadar gün sonra yeniden giriş istenir
+MIN_PASSWORD = 12  # yeni belirlenen parolalar için; mevcut parolalar geçerli kalır
 TIMEZONE = "Europe/Istanbul"
 
 MAX_UPLOAD_MB = int(os.environ.get("DEPO_MAX_DOSYA_MB", 50))

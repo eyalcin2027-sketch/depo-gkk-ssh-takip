@@ -107,7 +107,7 @@ post("/tanimlar/musteriler/yeni", {"form_token": tok("/tanimlar/musteriler/yeni"
 post("/kullanicilar/yeni", {"form_token": tok("/kullanicilar/yeni"), "full_name": "Ayşe (SSH personeli)", "username": "ayse.ssh",
                             "is_ssh_staff": "1"})
 post("/kullanicilar/yeni", {"form_token": tok("/kullanicilar/yeni"), "full_name": "Depo Kullanıcısı", "username": "depo",
-                            "password": "Depo1234", "can_login": "1",
+                            "password": "DepoDemo1234", "can_login": "1",
                             **{f"perm__{p}__{a}": "1" for p, a in [("panel", "goruntule"), ("gelen.satinalma", "goruntule"),
                                                                    ("gelen.satinalma", "olustur"), ("gelen.satinalma", "onayla"),
                                                                    ("giden.atik", "goruntule"), ("giden.atik", "olustur"),

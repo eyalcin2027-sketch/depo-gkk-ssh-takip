@@ -1,9 +1,11 @@
 """Dosya yükleme (AJAX) ve yetkili indirme."""
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy import select
 
 from ..files import full_path, store_upload
 from ..models import SshReceipt, StoredFile
+from ..models_servis import ServiceOrder, assigned_to
 from ..security import Ctx, Forbidden, login_required
 from ..services import ocr
 
@@ -80,7 +82,11 @@ async def run_ocr(file_id: int, ctx: Ctx = Depends(login_required)):
 def _of_own_job(ctx, sf):
     """Yalnızca kendi işlerini gören personel: kendi imzası, kendi iş emirlerinin ve onlara bağlı depo kabullerinin dosyaları."""
     if sf.entity_type == "user":
-        return sf.entity_id == ctx.user.id
+        if sf.entity_id == ctx.user.id:
+            return True
+        # birlikte yapılan işin servis formunda diğer kişinin imzası da görünür
+        return sf.purpose == "personel_imza" and ctx.db.execute(
+            select(ServiceOrder.id).where(assigned_to(ctx.user.id), assigned_to(sf.entity_id)).limit(1)).first() is not None
     if sf.entity_type == "srv_order":
         return ctx.sees_order(sf.entity_id)
     if sf.entity_type == "ssh_receipt":

@@ -8,13 +8,13 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, text
 from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.middleware.sessions import SessionMiddleware
 
 from . import config
 from .db import Base, SessionLocal, engine
+from .koruma import SchemeSessionMiddleware, SecurityHeadersMiddleware
 from .models import DB_TRIGGERS_SQLITE, AuditLog, User, UserPermission
-from .models_servis import seed_defs
-from .security import Ctx, DuplicateSubmit, Forbidden, MustChangePassword, NotLoggedIn, hash_password
+from .models_servis import WORK_INDEX, seed_defs
+from .security import DuplicateSubmit, Forbidden, MustChangePassword, NotLoggedIn, get_ctx, hash_password
 from .utils import UserError
 from .web import redirect, render
 
@@ -36,6 +36,7 @@ NEW_COLUMNS = [
     *[("srv_machines", col, "DATE") for col in ("warranty_start", "elec_warranty_start", "elec_warranty_end")],
     *[("srv_orders", col, "DATETIME" if engine.url.get_backend_name() == "sqlite" else "TIMESTAMP") for col in ("visit_start", "visit_end")],
     ("srv_orders", "ext_no", "VARCHAR(50) NOT NULL DEFAULT ''"),
+    ("srv_work_sessions", "finished_at", "DATETIME" if engine.url.get_backend_name() == "sqlite" else "TIMESTAMP"),
     ("srv_labors", "auto_montaj", "VARCHAR(10) NOT NULL DEFAULT ''"),
     ("srv_labors", "group_code", "VARCHAR(50) NOT NULL DEFAULT ''"),
     *[("srv_labors", col, "NUMERIC(18, 4)") for col in ("extra_price", "vat", "cost_price")],
@@ -62,6 +63,8 @@ def _add_missing_columns():
         for table, col, ddl in NEW_COLUMNS:
             if col not in {c["name"] for c in insp.get_columns(table)}:
                 conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+        conn.exec_driver_sql("DROP INDEX IF EXISTS ux_srv_work_open")  # işte tek kişi çalışabilir kuralı; yerine kişi başına kural geçti
+        WORK_INDEX.create(conn, checkfirst=True)
 
 
 def _merge_page_perms(db, old, new):
@@ -110,8 +113,9 @@ def create_app():
     init_db()
     app = FastAPI(title="Depo, Gelen-Giden, GKK ve SSH Yönetim Sistemi", docs_url=None, redoc_url=None,
                   openapi_url=None)
-    app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="depo_oturum",
-                       max_age=config.SESSION_MAX_AGE, same_site="lax", https_only=False)
+    app.add_middleware(SchemeSessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="depo_oturum",
+                       max_age=config.SESSION_MAX_AGE, same_site="lax")
+    app.add_middleware(SecurityHeadersMiddleware)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     from .routes import (export, auth, dashboard, definitions, excel, purchase, returns, gkk, docs, ssh,
@@ -124,9 +128,7 @@ def create_app():
         return request.url.path.startswith("/api/") or "application/json" in request.headers.get("accept", "")
 
     def _ctx(request):
-        db = SessionLocal()
-        user = db.get(User, request.session.get("uid")) if request.session.get("uid") else None
-        return Ctx(request, db, user)
+        return get_ctx(request, SessionLocal())
 
     @app.exception_handler(NotLoggedIn)
     async def _nl(request: Request, exc):

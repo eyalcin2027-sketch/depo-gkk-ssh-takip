@@ -7,7 +7,7 @@ from tests.test_senaryolar import O, q  # ortam değişkenlerini de ayarlar
 from app import config
 from app.db import SessionLocal
 from app.models import Attachment, AuditLog, Customer, Product, SshReceipt, StoredFile, User, UserPermission
-from app.models_servis import CustomerLocation, Machine, ServiceDef, ServiceHistory, ServiceLine, ServiceOrder, StaffSignature, StockMove, WorkSession
+from app.models_servis import CustomerLocation, Machine, OrderStaff, ServiceDef, ServiceHistory, ServiceLine, ServiceOrder, StaffSignature, StockMove, WorkSession
 from app.files import full_path, store_bytes
 from app.security import audit
 from app.services.ssh_temizlik import clean, relink
@@ -46,6 +46,7 @@ def test_temizle_ve_yeniden_bagla():
         saha = User(username="tmz.saha", full_name="Saha Personeli", password_hash="x", is_ssh_staff=True, own_jobs_only=True)
         s.add(saha)
         s.flush()
+        s.add(OrderStaff(order_id=orders[0], user_id=saha.id))
         s.add_all([UserPermission(user_id=saha.id, page_key="srv.servis", action="goruntule"),
                    WorkSession(order_id=orders[0], staff_id=saha.id, start_at=now, end_at=now, finished=True, started_by=saha.id),
                    WorkSession(order_id=orders[1], staff_id=saha.id, start_at=now, started_by=saha.id)])  # hâlâ süren iş
@@ -66,7 +67,7 @@ def test_temizle_ve_yeniden_bagla():
     assert count["srv_orders"] == before[0] and count["srv_work_sessions"] == 2 and cut["ssh_receipts"] >= 1 and any("TMZ-S2" in x for x in manual["Sitede açılmış iş emri"])
 
     folder = clean(SessionLocal, uid, ["urunler", "musteriler"], save=True, stamp="test")[-1]
-    assert n(ServiceOrder) == n(ServiceLine) == n(ServiceHistory) == n(WorkSession) == 0
+    assert n(ServiceOrder) == n(ServiceLine) == n(ServiceHistory) == n(WorkSession) == n(OrderStaff) == 0
     assert (n(User), n(UserPermission)) == (before[9], before[10])  # personel kullanıcıları ve yetkileri durur
     assert not path.exists() and (folder / "dosyalar" / path.relative_to(config.UPLOAD_DIR)).exists() and (folder / "uygulama.db").exists()
     assert n(StaffSignature) == before[-1] and n(StockMove) == before[6]  # stok seçilmedi, imza hiç silinmez
