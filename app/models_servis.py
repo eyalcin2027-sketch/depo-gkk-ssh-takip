@@ -4,11 +4,11 @@ Yalnızca yeni tablolar eklenir; Faz 1 tablolarına yabancı anahtarla bağlanı
 """
 from datetime import datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, func, select
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
-from .models import MONEY, QTY, TimestampMixin
+from .models import MONEY, QTY, AuditLog, TimestampMixin
 
 
 class ActiveMixin(TimestampMixin):
@@ -194,6 +194,15 @@ class ServiceLine(ActiveMixin, Base):
     charge: Mapped[str] = mapped_column(String(20), default="")  # Ücretli / Garanti
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     creator = relationship("User")
+
+
+@event.listens_for(ServiceOrder, "before_insert")
+def _unique_number(_, conn, o):
+    """SQLite, en sondaki kayıtlar silinince numaralarını yeniden kullanır; işlem geçmişi eski işe ait numara yeni işe verilmez."""
+    if o.id is None and conn.dialect.name == "sqlite":
+        used = [conn.execute(select(func.max(ServiceOrder.id))).scalar(), conn.info.get("srv_order_id"),
+                conn.execute(select(func.max(AuditLog.entity_id)).where(AuditLog.entity_type == "srv_order")).scalar()]
+        o.id = conn.info["srv_order_id"] = max(n or 0 for n in used) + 1
 
 
 Index("ix_srv_line_order", ServiceLine.order_id, ServiceLine.kind)
