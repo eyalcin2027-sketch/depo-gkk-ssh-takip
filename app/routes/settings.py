@@ -42,6 +42,8 @@ async def settings_save(ctx: Ctx = Depends(login_required)):
         return redirect("/ayarlar", ctx.request, "Değer 0 ile 20 arasında olmalıdır.", "error")
     if key == "servis_kdv_orani" and not (0 <= val <= 100):
         return redirect("/ayarlar", ctx.request, "KDV oranı 0 ile 100 arasında olmalıdır.", "error")
+    if key == "musteri_baglanti_gun" and not (0 <= val <= 3650):
+        return redirect("/ayarlar", ctx.request, "Süre 0 ile 3650 gün arasında olmalıdır.", "error")
     if key == "site_adresi":
         val = val.strip().rstrip("/")
         if val and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", val):

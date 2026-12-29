@@ -13,5 +13,5 @@ a { display: inline-block; padding: 10px 16px; border-radius: 8px; background: #
 {% if kind in ("video", "image") %}<p class="alert" hidden>Bu tarayıcı bu {{ "videoyu oynatamıyor" if kind == "video" else "resmi gösteremiyor" }}. İndirip açabilirsiniz.</p>{% endif %}</div>
 <a href="{{ src }}?indir=1">Dosyayı indir</a>
 {% if kind in ("video", "image") %}{% include "_dosya_ac_js.html" %}{% endif %}
-{% else %}<h1>Bağlantı açılamıyor</h1><p>Bu bağlantı geçersiz veya iptal edilmiş. Servis formunu gönderen kişiden yeni form isteyebilirsiniz.</p>{% endif %}
+{% else %}<h1>Bağlantı açılamıyor</h1><p>Bu bağlantı geçersiz, iptal edilmiş veya süresi dolmuş. Servis formunu gönderen kişiden yeni form isteyebilirsiniz.</p>{% endif %}
 </main></body></html>

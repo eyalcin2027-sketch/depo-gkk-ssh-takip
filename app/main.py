@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import config
 from .db import Base, SessionLocal, engine
-from .koruma import SchemeSessionMiddleware, SecurityHeadersMiddleware
+from .koruma import ExternalAccessMiddleware, SchemeSessionMiddleware, SecurityHeadersMiddleware
 from .models import DB_TRIGGERS_SQLITE, AuditLog, User, UserPermission
 from .models_servis import WORK_INDEX, seed_defs
 from .security import DuplicateSubmit, Forbidden, MustChangePassword, NotLoggedIn, get_ctx, hash_password
@@ -115,6 +115,7 @@ def create_app():
                   openapi_url=None)
     app.add_middleware(SchemeSessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="depo_oturum",
                        max_age=config.SESSION_MAX_AGE, same_site="lax")
+    app.add_middleware(ExternalAccessMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
