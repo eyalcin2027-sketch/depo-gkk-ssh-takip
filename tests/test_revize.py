@@ -461,3 +461,43 @@ def test_yetkili_servis_adresi_forma_gelir(w):
         assert fill(s, "FABRİKA ADRES", {**new, "address": "Başka"})[0] == []
         assert s.get(ServiceRegion, rid).address == "Örnek Cad. No:1"
     assert w.c.get(f"/ssh/servis/{oid}/form.pdf").content[:4] == b"%PDF"
+
+
+def test_durum_listeden_degisir(w):
+    oid = _new_order(w, "DURUM-1")
+    st = lambda name: d("servis_durumu", name)
+    url = f"/ssh/servis/{oid}/durum"
+
+    def post(web, name, version, **extra):
+        return web.c.post(url, data={"csrf": web.csrf, "status_id": st(name) if isinstance(name, str) else name, "version": version, **extra})
+    v = order(oid).version
+    page = w.c.get("/ssh/servis?q=DURUM-1").text
+    assert f'status-pick" data-id="{oid}" data-version="{v}"' in page and 'id="durumlar"' in page
+
+    r = post(w, "Fabrikaya Gönderilecek", v)
+    assert r.status_code == 200 and r.json()["is"]["ad"] == "Fabrikaya Gönderilecek"
+    assert order(oid).status_id == st("Fabrikaya Gönderilecek") and r.json()["is"]["version"] == order(oid).version
+    assert "DURUM-1" in w.c.get("/gelen/ssh/bekleyen").text  # depo listesine düşer
+    log = q(AuditLog, AuditLog.entity_type == "srv_order", AuditLog.entity_id == oid)[-1]
+    assert log.action_type == "SERVIS_GUNCELLEME" and log.user_id and "Servis Kaydı Alındı" in log.before_json and "Fabrikaya Gönderilecek" in log.after_json
+
+    r = post(w, "İş Beklemede", v)  # bu arada değişmiş: üstüne yazılmaz, güncel durum döner
+    assert r.status_code == 400 and r.json()["is"]["ad"] == "Fabrikaya Gönderilecek" and order(oid).status_id == st("Fabrikaya Gönderilecek")
+    assert post(w, 999999, order(oid).version).status_code == 400
+    assert post(w, d("servis_turu", "Montaj"), order(oid).version).status_code == 400
+
+    assert post(w, "Müşteriye Teslim Edildi", order(oid).version).status_code == 200
+    assert order(oid).closed_at is None  # durum iş emrini kapatmaz
+
+    x = Web()
+    x.login("bakan", "BakanParola1")
+    assert post(x, "İş Beklemede", order(oid).version).status_code == 403
+    if (seen := x.c.get("/ssh/servis?q=DURUM-1")).status_code == 200:
+        assert "status-pick" not in seen.text and 'id="durumlar"' not in seen.text
+
+    with db() as s:
+        s.get(ServiceOrder, oid).closed_at = datetime(2026, 1, 1)
+        s.commit()
+    r = post(w, "İş Beklemede", order(oid).version)
+    assert r.status_code == 400 and r.json()["is"]["kapali"] and order(oid).status_id == st("Müşteriye Teslim Edildi")
+    assert "status-pick" not in w.c.get("/ssh/servis?gorunum=kapali&q=DURUM-1").text

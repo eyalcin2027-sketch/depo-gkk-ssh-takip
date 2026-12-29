@@ -2,7 +2,8 @@
 
 {% macro cell(v) -%}
   {%- if v is mapping -%}
-    {%- if v.badge is defined -%}<span class="badge b-{{ v.color }}">{{ v.badge }}</span>
+    {%- if v.badge is defined and v.edit is defined -%}<button type="button" class="badge b-{{ v.color }} status-pick" data-id="{{ v.edit.id }}" data-version="{{ v.edit.version }}" data-status="{{ v.edit.status }}" title="Durumu değiştir" aria-haspopup="dialog">{{ v.badge }}</button>
+    {%- elif v.badge is defined -%}<span class="badge b-{{ v.color }}">{{ v.badge }}</span>
     {%- elif v.url is defined -%}<a href="{{ v.url }}">{{ v.text }}</a>
     {%- elif v.post is defined -%}<form method="post" action="{{ v.post }}" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">{% if v.field %}<input name="{{ v.field }}" placeholder="{{ v.ph or '' }}" aria-label="{{ v.ph or '' }}" style="max-width:150px">{% endif %}

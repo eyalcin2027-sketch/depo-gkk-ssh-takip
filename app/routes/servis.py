@@ -58,6 +58,21 @@ def status_badge(o):
     return {"badge": o.status.name, "color": o.status.color}
 
 
+def status_cell(ctx, o):
+    """Listedeki durum etiketi; iş emrini düzenleyebilen açık işlerde tıklayıp değiştirir."""
+    cell = status_badge(o)
+    if o.closed_at is None and ctx.can("srv.servis", "duzenle"):
+        cell["edit"] = {"id": o.id, "version": o.version, "status": o.status_id}
+    return cell
+
+
+def status_choices(ctx):
+    if not ctx.can("srv.servis", "duzenle"):
+        return []
+    color = dict(ctx.db.execute(select(ServiceDef.id, ServiceDef.color).where(ServiceDef.kind == "servis_durumu")).all())
+    return [[i, name, color[i]] for i, name in options(ctx.db, "servis_durumu")]
+
+
 def audit_text(raw):
     """İşlem kaydındaki JSON'u ekranda okunur hale getirir."""
     data = json.loads(raw) if raw else {}
@@ -168,7 +183,7 @@ def order_list(ctx: Ctx = Depends(login_required)):
         return options(ctx.db, ref, int(q[key]) if (q.get(key) or "").isdecimal() else None)
     # Sütunların adı ve sırası Fieldco'daki Servis Listesi ile aynıdır (Emine isteği)
     rows = [R([totals(o), link(order_no(o), f"/ssh/servis/{o.id}"), fmt_dt(o.created_at), o.machine.serial_no,
-               o.machine.device.name if o.machine.device else "", o.machine.model, status_badge(o), o.customer.name,
+               o.machine.device.name if o.machine.device else "", o.machine.model, status_cell(ctx, o), o.customer.name,
                o.location.name if o.location else "", o.location.city if o.location else "", o.location.district if o.location else "",
                o.staff_names, fmt_local(o.appt_start) if o.appt_start else "", o.region.name if o.region else "",
                {"text": o.complaint, "clip": True}, {"text": o.done_text, "clip": True}, o.type.name, o.priority.name if o.priority else "",
@@ -182,7 +197,7 @@ def order_list(ctx: Ctx = Depends(login_required)):
                         C("Servis durumu"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("İlçe"), C("Personel"), C("Planlama", "planlama"),
                         C("Servis merkezi"), C("Servis kayıt açıklama"), C("Servis yapılanlar"), C("Servis türü"), C("Öncelik"), C("Marka"),
                         C("Bitiş tarihi", "bitis")],
-                  pinned=pinned,
+                  pinned=pinned, status_choices=status_choices(ctx),
                   filters=[("durum", "Servis durumu", opts("durum", "servis_durumu")),
                            ("personel", "Personel", [(NONE, "Atanmamış")] + opts("personel", "staff")), ("tur", "Servis türü", opts("tur", "servis_turu")),
                            ("kategori", "Ürün kategorisi", [(NONE, "Belirtilmemiş")] + opts("kategori", "cihaz"))])
@@ -197,14 +212,14 @@ def _own_list(ctx, stmt, view):
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no, "model": Machine.model,
                                       "musteri": Customer.name, "planlama": ServiceOrder.appt_start, "bitis": ServiceOrder.closed_at}, "-no",
                   [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no, *LOCATION_SEARCH], db=ctx.db)
-    rows = [R([link(order_no(o), f"/ssh/servis/{o.id}"), calisma.badge(calisma.sessions(ctx.db, o.id)), status_badge(o), Names(u.full_name for u in o.team if u.id != ctx.user.id), o.customer.name,
+    rows = [R([link(order_no(o), f"/ssh/servis/{o.id}"), calisma.badge(calisma.sessions(ctx.db, o.id)), status_cell(ctx, o), Names(u.full_name for u in o.team if u.id != ctx.user.id), o.customer.name,
                o.location.name if o.location else "", o.location.city if o.location else "", o.machine.model, o.machine.serial_no,
                fmt_local(o.appt_start) if o.appt_start else "", {"text": o.complaint, "clip": True}, fmt_dt(o.created_at),
                fmt_dt(o.closed_at) if o.closed_at else ""], hit=_hit(lst.search, o, _place(o)[:2], [("İlçe", o.location.district if o.location else "")]))
             for o in lst.items]
     return render(ctx, "list.html", title="Bana Atanan İşler", crumb="SSH – Teknik Servis", lst=lst, rows=rows, date_filter=True, tab_active=view,
                   tabs=[(t, f"/ssh/servis?gorunum={k}", k) for k, t in (("acik", "Açık İşler"), ("kapali", "Kapalı İşler"), ("tumu", "Tümü"))],
-                  keep={"gorunum": view}, search_ph="Seri no, model, müşteri, konum, açıklama", empty="Size atanmış iş yok.",
+                  status_choices=status_choices(ctx), keep={"gorunum": view}, search_ph="Seri no, model, müşteri, konum, açıklama", empty="Size atanmış iş yok.",
                   cols=[C("Kayıt no", "no"), C("Çalışma"), C("Servis durumu"), C("Birlikte"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("Model", "model"),
                         C("Seri no", "seri"), C("Planlama", "planlama"), C("Servis kayıt açıklama"), C("Kayıt tarihi", "tarih"), C("Bitiş tarihi", "bitis")])
 
@@ -660,6 +675,30 @@ async def order_save(oid: int, ctx: Ctx = Depends(login_required)):
         return redirect(url, ctx.request, str(e), "error")
     db.commit()
     return redirect(url, ctx.request, "İş emri kaydedildi.")
+
+
+@router.post("/ssh/servis/{oid}/durum")
+async def order_status(oid: int, ctx: Ctx = Depends(login_required)):
+    """Listeden durum değiştirme. Kurallar iş içindekiyle aynıdır; hiçbir durum iş emrini kapatmaz, kapatma ayrı işlemdir."""
+    ctx.require("srv.servis", "duzenle")
+    form = await read_form(ctx)
+    db = ctx.db
+    try:
+        o = _open_order(db, oid, form.get("version") or "")
+        before = _state(o)
+        o.status_id = pick(db, "servis_durumu", form.get("status_id"), "Servis durumu", True, o.status_id)
+        _audit_change(ctx, o, before)
+    except UserError as e:
+        db.rollback()
+        o = db.get(ServiceOrder, oid)  # liste, başkasının yaptığı değişikliği göstersin
+        return JSONResponse({"hata": str(e), **({"is": _status_out(o)} if o else {})}, status_code=400)
+    out = _status_out(o)
+    db.commit()
+    return {"is": out}
+
+
+def _status_out(o):
+    return {"no": order_no(o), "version": o.version, "id": o.status_id, "ad": o.status.name, "renk": o.status.color, "kapali": o.closed_at is not None}
 
 
 def _checklist(db, o):

@@ -442,6 +442,16 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
   window.addEventListener("pageshow", refresh);
 })();
 
+// Kısa bilgi kutusu; undo verilirse "Geri al" düğmesi çıkar
+window.toast = (text, undo) => {
+  document.querySelectorAll(".toast").forEach(t => t.remove());
+  const t = document.createElement("div");
+  t.className = "toast"; t.setAttribute("role", "status"); t.textContent = text + " ";
+  if (undo) { const b = document.createElement("button"); b.type = "button"; b.className = "btn btn-sm"; b.textContent = "Geri al"; b.onclick = () => { t.remove(); undo(); }; t.append(b); }
+  document.body.append(t);
+  setTimeout(() => t.remove(), 9000);
+};
+
 // ---- Sütun filtreleri ve sayfalama
 // Liste sayfalarında (table[data-list]) filtre sunucuda, listenin tamamına uygulanır. Diğer tablolarda ekrandaki satırlara uygulanır.
 (function () {
@@ -531,6 +541,55 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
     if (e.target.closest("a, button, input, select, form") || String(getSelection())) return;
     const td = cutCell(e);
     if (td) { const box = open(td, td.dataset.label || "Tam metin"); box.append(el("div", "pop-text", fullText(td))); place(box, td); }
+  });
+
+  // --- Servis Listesi: durum etiketine tıklayınca durum değişir; sayfa yenilenmez, yer ve filtreler korunur
+  const src = document.getElementById("durumlar"), choices = src ? JSON.parse(src.dataset.choices) : [];
+  const showStatus = (b, o) => {
+    b.dataset.version = o.version; b.dataset.status = o.id; b.textContent = o.ad;
+    b.className = "badge b-" + o.renk + " status-pick";
+    if (o.kapali) { const s = el("span", "badge b-" + o.renk, o.ad); b.replaceWith(s); }
+  };
+  const saveStatus = async (b, id, undoing) => {
+    if (b.disabled) return;
+    const old = b.dataset.status, body = new FormData();
+    body.append("status_id", id); body.append("version", b.dataset.version);
+    b.disabled = true;
+    try {
+      const r = await fetch("/ssh/servis/" + b.dataset.id + "/durum", { method: "POST", body, headers: { "X-CSRF-Token": document.body.dataset.csrf || "", Accept: "application/json" } });
+      const j = await r.json();
+      if (j.is) showStatus(b, j.is);
+      if (!r.ok) throw new Error(j.hata);
+      toast(j.is.no + " durumu " + (undoing ? "geri alındı: " : "değişti: ") + j.is.ad + ".",
+        !undoing && choices.some(c => String(c[0]) === old) ? () => saveStatus(b, old, true) : null);
+    } catch (e) {
+      toast("Durum değişmedi. " + (e.message && !/fetch|JSON|load failed/i.test(e.message) ? e.message : "Sunucuya ulaşılamadı veya oturum kapandı. Sayfayı yenileyip tekrar deneyin."));
+    }
+    b.disabled = false;
+    if (b.isConnected) b.focus({ preventScroll: true });
+  };
+  const askStatus = (b, id, name) => {  // işin bittiğini söyleyen (yeşil) durumlar onay ister
+    const box = open(b, "Durum: " + name), acts = el("div", "pop-acts"), ok = el("button", "btn btn-sm btn-primary", "Evet, değiştir"), no = el("button", "btn btn-sm btn-ghost", "Vazgeç");
+    ok.type = no.type = "button";
+    ok.addEventListener("click", () => { close(); saveStatus(b, id); });
+    no.addEventListener("click", () => { close(); b.focus(); });
+    acts.append(ok, no);
+    box.append(el("p", "", "Bu durum işin bittiğini gösterir, emin misiniz? İş emri açık kalır; kapatmak için işi açıp \"İş emrini kapat\" düğmesini kullanın."), acts);
+    place(box, b); ok.focus();
+  };
+  document.addEventListener("click", e => {
+    const b = e.target.closest("button.status-pick");
+    if (!b || !choices.length) return;
+    const box = open(b, "Servis durumu"), list = el("div", "pop-list status-list");
+    choices.forEach(([id, name, color]) => {
+      const on = String(id) === b.dataset.status, x = el("button", "pop-col" + (on ? " on" : ""));
+      x.type = "button"; x.append(el("span", "badge b-" + color, name));
+      if (on) { x.setAttribute("aria-current", "true"); x.append(el("small", "muted", " şu anki")); }
+      x.addEventListener("click", () => { close(); if (!on) color === "green" ? askStatus(b, id, name) : saveStatus(b, id); });
+      list.append(x);
+    });
+    box.append(list); place(box, b);
+    (list.querySelector(".on") || list.firstChild).focus();
   });
 
   // --- liste sayfaları

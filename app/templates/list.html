@@ -35,5 +35,6 @@
 </form>
 {% if pinned %}<div class="filter-bar">{% for k, v, label, text in pinned %}<a class="chip" href="{{ lst.url(**{k: none, 'sayfa': none}) }}" title="Bu filtreyi kaldır"><b>{{ label }}:</b> {{ text }} <span aria-hidden="true">✕</span></a>{% endfor %}</div>{% endif %}
 {% endif %}
+{% if status_choices %}<div hidden id="durumlar" data-choices='{{ status_choices|tojson }}'></div>{% endif %}
 {{ m.table(lst, cols, rows, empty or "Kayıt bulunamadı.") }}
 {% endblock %}

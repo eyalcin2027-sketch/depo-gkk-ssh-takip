@@ -6,14 +6,7 @@
   let d = null;  // {el, ghost, x, y, on, timer, over, id}
   let noClick = 0, busy = false;
 
-  const toast = (text, undo) => {
-    document.querySelectorAll(".toast").forEach(t => t.remove());
-    const t = document.createElement("div");
-    t.className = "toast"; t.setAttribute("role", "status"); t.textContent = text + " ";
-    if (undo) { const b = document.createElement("button"); b.type = "button"; b.className = "btn btn-sm"; b.textContent = "Geri al"; b.onclick = () => { t.remove(); undo(); }; t.append(b); }
-    document.body.append(t);
-    setTimeout(() => t.remove(), 9000);
-  };
+  const toast = window.toast;  // app.js
   const mark = day => day && day.classList.toggle("none", !day.querySelector(".cal-ev"));
   const put = (el, to, at) => {
     const from = el.closest("[data-day]");

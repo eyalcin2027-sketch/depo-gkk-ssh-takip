@@ -91,11 +91,13 @@ def test_yalniz_kendi_isleri_her_yerde(w):
     for oid in (S["other"], S["free"]):
         for page in ("", "/form", "/form.pdf", "/imza"):
             assert u.c.get(f"/ssh/servis/{oid}{page}").status_code == 403, page
-        for act in ("calisma", "kaydet", "satir", "satir/1/kaldir", "dosya", "imza", "kontrol", "form/kosullar", "hazir", "kapat", "ac"):
+        for act in ("calisma", "kaydet", "durum", "satir", "satir/1/kaldir", "dosya", "imza", "kontrol", "form/kosullar", "hazir", "kapat", "ac"):
             assert u.post(f"/ssh/servis/{oid}/{act}").status_code == 403, act
     assert u.c.get(f"/dosya/{S['f_other']}").status_code == 403 and u.c.get(f"/dosya/{S['f_mine']}").status_code == 200
     for page in ("", "/form", "/form.pdf", "/imza"):
         assert u.c.get(f"/ssh/servis/{S['mine']}{page}").status_code == 200, page
+    # düzenleme yetkisi olmayan personel kendi işinin durumunu da listeden değiştiremez
+    assert "status-pick" not in u.c.get("/ssh/servis").text and u.post(f"/ssh/servis/{S['mine']}/durum").status_code == 403
 
 
 def test_baska_hicbir_sayfa_acilmaz(w):

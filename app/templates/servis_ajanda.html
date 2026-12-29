@@ -16,4 +16,4 @@
 {% for e in days.get(g, []) %}{{ ev(e) }}{% endfor %}</div>{% endfor %}</div>{% endfor %}</div>
 {% if not days %}<p class="muted" data-no-appt>Bu ay için randevu yok.</p>{% endif %}
 {% endblock %}
-{% block scripts %}{% if can_move %}<script src="/static/ajanda.js?v=2"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if can_move %}<script src="/static/ajanda.js?v=3"></script>{% endif %}{% endblock %}
