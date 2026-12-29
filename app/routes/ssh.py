@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from ..files import attach_pending, attach_photos
 from ..models import (Customer, MaterialShipment, MaterialShipmentItem, SshHandover, SshReceipt, SshShipment,
                       StoredFile, User, utcnow)
-from ..models_servis import Machine, ServiceOrder
+from ..models_servis import LOCATION_SEARCH, CustomerLocation, Machine, ServiceOrder
 from ..security import Ctx, Forbidden, login_required
 from ..services.fabrika import expected_orders, factory_items
 from ..utils import UserError, clean, fmt_date, fmt_num, get_setting, parse_date, rec_no, today_local
@@ -92,17 +92,17 @@ def _expected_by_serial(db, serial, customer_id):
 def expected_list(ctx: Ctx = Depends(login_required)):
     ctx.require("gelen.ssh")
     db = ctx.db
-    stmt = date_range(ctx.request, expected_orders(db), ServiceOrder.created_at, utc=True)
+    stmt = date_range(ctx.request, expected_orders(db).outerjoin(CustomerLocation, ServiceOrder.location_id == CustomerLocation.id), ServiceOrder.created_at, utc=True)
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no,
                                       "musteri": Customer.name}, "-no",
-                  [Machine.serial_no, Machine.model, Machine.stock_code, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no], db=db)
+                  [Machine.serial_no, Machine.model, Machine.stock_code, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no, *LOCATION_SEARCH], db=db)
     can, see = ctx.can("gelen.ssh", "olustur"), ctx.can("srv.servis")
     rows = [R([link(order_no(o), f"/ssh/servis/{o.id}") if see else order_no(o), fmt_date(o.created_at), o.customer.name,
                o.location.name if o.location else "", o.machine.stock_code, o.machine.model, o.machine.serial_no,
                {"text": o.complaint, "clip": True}, o.staff_names,
                link("Teslim al", f"/gelen/ssh/yeni?is_emri={o.id}") if can else ""]) for o in lst.items]
     return render(ctx, "list.html", title="Kabul Edilecek SSH Ürünleri", crumb="SSH / Gelen", tabs=IN_TABS, tab_active="bekleyen",
-                  lst=lst, rows=rows, date_filter=True, search_ph="Seri no, model, müşteri, açıklama",
+                  lst=lst, rows=rows, date_filter=True, search_ph="Seri no, model, müşteri, konum, açıklama",
                   intro="Teknik servisin \"Fabrikaya Gönderilecek\" durumundaki iş emirleri buraya kendiliğinden düşer. "
                         "Ürün gelince Teslim al ile kabul edin; kabul o iş emrine bağlanır.",
                   empty="Fabrikaya gelmesi beklenen ürün yok.",

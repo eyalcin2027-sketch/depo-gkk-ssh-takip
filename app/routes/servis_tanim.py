@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..files import attach_pending
 from ..models import Customer, User
-from ..models_servis import (Accessory, ChecklistQuestion, CustomerLocation, ExchangeRate, Fault, Labor, Machine,
+from ..models_servis import (LOCATION_SEARCH, Accessory, ChecklistQuestion, CustomerLocation, ExchangeRate, Fault, Labor, Machine,
                              News, PartDiagram, ServiceDef, ServiceDocument, ServiceOrder, ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
 from ..utils import UserError, clean, fmt_date, fmt_money, fmt_num, get_setting, parse_date, parse_decimal, rec_no
@@ -296,6 +296,9 @@ def table_list(slug: str, ctx: Ctx = Depends(login_required)):
             stmt = stmt.where(M.customer_id == int(q["musteri"]))
         stmt = stmt.outerjoin(Customer, M.customer_id == Customer.id)
         search.append(Customer.name)
+        if M is Machine:
+            stmt = stmt.outerjoin(CustomerLocation, M.location_id == CustomerLocation.id)
+            search += LOCATION_SEARCH
     date_col = getattr(M, DATE_FIELD[M]) if M in DATE_FIELD else None
     if date_col is not None:
         from datetime import timedelta

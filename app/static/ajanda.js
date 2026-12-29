@@ -103,5 +103,8 @@
 
   const s = document.querySelector("[data-free-search]");
   const fold = t => t.replace(/[İIı]/g, "i").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  if (s) s.addEventListener("input", () => free.querySelectorAll(".cal-ev").forEach(x => { x.hidden = !fold(x.textContent).includes(fold(s.value.trim())); }));
+  if (s) s.addEventListener("input", () => {
+    const words = fold(s.value).split(/\s+/).filter(Boolean);
+    free.querySelectorAll(".cal-ev").forEach(x => { const t = fold(x.textContent + " " + (x.dataset.ara || "")); x.hidden = !words.every(w => t.includes(w)); });
+  });
 })();

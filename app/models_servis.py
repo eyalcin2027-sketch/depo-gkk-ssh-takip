@@ -237,6 +237,10 @@ class OrderTerms(TimestampMixin, Base):
     items_json: Mapped[str] = mapped_column(Text, default="[]")  # [{"id": koşul no, "name": başlık, "note": metin}]
 
 
+# İş listelerindeki arama kutusunun baktığı konum sütunları (sorguya outerjoin ile eklenir)
+LOCATION_SEARCH = [CustomerLocation.name, CustomerLocation.city, CustomerLocation.district]
+
+
 class OrderShare(TimestampMixin, Base):
     """Servis formundaki resim ve video bağlantılarının anahtarı. Anahtar değişince eski bağlantılar müşteride açılmaz."""
     __tablename__ = "srv_order_shares"

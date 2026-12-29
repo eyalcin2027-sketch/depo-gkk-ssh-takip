@@ -18,7 +18,7 @@ from sqlalchemy import func, or_, select, true
 from ..db import text_has
 from ..files import attach_pending, attach_photos, photos_of, store_bytes
 from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
-from ..models_servis import (COST_KINDS as COST, Accessory, CustomerLocation, new_status, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, OrderShare, OrderTerms, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, 
+from ..models_servis import (COST_KINDS as COST, LOCATION_SEARCH, Accessory, CustomerLocation, new_status, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, OrderShare, OrderTerms, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, 
                              ServiceRegion, Vehicle, WorkSession, assigned_to, set_staff, unassigned)
 from ..security import Ctx, Forbidden, login_required
 from ..utils import (D, Names, UserError, clean, fold, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
@@ -115,7 +115,8 @@ def order_list(ctx: Ctx = Depends(login_required)):
     ctx.require("srv.servis")
     q = ctx.request.query_params
     stmt = (select(ServiceOrder).join(Machine, ServiceOrder.machine_id == Machine.id)
-            .join(Customer, ServiceOrder.customer_id == Customer.id))
+            .join(Customer, ServiceOrder.customer_id == Customer.id)
+            .outerjoin(CustomerLocation, ServiceOrder.location_id == CustomerLocation.id))
     view = q.get("gorunum") or "acik"
     if ctx.own_only:
         return _own_list(ctx, stmt.where(assigned_to(ctx.user.id)), view)
@@ -151,7 +152,7 @@ def order_list(ctx: Ctx = Depends(login_required)):
     stmt = date_range(ctx.request, stmt, ServiceOrder.created_at, utc=True)
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no, "model": Machine.model,
                                       "musteri": Customer.name, "planlama": ServiceOrder.appt_start, "bitis": ServiceOrder.closed_at}, "-no",
-                  [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.done_text, ServiceOrder.ext_no], db=ctx.db)
+                  [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.done_text, ServiceOrder.ext_no, *LOCATION_SEARCH], db=ctx.db)
 
     def opts(key, ref):  # pasif veya SSH personeli olmayan bir kayıtla süzülmüşse o da seçili görünsün
         return options(ctx.db, ref, int(q[key]) if (q.get(key) or "").isdecimal() else None)
@@ -166,7 +167,7 @@ def order_list(ctx: Ctx = Depends(login_required)):
     actions = [("İş emri oluştur", "/ssh/servis/yeni", "btn-primary")] if ctx.can("srv.servis", "olustur") else []
     actions += excel_action(ctx, "servisler")
     return render(ctx, "list.html", title="Servis Listesi", crumb="SSH – Teknik Servis", tabs=tabs, tab_active=view, lst=lst,
-                  rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, model, müşteri, açıklama", keep={"gorunum": view},
+                  rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, model, müşteri, konum, açıklama", keep={"gorunum": view},
                   cols=[C("Tutar", num=True), C("Kayıt no", "no"), C("Kayıt tarihi", "tarih"), C("Seri no", "seri"), C("Ürün kategori"), C("Model", "model"),
                         C("Servis durumu"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("İlçe"), C("Personel"), C("Planlama", "planlama"),
                         C("Servis merkezi"), C("Servis kayıt açıklama"), C("Servis yapılanlar"), C("Servis türü"), C("Öncelik"), C("Marka"),
@@ -185,14 +186,14 @@ def _own_list(ctx, stmt, view):
     stmt = date_range(ctx.request, stmt, ServiceOrder.created_at, utc=True)
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no, "model": Machine.model,
                                       "musteri": Customer.name, "planlama": ServiceOrder.appt_start, "bitis": ServiceOrder.closed_at}, "-no",
-                  [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no], db=ctx.db)
+                  [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no, *LOCATION_SEARCH], db=ctx.db)
     rows = [R([link(order_no(o), f"/ssh/servis/{o.id}"), calisma.badge(calisma.sessions(ctx.db, o.id)), status_badge(o), Names(u.full_name for u in o.team if u.id != ctx.user.id), o.customer.name,
                o.location.name if o.location else "", o.location.city if o.location else "", o.machine.model, o.machine.serial_no,
                fmt_local(o.appt_start) if o.appt_start else "", {"text": o.complaint, "clip": True}, fmt_dt(o.created_at),
                fmt_dt(o.closed_at) if o.closed_at else ""]) for o in lst.items]
     return render(ctx, "list.html", title="Bana Atanan İşler", crumb="SSH – Teknik Servis", lst=lst, rows=rows, date_filter=True, tab_active=view,
                   tabs=[(t, f"/ssh/servis?gorunum={k}", k) for k, t in (("acik", "Açık İşler"), ("kapali", "Kapalı İşler"), ("tumu", "Tümü"))],
-                  keep={"gorunum": view}, search_ph="Seri no, model, müşteri, açıklama", empty="Size atanmış iş yok.",
+                  keep={"gorunum": view}, search_ph="Seri no, model, müşteri, konum, açıklama", empty="Size atanmış iş yok.",
                   cols=[C("Kayıt no", "no"), C("Çalışma"), C("Servis durumu"), C("Birlikte"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("Model", "model"),
                         C("Seri no", "seri"), C("Planlama", "planlama"), C("Servis kayıt açıklama"), C("Kayıt tarihi", "tarih"), C("Bitiş tarihi", "bitis")])
 
@@ -240,7 +241,7 @@ def _find_machines(db, text):
     words = (text or "").split()[:8]
     for word in words:
         stmt = stmt.where(or_(*[text_has(c, word) for c in (Machine.serial_no, Machine.serial_no2, Machine.model, Machine.stock_code, Customer.name,
-                                                            CustomerLocation.name, CustomerLocation.city)]))
+                                                            *LOCATION_SEARCH)]))
     n = db.execute(select(func.count()).select_from(stmt.subquery())).scalar()
     found = db.execute(stmt.order_by(Machine.id.desc()).limit(limit)).scalars().all()
     if words:  # seri numarası tam tutan ürün en üstte
@@ -956,12 +957,19 @@ def board(ctx: Ctx = Depends(login_required)):
     region = ctx.request.query_params.get("servis") or ""
     if region.isdecimal():
         stmt = stmt.where(ServiceOrder.region_id == int(region))
+    words = (ctx.request.query_params.get("q") or "").split()[:8]
+    if words:
+        stmt = (stmt.join(Machine, ServiceOrder.machine_id == Machine.id).join(Customer, ServiceOrder.customer_id == Customer.id)
+                .outerjoin(CustomerLocation, ServiceOrder.location_id == CustomerLocation.id))
+        for word in words:
+            stmt = stmt.where(or_(*[text_has(c, word) for c in (Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no,
+                                                                *LOCATION_SEARCH)]))
     orders = db.execute(stmt).scalars().all()
     staff = db.execute(select(User).where(User.is_ssh_staff.is_(True), User.is_active.is_(True)).order_by(User.full_name)).scalars().all()
     known = {u.id for u in staff}
     extra = {u.id: u for o in orders for u in o.team if u.id not in known}  # ayrılan personelin açık işleri
     cols = [(None, "Atanmamış işler")] + [(u.id, u.full_name) for u in staff + list(extra.values())]
-    return render(ctx, "servis_atama.html", title="Personel Atama", regions=options(db, "region"), region=region,
+    return render(ctx, "servis_atama.html", title="Personel Atama", search=" ".join(words), regions=options(db, "region"), region=region,
                   columns=[(sid, name, [o for o in orders if sid in ([u.id for u in o.team] or [None])]) for sid, name in cols], order_no=order_no,
                   status_badge=status_badge, fmt_local=fmt_local, staff=[(u.id, u.full_name) for u in staff], can_staff=_can_staff(ctx),
                   others=[(u.id, u.full_name) for u in _not_staff(ctx)] if _can_staff(ctx) else [], can_new=ctx.can("kullanicilar", "olustur"),
@@ -1025,7 +1033,9 @@ async def assign(ctx: Ctx = Depends(login_required)):
     form = await read_form(ctx)
     db = ctx.db
     region = form.get("servis") or ""
-    url = "/ssh/atama" + (f"?servis={region}" if region.isdecimal() else "")
+    keep = {"servis": region if region.isdecimal() else "", "q": clean(form.get("q"), 200)}
+    keep = urlencode({k: v for k, v in keep.items() if v})
+    url = "/ssh/atama" + (f"?{keep}" if keep else "")
     ids = list(dict.fromkeys(int(x) for x in form.getlist("is") if x.isdecimal()))  # birlikte yapılan iş birden çok sütunda işaretlenebilir
     try:
         if not ids:
@@ -1116,7 +1126,8 @@ def agenda(ctx: Ctx = Depends(login_required)):
             if (q.get(key) or "").isdecimal():
                 rest = rest.where(cond(int(q[key])))
         free_total = db.execute(select(func.count()).select_from(rest.subquery())).scalar()
-        free = [card(o) | {"s": f"{o.machine.model} · {o.staff_names or 'Atanmamış'}"}
+        free = [card(o) | {"s": " · ".join(x for x in (o.location.name if o.location else "", o.machine.model, o.staff_names or "Atanmamış") if x),
+                           "ara": f"{o.machine.serial_no} {o.location.city} {o.location.district}" if o.location else o.machine.serial_no}
                 for o in db.execute(rest.order_by(ServiceOrder.id.desc()).limit(300)).scalars()]
     prev, nxt = (first - timedelta(days=1)).strftime("%Y-%m"), (first + timedelta(days=32)).strftime("%Y-%m")
     return render(ctx, "servis_ajanda.html", title="Ajanda", weeks=weeks, days=days, first=first, today=today, prev=prev, nxt=nxt,

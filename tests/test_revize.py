@@ -12,7 +12,7 @@ from openpyxl import load_workbook
 from tests.test_senaryolar import O, Web, db, one, q  # ortam değişkenlerini de ayarlar
 from tests.test_servis import add, d, order
 from app.models import AuditLog, Customer, StoredFile, User
-from app.models_servis import Machine, ServiceDef, ServiceOrder
+from app.models_servis import CustomerLocation, Machine, ServiceDef, ServiceOrder
 from app.permissions import PAGES
 from app.routes.servis_tanim import TABLES
 
@@ -336,3 +336,24 @@ def test_formdaki_resim_ve_video_baglantilari(w):
         _setting(w, "musteri_baglantilari", False)
         _setting(w, "site_adresi", "")
     assert anon.c.get(fresh).url.path == "/giris"
+
+
+def test_aramada_konum(w):
+    a = _customer(w)
+    add(w, "lokasyonlar", customer_id=a, name="Ayhanlar Platform", city="DİYARBAKIR", district="Kayapınar")
+    loc = one(CustomerLocation, CustomerLocation.name == "Ayhanlar Platform").id
+    add(w, "musteri-urunleri", serial_no="KONUM-1", customer_id=a, location_id=loc, model="24V210Ah")
+    oid = _new_order(w, "KONUM-1")
+    _new_order(w, "KONUM-2")
+    assert order(oid).location_id == loc
+    for term in ("Ayhanlar Platform", "AYHANLAR", "diyarbakır", "kayapinar", "konum-1 ayhanlar"):  # Türkçe harf farkı aramayı bozmaz
+        for url in ("/ssh/servis?gorunum=acik&q=", "/ssh/atama?q=", "/ssh/servis/yeni?parca=1&ara=", "/ssh/t/musteri-urunleri?q="):
+            page = w.c.get(url + quote(term)).text
+            assert "KONUM-1" in page and "KONUM-2" not in page, (url, term)
+    assert "KONUM-2" in w.c.get("/ssh/servis?q=KONUM").text  # konumu olmayan iş listeden düşmez
+    assert "KONUM-1 DİYARBAKIR Kayapınar" in w.c.get("/ssh/ajanda").text
+    w.post(f"/ssh/servis/{oid}/kaydet", data={"sekme": "detay", "version": order(oid).version, "type_id": order(oid).type_id,
+                                              "status_id": d("servis_durumu", "Fabrikaya Gönderilecek")})
+    assert "KONUM-1" in w.c.get("/gelen/ssh/bekleyen?q=ayhanlar").text and "KONUM-1" not in w.c.get("/gelen/ssh/bekleyen?q=izmir").text
+    r = w.post("/ssh/atama", data={"q": "ayhanlar", "servis": ""})
+    assert "Önce atanacak" in r.text and "q=ayhanlar" in str(r.url)

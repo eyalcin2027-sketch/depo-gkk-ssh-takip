@@ -7,7 +7,7 @@
 <form method="get" class="panel form" style="max-width:none" data-machine-search>
   {% if values.get('urun') %}<div class="alert a-warning">Müşteri ürünü bulunamadı. Listeden seçin.</div>{% endif %}
   <label class="field"><span class="lbl">İş emri açılacak ürünü arayın</span>
-    <span class="search-line"><input type="search" name="ara" value="{{ ara }}" placeholder="Seri no, model, müşteri, konum veya stok kodu" autocomplete="off" autofocus>
+    <span class="search-line"><input type="search" name="ara" value="{{ ara }}" placeholder="Seri no, model, müşteri, konum, şehir veya stok kodu" autocomplete="off" autofocus>
     <button class="btn btn-primary">Ara</button></span>
     <small class="help">Birden fazla kelime yazabilirsiniz, ör. "eskapet 24V". Ürün çıkmazsa önce Müşteri Ürünleri sayfasından ekleyin.</small></label>
   <div data-results aria-live="polite">{% include "_servis_urun_sonuc.html" %}</div>
