@@ -10,6 +10,7 @@ from sqlalchemy import select
 from ..files import full_path, photos_of
 from ..models_servis import COST_KINDS, FIELDCO_AMOUNT, OrderShare, OrderTerms, ServiceDef, StaffSignature
 from . import calisma
+from . import garanti
 from ..utils import D, UserError, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, rec_no, to_local
 
 FONTS = Path(__file__).resolve().parent.parent / "fonts"
@@ -73,7 +74,7 @@ def build(db, o, with_price=True):
                        ("Toplam / Total", fmt_money(net, cur)), (f"KDV / VAT (%{fmt_num(rate)})", fmt_money(vat, cur)),
                        ("Genel toplam / Grand total", fmt_money(net + vat, cur))])
     day = to_local(o.created_at).date()
-    warranty = "" if not mac.warranty_end else "Garanti kapsamında" if mac.warranty_end >= day else "Garanti süresi dolmuş"
+    warranty = garanti.status(mac, day)
     files = photos_of(db, "srv_order", o.id, None)
     # Ekranda atılan son imza; yoksa Fieldco'dan aktarılan imza
     drawn = [f for f in files if f.purpose == "musteri_imza"]

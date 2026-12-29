@@ -17,7 +17,7 @@
 <div class="panel"><h2 style="margin-top:0">Depo kabulü {{ rec_no("SSH", receipt.id) }}</h2>
 {{ m.dl([("Müşteri", receipt.customer.name), ("Ürün / model", receipt.product_name), ("Seri no", receipt.serial_no), ("Ürün kodu", receipt.product_code),
          ("Geliş tarihi", receipt.arrival_date|d), ("Gönderen", receipt.sender), ("Teslim alan", receipt.receiver.full_name),
-         ("Garanti bitiş", machine.warranty_end|d if machine and machine.warranty_end else None)]) }}
+         ("Hücre garantisi bitiş", machine.warranty_end|d if machine and machine.warranty_end else None), ("Elektronik garantisi bitiş", machine.elec_warranty_end|d if machine and machine.elec_warranty_end else None)]) }}
 {{ m.photo_gallery(photos(ctx, "ssh_receipt", receipt.id), "Depo kabulünde çekilen fotoğraflar") }}
 <p><a href="/ssh/kayit/{{ receipt.id }}">Kabul kaydını aç</a></p>
 {% if machine and machine.customer_id != receipt.customer_id %}<div class="alert a-warning">Bu seri numarası Müşteri Ürünleri'nde {{ machine.customer.name }} adına kayıtlı. İş emri, kabuldeki müşteriyle açılır.</div>{% endif %}
@@ -29,7 +29,7 @@
 {{ m.dl([("Seri no", machine.serial_no), ("Model", machine.model), ("Ürün kategori", machine.device.name if machine.device else None),
          ("Marka", machine.brand.name if machine.brand else None), ("Müşteri", machine.customer.name),
          ("Konum", machine.location.name if machine.location else None),
-         ("Garanti bitiş", machine.warranty_end|d if machine.warranty_end else None), ("Stok kodu", machine.stock_code or None)]) }}
+         ("Hücre garantisi bitiş", machine.warranty_end|d if machine.warranty_end else None), ("Elektronik garantisi bitiş", machine.elec_warranty_end|d if machine.elec_warranty_end else None), ("Stok kodu", machine.stock_code or None)]) }}
 <p><a href="/ssh/servis/yeni">Başka ürün seç</a></p>
 </div>
 {% endif %}

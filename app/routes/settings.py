@@ -46,6 +46,8 @@ async def settings_save(ctx: Ctx = Depends(login_required)):
         val = val.strip().rstrip("/")
         if val and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", val):
             return redirect("/ayarlar", ctx.request, "Site adresi http:// veya https:// ile başlamalı ve yalnızca adresi içermelidir.", "error")
+    if key in ("garanti_hucre_yil", "garanti_elektronik_yil") and not (0 <= val <= 30):
+        return redirect("/ayarlar", ctx.request, "Garanti süresi 0 ile 30 yıl arasında olmalıdır.", "error")
     if key == "urun_ayni_ad_farkli_kod" and val not in ("uyar", "hata"):
         return redirect("/ayarlar", ctx.request, "Değer \"uyar\" veya \"hata\" olmalıdır.", "error")
     if key == "urun_excel_kodsuz_satir" and val not in ("hata", "atla"):

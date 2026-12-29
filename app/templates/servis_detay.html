@@ -51,7 +51,7 @@
 {% if tab == 'detay' %}
 <div class="panel">{{ m.dl(([("Aktarılan servis no", o.ext_no)] if o.ext_no else []) + [("Kayıt tarihi", o.created_at|dt), ("Oluşturan", o.creator.full_name), ("Personel", o.staff_names or None),
   ("Randevu", fmt_local(o.appt_start) if o.appt_start else None), ("Bitiş tarihi", o.closed_at|dt if o.closed_at else None),
-  ("Kapatan", o.closer.full_name if o.closer else None), ("Garanti bitiş", o.machine.warranty_end|d if o.machine.warranty_end else None),
+  ("Kapatan", o.closer.full_name if o.closer else None), ("Hücre garantisi bitiş", o.machine.warranty_end|d if o.machine.warranty_end else None), ("Elektronik garantisi bitiş", o.machine.elec_warranty_end|d if o.machine.elec_warranty_end else None),
   ("Ücretli toplam", total or None), ("Bu ürünün diğer servis kayıtları", link(other ~ " kayıt", "/ssh/servis?gorunum=tumu&q=" ~ (o.machine.serial_no|urlencode)) if other else None)]) }}</div>
 <form method="post" action="/ssh/servis/{{ o.id }}/kaydet" class="panel form">{{ save('detay') }}
   <div class="grid grid-2">

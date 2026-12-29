@@ -13,6 +13,7 @@ from ..models import Customer, User
 from ..models_servis import (LOCATION_SEARCH, Accessory, ChecklistQuestion, CustomerLocation, ExchangeRate, Fault, Labor, Machine,
                              News, PartDiagram, ServiceDef, ServiceDocument, ServiceOrder, ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
+from ..services import garanti
 from ..utils import UserError, clean, fmt_date, fmt_money, fmt_num, get_setting, parse_date, parse_decimal, rec_no
 from ..web import C, Listing, R, badge, link, redirect, render
 from .common import get_or_404, read_form
@@ -352,7 +353,7 @@ def _form(ctx, slug, cfg, obj, token, values=None, error=None):
         fields.append(f | {"value": val, "options": opts, "file": obj.file if obj is not None and f["kind"] == "file" else None})
     active = values.get("is_active") == "1" if values is not None else (obj is None or obj.is_active)
     return render(ctx, "servis_form.html", title=(f"{cfg['one']} düzenle" if obj is not None else f"Yeni {cfg['one'].lower()}"),
-                  cfg=cfg, slug=slug, oid=obj.id if obj is not None else None, fields=fields, active=active, token=token, error=error)
+                  warranty_years=garanti.years(ctx.db) if obj is None and cfg["model"] is Machine else None, cfg=cfg, slug=slug, oid=obj.id if obj is not None else None, fields=fields, active=active, token=token, error=error)
 
 
 def _today():
@@ -423,6 +424,8 @@ async def table_save(slug: str, oid: str, ctx: Ctx = Depends(login_required)):
             if f not in files:
                 setattr(obj, f["name"], parse_field(db, f, form, obj))
         obj.is_active = creating or form.get("is_active") == "1"
+        if creating and M is Machine:
+            garanti.fill(db, obj)
         _check(db, obj, before)
         if creating:
             db.add(obj)

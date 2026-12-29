@@ -377,3 +377,64 @@ def test_aramanin_gectigi_yer(w):
     page = w.c.get("/ssh/servis?q=murat&s3=M4515").text
     assert "M4515" in page and "M3849" not in page
     assert "<mark>Not</mark>" in w.c.get("/ssh/atama?q=not listesi".replace(" ", "+")).text
+
+
+def _machine(serial):
+    return one(Machine, Machine.serial_no == serial)
+
+
+def _warranty(serial):
+    m = _machine(serial)
+    return [x and x.isoformat() for x in (m.warranty_start, m.warranty_end, m.elec_warranty_start, m.elec_warranty_end)]
+
+
+def test_garanti_bitisi_hesaplanir(w):
+    c = _customer(w)
+
+    def new(serial, **data):
+        add(w, "musteri-urunleri", serial_no=serial, customer_id=c, model="48V", **data)
+        return _warranty(serial)
+    assert "hücre 3 yıl, elektronik 5 yıl" in w.c.get("/ssh/t/musteri-urunleri/yeni").text
+    assert new("GR-1", warranty_start="2022-01-06") == ["2022-01-06", "2025-01-06", "2022-01-06", "2027-01-06"]
+    assert new("GR-2", warranty_start="2024-02-29") == ["2024-02-29", "2027-02-28", "2024-02-29", "2029-02-28"]
+    assert new("GR-3", warranty_start="2026-01-01", warranty_end="2027-01-01", elec_warranty_start="2026-02-01", elec_warranty_end="2026-08-01") == \
+        ["2026-01-01", "2027-01-01", "2026-02-01", "2026-08-01"]  # elle yazılan ezilmez
+    assert new("GR-4") == [None] * 4
+    # kayıtlı ürün düzenlenince hesap yapılmaz
+    m = _machine("GR-4")
+    edit = f"/ssh/t/musteri-urunleri/{m.id}"
+    assert "data-warranty" not in w.c.get(edit).text
+    w.post(edit, data={"serial_no": "GR-4", "customer_id": c, "model": "48V", "warranty_start": "2026-01-01", "is_active": "1"})
+    assert _warranty("GR-4") == ["2026-01-01", None, None, None]
+    assert "0 ile 30" in _setting(w, "garanti_hucre_yil", 50)
+    _setting(w, "garanti_hucre_yil", 2)
+    _setting(w, "garanti_elektronik_yil", 0)
+    try:
+        assert new("GR-5", warranty_start="2026-01-01") == ["2026-01-01", "2028-01-01", None, None]
+    finally:
+        _setting(w, "garanti_hucre_yil", 3)
+        _setting(w, "garanti_elektronik_yil", 5)
+
+
+def test_garanti_excel_yuklemesi(w):
+    from app.services.servis_aktarim import KINDS
+    c = one(Customer, Customer.id == _customer(w)).name
+    names = ["serial_no", "customer", "model", "warranty_start", "warranty_end"]
+    fields = {f["name"]: f["label"] for f in KINDS["urunler"]["fields"]}
+    rows = [["GX-1", c, "48V", "06.01.2022", ""], ["GX-2", c, "48V", "06.01.2022", "06.01.2024"], ["GR-4", c, "48V", "01.01.2026", ""]]
+    data = "\n".join(";".join(r) for r in [[fields[n] for n in names], *rows]).encode("utf-8-sig")
+    url = str(w.c.post("/ssh/aktar", data={"csrf": w.csrf, "tur": "urunler"}, files={"dosya": ("u.csv", data)}).url)
+    r = w.post(url, data={"form_token": w.token(url), "eylem": "aktar", **{f"col_{n}": i for i, n in enumerate(names)}})
+    assert "Yükleme tamamlandı" in r.text
+    assert _warranty("GX-1") == ["2022-01-06", "2025-01-06", "2022-01-06", "2027-01-06"]
+    assert _warranty("GX-2") == ["2022-01-06", "2024-01-06", None, None]  # dosyadaki tarihler olduğu gibi kalır
+    assert _warranty("GR-4") == ["2026-01-01", None, None, None]  # kayıtlı ürün
+
+
+def test_garanti_durumu():
+    from app.services.garanti import status
+    day = date(2026, 1, 6)
+    for cell, elec, text in ((None, None, ""), (day, None, "Garanti kapsamında"), (date(2026, 1, 5), None, "Garanti süresi dolmuş"),
+                             (date(2025, 1, 6), date(2027, 1, 6), "Hücre garantisi dolmuş, Elektronik garantisi sürüyor"),
+                             (date(2025, 1, 6), date(2025, 1, 6), "Garanti süresi dolmuş")):
+        assert status(Machine(warranty_end=cell, elec_warranty_end=elec), day) == text
