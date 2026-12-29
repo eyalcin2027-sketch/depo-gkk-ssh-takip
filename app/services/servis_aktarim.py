@@ -52,7 +52,11 @@ KINDS = {
     "urunler": dict(title="Müşteri ürünleri (seri numaralı)", source="Müşteri ürünleri listesi", fields=[
         F("serial_no", "Seri no", True, "Seri numarası", "Serino"), CUST, F("location", "Konum", False, "Lokasyon", "Lokasyon adı"),
         MODEL, DEVICE, BRAND, F("stock_code", "Stok kodu", False, "Ürün kodu"),
-        F("warranty_end", "Garanti bitiş tarihi", False, "Garanti bitiş", "Garanti bitişi", kind="date"), NOTE]),
+        F("warranty_end", "Garanti bitiş tarihi", False, "Garanti bitiş", "Garanti bitişi", "Hücre garanti bitiş tarihi", kind="date"),
+        F("serial_no2", "Seri no 2", False, "S/N 2", "Seri numarası 2"),
+        F("warranty_start", "Garanti başlangıç tarihi", False, "Garanti başlangıç", "Hücre garanti başlangıç tarihi", kind="date"),
+        F("elec_warranty_start", "Elektronik garanti başlangıcı", False, "Elektronik garanti başlangıç tarihi", kind="date"),
+        F("elec_warranty_end", "Elektronik garanti bitişi", False, "Elektronik garanti bitiş tarihi", kind="date"), NOTE]),
     "parcalar": dict(title="Yedek parça bilgileri (fiyat, marka ...)", source="Tanımlar > Ürün ve Yedek Parçalar",
                      help="Ürünler, ürün Excel'indeki stok koduyla eşleştirilir; listede olmayan parça eklenmez.", fields=[
         F("stock_code", "Stok kodu", True, "Ürün kodu", "Parça kodu", "Kod"), F("category", "Kategori"),
@@ -334,7 +338,8 @@ class Run:
         same_customer = m.customer_id == customer.id
         changed = self.set(m, device_id=self.definition("cihaz", v["device"], "Cihaz"), brand_id=self.definition("marka", v["brand"], "Marka"),
                            location_id=location.id if location and same_customer else None, stock_code=v.get("stock_code"),
-                           warranty_end=v["warranty_end"].date() if v.get("warranty_end") else None)
+                           serial_no2=clean(v.get("serial_no2"), 150),
+                           **{k: v[k].date() for k in ("warranty_start", "warranty_end", "elec_warranty_start", "elec_warranty_end") if v.get(k)})
         if is_new:
             self.put(self.machines, key, self.add(m))
         return m, is_new, changed

@@ -15,15 +15,25 @@
   {%- else -%}{{ v }}{%- endif -%}
 {%- endmacro %}
 
+{# Arama ve tarih formu gönderilince sütun filtreleri kaybolmasın #}
+{% macro keep_filters(lst) -%}
+{% if lst %}{% for k, v in lst.columns.params() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endif %}
+{%- endmacro %}
+
 {% macro table(lst, cols, rows, empty="Kayıt bulunamadı.") -%}
+{% if lst %}{% set chips = lst.columns.chips(cols) %}
+<div class="filter-bar no-print"><button type="button" class="btn btn-sm col-pick" data-col-pick>Sütun filtresi</button>
+{% for label, text, url in chips %}<a class="chip" href="{{ url }}" title="Bu filtreyi kaldır"><b>{{ label }}:</b> {{ text }} <span aria-hidden="true">✕</span></a>{% endfor %}
+{% if chips %}<a class="btn btn-sm btn-ghost" href="{{ lst.columns.clear_url() }}">Sütun filtrelerini temizle</a>{% endif %}</div>{% endif %}
 <div class="table-wrap">
-<table class="tbl">
+<table class="tbl"{% if lst %} data-list{% endif %}>
   <thead><tr>
   {% for c in cols %}
     {%- set np = (c.label|trim) in ('', 'İşlem', 'İşlemler') %}
     <th class="{{ 'num' if c.num }}{{ ' no-print' if np }}">
     {%- if lst and c.sort -%}<a href="{{ lst.sort_url(c.sort) }}">{{ c.label }} {{ lst.sort_icon(c.sort) }}</a>
-    {%- else -%}{{ c.label }}{%- endif -%}</th>
+    {%- else -%}{{ c.label }}{%- endif -%}
+    {%- if lst and not np %}<button type="button" class="col-f{{ ' on' if lst.columns.is_on(loop.index0) }}" data-col="{{ loop.index0 }}" data-label="{{ c.label }}" aria-label="{{ c.label }} sütununu filtrele"></button>{% endif -%}</th>
   {% endfor %}
   </tr></thead>
   <tbody>
@@ -43,16 +53,21 @@
 {%- endmacro %}
 
 {% macro pager(lst) -%}
-{% if lst.pages > 1 or lst.total > 0 %}
+{% if lst.total > 0 %}
 <div class="pager">
-  <span class="muted">Toplam {{ lst.total }} kayıt</span>
-  {% if lst.pages > 1 %}
+  <span class="muted">Sayfa aralığı {{ lst.first }} - {{ lst.last }} · Toplam {{ lst.total }} kayıt</span>
   <span class="pages">
-    {% if lst.page > 1 %}<a class="btn btn-sm" href="{{ lst.url(sayfa=lst.page-1) }}">‹ Önceki</a>{% endif %}
-    <span>Sayfa {{ lst.page }} / {{ lst.pages }}</span>
-    {% if lst.page < lst.pages %}<a class="btn btn-sm" href="{{ lst.url(sayfa=lst.page+1) }}">Sonraki ›</a>{% endif %}
+    {% if lst.pages > 1 %}
+    {% if lst.page > 1 %}<a class="btn btn-sm" href="{{ lst.url(sayfa=lst.page-1) }}" aria-label="Önceki sayfa">‹</a>{% endif %}
+    {% for p in lst.numbers() %}{% if p is none %}<span class="muted">…</span>{% elif p == lst.page %}<span class="btn btn-sm btn-primary" aria-current="page">{{ p }}</span>{% else %}<a class="btn btn-sm" href="{{ lst.url(sayfa=p) }}">{{ p }}</a>{% endif %}{% endfor %}
+    {% if lst.page < lst.pages %}<a class="btn btn-sm" href="{{ lst.url(sayfa=lst.page+1) }}" aria-label="Sonraki sayfa">›</a>{% endif %}
+    <form method="get" class="inline-form">{% for k, v in lst.params('sayfa') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <label>Bu sayfaya git: <input type="number" name="sayfa" min="1" max="{{ lst.pages }}" required></label></form>
+    {% endif %}
+    <form method="get" class="inline-form">{% for k, v in lst.params('sayfa', 'adet') %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <label>Sayfada <select name="adet" data-auto-submit>{% for n in lst.sizes %}<option {{ 'selected' if n == lst.page_size }}>{{ n }}</option>{% endfor %}</select> satır</label>
+      <noscript><button class="btn btn-sm">Uygula</button></noscript></form>
   </span>
-  {% endif %}
 </div>
 {% endif %}
 {%- endmacro %}
@@ -130,11 +145,12 @@
 
 
 {# Birden çok ürün fotoğrafı: kamera ile tek tek çekim veya galeriden çoklu seçim. Sunucu en az `minimum` adet ister. #}
-{% macro photo_multi(name, purpose, label, minimum=3, existing=[], help="", accept="image/*") -%}
+{% macro photo_multi(name, purpose, label, minimum=3, existing=[], help="", accept="image/*", video=False) -%}
 <div class="field upload-box upload-multi{{ ' req' if minimum }}" data-upload-multi data-purpose="{{ purpose }}" data-name="{{ name }}" data-min="{{ minimum }}">
   <span class="lbl">{{ label }}{% if minimum %} <b class="star">*</b> <span class="muted">(en az {{ minimum }} adet)</span>{% endif %}</span>
   <div class="upload-buttons">
     <label class="btn"><input type="file" accept="image/*" capture="environment" hidden data-file> 📷 Fotoğraf çek</label>
+    {% if video %}<label class="btn"><input type="file" accept="video/*" capture="environment" hidden data-file> 🎥 Video çek</label>{% endif %}
     <label class="btn"><input type="file" accept="{{ accept }}" multiple hidden data-file> 🖼 Galeriden seç</label>
   </div>
   <ul class="photo-list" data-photo-list>

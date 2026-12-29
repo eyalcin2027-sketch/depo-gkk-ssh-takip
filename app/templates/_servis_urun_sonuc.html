@@ -1,0 +1,9 @@
+{% if found %}
+<p class="muted">{% if ara %}{{ found_total }} ürün bulundu{% else %}Son eklenen ürünler (toplam {{ found_total }}){% endif %}{% if found_total > found|length %}, ilk {{ found|length }} tanesi gösteriliyor{% if ara %}. Daraltmak için bir kelime daha yazın{% endif %}{% endif %}.</p>
+<div class="table-wrap"><table class="tbl" data-plain><thead><tr><th>Seri no</th><th>Model</th><th>Müşteri</th><th>Konum</th><th>Açık iş emri</th><th class="no-print">İşlem</th></tr></thead><tbody>
+{% for x in found %}<tr><td data-label="Seri no"><b>{{ x.serial_no }}</b></td><td data-label="Model">{{ x.model }}</td><td data-label="Müşteri">{{ x.customer.name }}</td>
+<td data-label="Konum">{{ x.location.name if x.location else "—" }}{{ ", " ~ x.location.city if x.location and x.location.city }}</td>
+<td data-label="Açık iş emri">{% if x.id in busy %}<a href="/ssh/servis/{{ busy[x.id].id }}">{{ order_no(busy[x.id]) }}</a>{% else %}—{% endif %}</td>
+<td data-label="İşlem" class="no-print"><a class="btn btn-sm btn-primary" href="/ssh/servis/yeni?urun={{ x.id }}">Seç</a></td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p class="alert a-warning">{% if ara %}"{{ ara }}" için ürün bulunamadı.{% else %}Kayıtlı müşteri ürünü yok.{% endif %}</p>{% endif %}

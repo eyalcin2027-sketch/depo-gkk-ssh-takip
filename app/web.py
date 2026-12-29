@@ -1,14 +1,16 @@
 """Şablon motoru, listeler (arama/sıralama/sayfalama) ve ortak yardımcılar."""
+import re
 from pathlib import Path
 from urllib.parse import urlencode
 
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, or_, select
 
 from . import config
+from .db import text_has
 from .permissions import ACTIONS
-from .utils import ILLER, fmt_date, fmt_dt, fmt_money, fmt_num, rec_no
+from .utils import ILLER, fold, fmt_date, fmt_dt, fmt_money, fmt_num, rec_no
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 env = templates.env
@@ -125,7 +127,9 @@ def list_xlsx(ctx, title, cols, rows):
     heads = [cols[i]["label"] for i in keep]
     out = [[_num(row[i]) if cols[i].get("num") else row[i] for i in keep] for row in data]
     q = ctx.request.query_params
-    flt = ", ".join(f"{k}={v}" for k, v in q.items() if k not in ("excel", "sayfa") and v)
+    lst_filter = ColumnFilter(ctx.request)
+    flt = ", ".join([f"{k}={v}" for k, v in q.items() if k not in ("excel", "sayfa", "adet") and v and not COL_PARAM.fullmatch(k)]
+                    + [f"{label}: {text}" for label, text, _ in lst_filter.chips(cols)])
     sub = (f"Oluşturan: {ctx.user.full_name} · {fmt_dt(datetime.now(timezone.utc))} · {len(out)} kayıt"
            + (f" · Filtre: {flt}" if flt else ""))
     ctx.audit("LISTE_EXCEL_INDIRME", "liste", None, title, after={"sayfa": ctx.request.url.path, "kayit": len(out),
@@ -136,6 +140,12 @@ def list_xlsx(ctx, title, cols, rows):
 
 def render(ctx, name, status_code=200, **kw):
     req = ctx.request
+    lst, cols = kw.get("lst"), kw.get("cols")
+    if lst is not None and cols is not None and kw.get("rows") is not None and lst.loaded_all:
+        if lst.values_of is not None:  # sütun filtresi penceresi: o sütundaki farklı değerler
+            ctx.db.rollback()
+            return JSONResponse(lst.columns.values(kw["rows"], lst.values_of))
+        kw["rows"] = lst.paginate(lst.columns.apply(kw["rows"]))
     if req.query_params.get("excel") == "1" and kw.get("cols") is not None and kw.get("rows") is not None \
             and kw.get("lst") is not None:
         return list_xlsx(ctx, kw.get("title") or "Liste", kw["cols"], kw["rows"])
@@ -154,44 +164,185 @@ def redirect(url, request=None, msg=None, kind="success"):
 
 
 EXPORT_LIMIT = 100000
+PAGE_SIZES = (15, 25, 50, 75, 100)
+COL_PARAM = re.compile(r"[sa]\d{1,2}")  # s3=değer (listeden seçilen, birden çok olabilir), a3=metin (içinde geçen)
+_DATE_TIME = re.compile(r"(\d{2}\.\d{2}\.\d{4}) \d{2}:\d{2}")
 
 
-class Listing:
-    """Liste sorgusu için arama, sıralama ve sayfalama."""
+def url_with(request, drop=(), **changes):
+    """Şu anki adres; drop'taki ve değiştirilen parametreler çıkarılıp yenileri eklenir (aynı adlı birden çok parametre korunur)."""
+    items = [(k, v) for k, v in request.query_params.multi_items() if k not in changes and k not in drop]
+    return f"{request.url.path}?{urlencode(items + [(k, v) for k, v in changes.items() if v is not None])}"
 
-    def __init__(self, request, stmt, sort_map: dict, default_sort: str, search_cols=(), page_size=None,
-                 db=None):
+
+def _cells(row):
+    return row["cells"] if isinstance(row, dict) else row
+
+
+def cell_text(v):
+    """Hücrenin ekranda görünen yazısı."""
+    v = _plain(v)
+    s = "" if v is None else " ".join(str(v).split())
+    return "" if s == "—" else s
+
+
+def cell_value(v):
+    """Filtre listesindeki değer: tarih-saatte yalnızca gün, uzun metinde ilk 120 karakter."""
+    s = cell_text(v)
+    m = _DATE_TIME.fullmatch(s)
+    return m.group(1) if m else s if len(s) <= 120 else s[:120] + "…"
+
+
+def _value_order(s):
+    if not s:
+        return (0, 0, "")
+    d = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", s)
+    if d:  # yeni tarih önce
+        return (1, -int(d.group(3) + d.group(2) + d.group(1)), "")
+    n = _num(s)
+    return (2, n, "") if isinstance(n, float) else (3, 0, fold(s))
+
+
+class ColumnFilter:
+    """Sütun başlığındaki filtreler. Ekranda görünen yazıya göre çalışır; böylece her listede ve her sütunda aynıdır."""
+
+    def __init__(self, request):
+        self.request, self.chosen, self.texts = request, {}, {}
+        for k, v in request.query_params.multi_items():
+            if COL_PARAM.fullmatch(k):
+                if k[0] == "s":
+                    self.chosen.setdefault(int(k[1:]), set()).add(v)
+                elif v.strip():
+                    self.texts[int(k[1:])] = v.strip()
+
+    @property
+    def active(self):
+        return bool(self.chosen or self.texts)
+
+    def apply(self, rows, skip=None):
+        chosen = {i: v for i, v in self.chosen.items() if i != skip}
+        texts = {i: fold(v) for i, v in self.texts.items() if i != skip}
+        if not chosen and not texts:
+            return rows
+
+        def ok(row):
+            c = _cells(row)
+            return (all(i < len(c) and cell_value(c[i]) in v for i, v in chosen.items())
+                    and all(i < len(c) and t in fold(cell_text(c[i])) for i, t in texts.items()))
+        return [r for r in rows if ok(r)]
+
+    def values(self, rows, i):
+        """Sütundaki farklı değerler ve adetleri (diğer sütunların filtreleri uygulanmış haliyle)."""
+        n = {}
+        for r in self.apply(rows, skip=i):
+            c = _cells(r)
+            if i < len(c):
+                v = cell_value(c[i])
+                n[v] = n.get(v, 0) + 1
+        out = sorted(n.items(), key=lambda x: _value_order(x[0]))
+        return {"degerler": out[:3000], "eksik": len(out) > 3000}
+
+    def chips(self, cols):
+        """[(sütun adı, seçim, filtreyi kaldıran adres)]"""
+        out = []
+        for i in sorted(set(self.chosen) | set(self.texts)):
+            if i < len(cols):
+                vals = sorted(self.chosen.get(i, ()), key=_value_order)
+                text = ", ".join(v or "(Boş)" for v in vals[:3]) + (f" ve {len(vals) - 3} değer daha" if len(vals) > 3 else "")
+                if i in self.texts:
+                    text = " · ".join(x for x in (text, f"“{self.texts[i]}” geçen") if x)
+                out.append((cols[i]["label"], text, url_with(self.request, drop=(f"s{i}", f"a{i}", "sayfa"))))
+        return out
+
+    def params(self):
+        return [(k, v) for k, v in self.request.query_params.multi_items() if COL_PARAM.fullmatch(k)]
+
+    def clear_url(self):
+        return url_with(self.request, drop=[k for k, _ in self.params()] + ["sayfa"])
+
+    def is_on(self, i):
+        return i in self.chosen or i in self.texts
+
+
+class Pager:
+    """Sayfa başına satır sayısı, sayfa numaraları ve sütun filtreleri. Tek başına, hazır satır listeleri (raporlar) için kullanılır."""
+    loaded_all = True
+    sizes = PAGE_SIZES
+
+    def __init__(self, request):
         q = request.query_params
         self.request = request
+        self.columns = ColumnFilter(request)
+        self.values_of = int(q["degerler"]) if (q.get("degerler") or "").isdecimal() else None
+        self.export = q.get("excel") == "1"
+        size = q.get("adet") or ""
+        if size.isdecimal() and int(size) in PAGE_SIZES:
+            request.session["adet"] = int(size)  # seçim oturum boyunca bütün listelerde geçerlidir
+        size = request.session.get("adet")
+        self.page_size = size if size in PAGE_SIZES else config.PAGE_SIZE
+        page = q.get("sayfa") or ""
+        self.page = max(1, int(page)) if page.isdecimal() and len(page) < 9 else 1
+        self.total, self.pages = 0, 1
+
+    def set_total(self, n):
+        self.total = n
+        self.pages = max(1, (n + self.page_size - 1) // self.page_size)
+        self.page = min(self.page, self.pages)
+
+    def paginate(self, rows):
+        self.set_total(len(rows))
+        return rows if self.export else rows[(self.page - 1) * self.page_size: self.page * self.page_size]
+
+    @property
+    def first(self):
+        return (self.page - 1) * self.page_size + 1 if self.total else 0
+
+    @property
+    def last(self):
+        return min(self.total, self.page * self.page_size)
+
+    def numbers(self):
+        """Gösterilecek sayfa numaraları; atlanan yerlerde None."""
+        show = sorted({1, self.pages} | {p for p in range(self.page - 2, self.page + 3) if 1 <= p <= self.pages})
+        out = []
+        for p in show:
+            if out and p - out[-1] > 1:
+                out.append(None)
+            out.append(p)
+        return out
+
+    def params(self, *without):
+        return [(k, v) for k, v in self.request.query_params.multi_items() if k not in without]
+
+    def url(self, **changes):
+        return url_with(self.request, **changes)
+
+
+class Listing(Pager):
+    """Liste sorgusu için arama, sıralama, sütun filtresi ve sayfalama."""
+
+    def __init__(self, request, stmt, sort_map: dict, default_sort: str, search_cols=(), db=None):
+        super().__init__(request)
+        q = request.query_params
         self.search = (q.get("q") or "").strip()
         self.sort = q.get("sirala") or default_sort
         if self.sort.lstrip("-") not in sort_map:
             self.sort = default_sort
         if self.search and search_cols:
-            like = f"%{self.search}%"
-            stmt = stmt.where(or_(*[c.ilike(like) for c in search_cols]))
+            for word in self.search.split():  # her kelime sütunlardan birinde geçmeli
+                stmt = stmt.where(or_(*[text_has(c, word) for c in search_cols]))
         col = sort_map[self.sort.lstrip("-")]
         cols = col if isinstance(col, (list, tuple)) else [col]
         stmt = stmt.order_by(*[(c.desc() if self.sort.startswith("-") else c.asc()) for c in cols])
-        self.page_size = page_size or config.PAGE_SIZE
-        try:
-            self.page = max(1, int(q.get("sayfa") or 1))
-        except ValueError:
-            self.page = 1
-        self.export = q.get("excel") == "1"
-        if self.export:  # Excel'e aktarma: filtreye uyan tüm kayıtlar, sayfalama yok
-            self.page_size, self.page = EXPORT_LIMIT, 1
-        self.total = db.execute(select(func.count()).select_from(stmt.order_by(None).subquery())).scalar()
-        self.pages = max(1, (self.total + self.page_size - 1) // self.page_size)
-        self.page = min(self.page, self.pages)
-        self.items = db.execute(stmt.limit(self.page_size).offset((self.page - 1) * self.page_size)).unique().scalars().all() \
-            if hasattr(stmt, "column_descriptions") and len(stmt.column_descriptions) == 1 \
-            else db.execute(stmt.limit(self.page_size).offset((self.page - 1) * self.page_size)).all()
-
-    def url(self, **changes):
-        params = dict(self.request.query_params)
-        params.update({k: v for k, v in changes.items() if v is not None})
-        return f"{self.request.url.path}?{urlencode(params)}"
+        # Excel'e aktarma ve sütun filtresi bütün kayıtlarla çalışır; sayfalama render() içinde, filtreden sonra yapılır
+        self.loaded_all = self.export or self.columns.active or self.values_of is not None
+        if self.loaded_all:
+            stmt = stmt.limit(EXPORT_LIMIT)
+        else:
+            self.set_total(db.execute(select(func.count()).select_from(stmt.order_by(None).subquery())).scalar())
+            stmt = stmt.limit(self.page_size).offset((self.page - 1) * self.page_size)
+        res = db.execute(stmt)
+        self.items = res.unique().scalars().all() if len(stmt.column_descriptions) == 1 else res.all()
 
     def sort_url(self, key):
         new = key if self.sort != key else f"-{key}"

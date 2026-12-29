@@ -1,6 +1,7 @@
 """Yardımcı fonksiyonlar: sayı/tarih ayrıştırma, biçimlendirme, ayarlar."""
 import json
 import re
+import unicodedata
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
@@ -144,6 +145,15 @@ def name_key(s: str) -> str:
     return re.sub(r"\s+", " ", tr_upper(s).strip())
 
 
+_FOLD = str.maketrans("ıİI", "iii")
+
+
+def fold(s) -> str:
+    """Arama anahtarı: büyük/küçük harf ve Türkçe karakter farkı yok sayılır (İSTANBUL = istanbul, ŞARJ = sarj)."""
+    s = unicodedata.normalize("NFD", str(s if s is not None else "").translate(_FOLD).lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
 def clean(s, maxlen=None):
     if s is None:
         return ""
@@ -194,6 +204,8 @@ DEFAULT_SETTINGS = {
     "gelen_urun_foto_sayisi": 3,
     "fabrikadaki_servis_durumlari": ["Fabrikaya Alındı", "İşlem Sırası Bekliyor / Beklemede", "İşlemde / Tamir Aşamasında", "YEÇ Kontrol",
                                      "SSH Son Kontrol", "Tamir Tamamlandı", "Tamir Edilemiyor", "İrsaliye Hazırlama / Onay"],
+    "servis_kdv_orani": 20,
+    "servis_formu_iletisim": {"web": "www.solionbattery.com.tr", "eposta": "info@solionbattery.com.tr"},
     "gkk_kontrol_kriterleri": [],
     "gkk_ret_takip_secenekleri": [],
     "ocr_dil": "tur+eng",
@@ -224,6 +236,8 @@ SETTING_LABELS = {
     "dokuman_izinli_uzantilar": "Teknik dokümanda izin verilen dosya uzantıları",
     "fabrikadaki_servis_durumlari": "Ürünün fabrikada sayıldığı servis durumları (depo kabulü olmayan açık iş emirleri için)",
     "gelen_urun_foto_sayisi": "Gelen ürün kabulünde (satın alma, iade, SSH) her kayıt için zorunlu en az ürün fotoğrafı sayısı (0: zorunlu değil)",
+    "servis_kdv_orani": "Servis formundaki KDV oranı (%)",
+    "servis_formu_iletisim": "Servis formunun altındaki web ve e-posta adresi",
     "gkk_dokuman_eksik_davranisi": "GKK'da teknik doküman eksikse: \"uyar\" veya \"engelle\"",
     "gkk_kontrol_kriterleri": "GKK genel kontrol kriterleri (kesinleşmedi, boş bırakılabilir)",
     "gkk_ret_takip_secenekleri": "GKK ret sonrası takip seçenekleri (kesinleşmedi, boş bırakılabilir)",

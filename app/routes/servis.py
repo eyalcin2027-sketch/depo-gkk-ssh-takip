@@ -1,21 +1,28 @@
 """SSH teknik servis: iş emri, servis listesi, personel atama, ajanda ve grafikler."""
 import calendar
 import json
+import re
+import secrets
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from fastapi.responses import JSONResponse, Response
+from sqlalchemy import func, or_, select
 
+from ..db import text_has
 from ..files import attach_pending, attach_photos, photos_of
 from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
-from ..models_servis import (COST_KINDS as COST, FIELDCO_AMOUNT, Accessory, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, StaffSignature,
+from ..models_servis import (COST_KINDS as COST, Accessory, CustomerLocation, new_status, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, 
                              ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
-from ..utils import (D, UserError, clean, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
+from ..utils import (D, UserError, clean, fold, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
                      parse_decimal, rec_no, today_local)
 from ..web import C, Listing, R, date_range, link, redirect, render
 from .common import check_choice, get_or_404, read_form
+from ..security import hash_password
+from ..services import servis_formu
 from ..services.fabrika import ARRIVED_STATUS
 from ..services.parca_stok import move, places
 from .audit_log import ACTION_LABELS
@@ -30,7 +37,7 @@ TABS = [("detay", "Detaylar"), ("ariza", "Arızalar"), ("randevu", "Personel & R
         ("kontrol", "Kontrol Listesi"), ("dosya", "Dosya"), ("aksesuar", "Aksesuar"), ("cagri", "Çağrı"), ("kayit", "İşlem Kayıtları")]
 LINE_KINDS = {"BILDIRILEN": ("ariza", "Bildirilen arıza"), "TESPIT": ("ariza", "Tespit edilen arıza"),
               "AKSESUAR": ("aksesuar", "Aksesuar"), "CAGRI": ("cagri", "Çağrı")}
-CHARGE = ["Ücretli", "Garanti"]
+CHARGE = ["Ücretli", "Garanti", "İyi Niyet Garantisi"]
 
 
 def status_badge(o):
@@ -71,8 +78,10 @@ def _waiting_list(ctx):
                                       "musteri": Customer.name}, "tarih",
                   [SshReceipt.serial_no, SshReceipt.product_name, SshReceipt.product_code, Customer.name], db=db)
     can = ctx.can("srv.servis", "olustur")
+    st = new_status(db)
+    state = {"badge": st.name, "color": st.color}
     rows = [R([link(rec_no("SSH", r.id), f"/ssh/kayit/{r.id}"), fmt_date(r.arrival_date), (today_local() - r.arrival_date).days,
-               r.customer.name, r.product_name, r.serial_no, r.note, r.receiver.full_name,
+               state, r.customer.name, r.product_name, r.serial_no, r.note, r.receiver.full_name,
                link("İşleme al", f"/ssh/servis/yeni?kabul={r.id}") if can else ""]) for r in lst.items]
     actions = [("İş emri oluştur (fabrikaya gelmeyen ürün)", "/ssh/servis/yeni", "")] if can else []
     actions += excel_action(ctx, "servisler")
@@ -80,7 +89,7 @@ def _waiting_list(ctx):
                   lst=lst, rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, ürün, müşteri", keep={"gorunum": "bekleyen"},
                   intro="Deponun kabul ettiği SSH ürünleri buraya kendiliğinden düşer. İşleme alınca iş emri açılır.",
                   empty="İşleme alınmayı bekleyen ürün yok.",
-                  cols=[C("SSH no"), C("Geliş tarihi", "tarih"), C("Bekleme (gün)", num=True), C("Müşteri", "musteri"), C("Ürün / model"),
+                  cols=[C("SSH no"), C("Geliş tarihi", "tarih"), C("Bekleme (gün)", num=True), C("Servis durumu"), C("Müşteri", "musteri"), C("Ürün / model"),
                         C("Seri no", "seri"), C("Kabul açıklaması"), C("Teslim alan"), C("İşlem")])
 
 
@@ -149,20 +158,41 @@ def _new_form(ctx, token, values, error=None):
     machine = _machine_by_serial(db, receipt.serial_no) if receipt else (db.get(Machine, int(uid)) if uid.isdecimal() else None)
     history = db.execute(select(ServiceOrder).where(ServiceOrder.machine_id == machine.id).order_by(ServiceOrder.id.desc())
                          .limit(20)).scalars().all() if machine else []
-    ref = {k: options(db, k) for k in ("servis_turu", "istek_sekli", "oncelik", "servis_durumu", "region", "staff")}
-    if receipt and "status_id" not in values:
-        started = [i for i, name in ref["servis_durumu"] if name == "İşlemde / Tamir Aşamasında"]
-        values = {"complaint": receipt.note, **({"status_id": started[0]} if started else {}), **values}
+    ref = {k: options(db, k) for k in ("servis_turu", "istek_sekli", "oncelik", "region", "staff")}
+    if receipt:
+        values = {"complaint": receipt.note, **values}
     return render(ctx, "servis_yeni.html", title="Ürünü İşleme Al" if receipt else "İş Emri Oluştur", token=token, values=values,
                   machine=machine, receipt=receipt, open_orders=_open_orders(db, machine) if receipt else [],
-                  machines=[] if machine or receipt else options(db, "machine"), history=history, ref=ref, order_no=order_no,
-                  status_badge=status_badge, error=error)
+                  history=history, ref=ref, order_no=order_no, new_status=new_status(db), status_badge=status_badge, error=error,
+                  **({} if machine or receipt else _find_machines(db, values.get("ara"))))
+
+
+def _find_machines(db, text):
+    """İş emri açılacak ürünü arar: yazılan her kelime seri no, model, stok kodu, müşteri veya konumda geçmelidir."""
+    limit = 50
+    stmt = (select(Machine).join(Customer, Machine.customer_id == Customer.id)
+            .outerjoin(CustomerLocation, Machine.location_id == CustomerLocation.id).where(Machine.is_active.is_(True)))
+    words = (text or "").split()[:8]
+    for word in words:
+        stmt = stmt.where(or_(*[text_has(c, word) for c in (Machine.serial_no, Machine.serial_no2, Machine.model, Machine.stock_code, Customer.name,
+                                                            CustomerLocation.name, CustomerLocation.city)]))
+    n = db.execute(select(func.count()).select_from(stmt.subquery())).scalar()
+    found = db.execute(stmt.order_by(Machine.id.desc()).limit(limit)).scalars().all()
+    if words:  # seri numarası tam tutan ürün en üstte
+        found.sort(key=lambda m: fold(m.serial_no) != fold(text.strip()))
+    busy = {}
+    for o in db.execute(select(ServiceOrder).where(ServiceOrder.closed_at.is_(None), ServiceOrder.machine_id.in_([m.id for m in found]))).scalars():
+        busy[o.machine_id] = o
+    return {"found": found, "found_total": n, "busy": busy, "ara": " ".join(words)}
 
 
 @router.get("/ssh/servis/yeni")
 def order_new(ctx: Ctx = Depends(login_required)):
     ctx.require("srv.servis", "olustur")
-    return _new_form(ctx, ctx.new_form_token(), dict(ctx.request.query_params))
+    q = ctx.request.query_params
+    if q.get("parca") == "1":  # arama kutusuna yazdıkça yalnızca sonuç tablosu yenilenir
+        return render(ctx, "_servis_urun_sonuc.html", order_no=order_no, **_find_machines(ctx.db, q.get("ara")))
+    return _new_form(ctx, ctx.new_form_token(), dict(q))
 
 
 @router.post("/ssh/servis/yeni")
@@ -195,7 +225,7 @@ async def order_create(ctx: Ctx = Depends(login_required)):
         start, end = _appt(form)
         o = ServiceOrder(machine_id=mach.id, customer_id=customer_id,
                          location_id=mach.location_id if customer_id == mach.customer_id else None,
-                         status_id=pick(db, "servis_durumu", form.get("status_id"), "Servis durumu", True),
+                         status_id=new_status(db).id,
                          type_id=pick(db, "servis_turu", form.get("type_id"), "Servis türü", True),
                          request_id=pick(db, "istek_sekli", form.get("request_id"), "İstek şekli"),
                          priority_id=pick(db, "oncelik", form.get("priority_id"), "Öncelik"),
@@ -301,21 +331,38 @@ def order_detail(oid: int, ctx: Ctx = Depends(login_required)):
                   places=places(db), place_names=dict(places(db, only_active=False)),
                   accept_files=[f for r in o.receipts for f in ([r.label_photo] if r.label_photo else []) + photos_of(db, "ssh_receipt", r.id)],
                   in_factory=_in_factory(o), all_ready=all(r.ready_at for r in _in_factory(o)), fmt_local=fmt_local, token=ctx.new_form_token(),
-                  audit_text=audit_text, audit_label=lambda t: ACTION_LABELS.get(t, t),
+                  charge_of=lambda x: x.note.removeprefix("Fieldco:").strip() if x.note.startswith("Fieldco: ") else x.charge,
+                  can_files=ctx.can("srv.servis", "belge") and o.closed_at is None, can_staff=_can_staff(ctx), audit_text=audit_text, audit_label=lambda t: ACTION_LABELS.get(t, t),
                   can_edit=ctx.can("srv.servis", "duzenle") and o.closed_at is None)
+
+
+def _form_data(ctx, oid):
+    ctx.require("srv.servis")
+    o = get_or_404(ctx.db, ServiceOrder, oid)
+    return o, servis_formu.build(ctx.db, o, with_price=ctx.request.query_params.get("fiyat") != "0")
 
 
 @router.get("/ssh/servis/{oid}/form")
 def order_form(oid: int, ctx: Ctx = Depends(login_required)):
-    """Müşteriye verilen, fiyat içermeyen yazdırılabilir servis formu."""
-    ctx.require("srv.servis")
-    o = get_or_404(ctx.db, ServiceOrder, oid)
-    lines = [x for x in o.lines if x.is_active]
-    sign = ctx.db.get(StaffSignature, o.staff_id) if o.staff_id else None
-    return render(ctx, "servis_formu.html", sign=sign, can_sign=o.staff_id is not None and can_set_signature(ctx, o.staff), title=f"Servis formu {order_no(o)}", o=o, no=order_no(o), COST=COST, fmt_local=fmt_local,
-                  faults=[x.text for x in lines if x.kind == "BILDIRILEN"], found=[x.text for x in lines if x.kind == "TESPIT"],
-                  accessories=[x.text for x in lines if x.kind == "AKSESUAR"],
-                  costs=[x for x in lines if x.kind in COST and x.text != FIELDCO_AMOUNT])
+    """Müşteriye verilen servis raporu (yazdırılabilir); ?fiyat=0 fiyatsız gösterir."""
+    o, f = _form_data(ctx, oid)
+    return render(ctx, "servis_formu.html", title=f"Servis formu {f['no']}", o=o, f=f, own_export=True,
+                  can_sign=o.staff_id is not None and can_set_signature(ctx, o.staff))
+
+
+@router.get("/ssh/servis/{oid}/form.pdf")
+def order_form_pdf(oid: int, ctx: Ctx = Depends(login_required)):
+    o, f = _form_data(ctx, oid)
+    try:
+        data = servis_formu.pdf(ctx.db, o, f)
+    except UserError as e:
+        ctx.db.rollback()
+        return redirect(f"/ssh/servis/{oid}/form", ctx.request, str(e), "error")
+    name = servis_formu.file_name(o)
+    ctx.db.rollback()
+    plain = re.sub(r"[^A-Za-z0-9_.-]+", "_", fold(name)) or "servis_formu.pdf"
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"})
 
 
 def _open_order(db, oid, version=None):
@@ -331,7 +378,7 @@ def _open_order(db, oid, version=None):
 
 def _state(o):
     return {"durum": o.status.name, "personel": o.staff.full_name if o.staff else None, "yapilanlar": o.done_text,
-            "randevu": o.appt_start, "randevu_bitis": o.appt_end, "servis": o.region.name if o.region else None,
+            "randevu": o.appt_start, "randevu_bitis": o.appt_end, "gidis": o.visit_start, "ayrilis": o.visit_end, "servis": o.region.name if o.region else None,
             "tur": o.type.name, "oncelik": o.priority.name if o.priority else None, "ariza_aciklama": o.complaint,
             "istek": o.request.name if o.request else None, "ozel_aciklama": o.note}
 
@@ -360,6 +407,8 @@ async def order_save(oid: int, ctx: Ctx = Depends(login_required)):
             o.type_id = pick(db, "servis_turu", form.get("type_id"), "Servis türü", True, o.type_id)
             o.request_id = pick(db, "istek_sekli", form.get("request_id"), "İstek şekli", current=o.request_id)
             o.priority_id = pick(db, "oncelik", form.get("priority_id"), "Öncelik", current=o.priority_id)
+            if "staff_id" in form:
+                o.staff_id = pick(db, "staff", form.get("staff_id"), "Personel", current=o.staff_id)
             o.done_text = clean(form.get("done_text"), 8000)
             o.note = clean(form.get("note"), 4000)
         elif tab == "ariza":
@@ -368,6 +417,10 @@ async def order_save(oid: int, ctx: Ctx = Depends(login_required)):
                 raise UserError("Arıza açıklaması zorunludur.")
         elif tab == "randevu":
             o.appt_start, o.appt_end = _appt(form)
+            if "visit_start" in form:
+                o.visit_start, o.visit_end = parse_dt(form.get("visit_start"), "Gidiş tarihi"), parse_dt(form.get("visit_end"), "Ayrılış tarihi")
+                if o.visit_end and (o.visit_start is None or o.visit_end <= o.visit_start):
+                    raise UserError("Ayrılış, gidişten (müşteriye varış) sonra olmalıdır.")
             o.region_id = pick(db, "region", form.get("region_id"), "Servis", current=o.region_id)
             o.staff_id = pick(db, "staff", form.get("staff_id"), "Personel", current=o.staff_id)
         _audit_change(ctx, o, before)
@@ -596,8 +649,10 @@ async def order_files(oid: int, ctx: Ctx = Depends(login_required)):
     form = await read_form(ctx)
     db = ctx.db
     url = f"/ssh/servis/{oid}?sekme=dosya"
+    direct = form.get("hemen") == "1"  # kamerayla çekilen dosya, açık sayfadan ayrılmadan eklenir (dosya zaten bir kez bağlanabilir)
     try:
-        ctx.claim_form_token(form.get("form_token"))
+        if not direct:
+            ctx.claim_form_token(form.get("form_token"))
         o = _open_order(db, oid)
         out = attach_photos(db, form, "servis_dosya", ctx.user.id, "srv_order", o.id, 0, purpose="servis_dosya")
         if not out:
@@ -608,9 +663,13 @@ async def order_files(oid: int, ctx: Ctx = Depends(login_required)):
         db.flush()
     except UserError as e:
         db.rollback()
+        if direct:
+            return JSONResponse({"hata": str(e)}, status_code=400)
         return redirect(url, ctx.request, str(e), "error")
     ctx.audit("SERVIS_DOSYA", "srv_order", o.id, order_no(o), None, {"dosyalar": [f.original_name for f in out], "aciklama": note or None})
     db.commit()
+    if direct:
+        return {"eklenen": len(out)}
     return redirect(url, ctx.request, f"{len(out)} dosya eklendi.")
 
 
@@ -630,8 +689,60 @@ def board(ctx: Ctx = Depends(login_required)):
     cols = [(None, "Atanmamış işler")] + [(u.id, u.full_name) for u in staff + list(extra.values())]
     return render(ctx, "servis_atama.html", title="Personel Atama", regions=options(db, "region"), region=region,
                   columns=[(sid, name, [o for o in orders if o.staff_id == sid]) for sid, name in cols], order_no=order_no,
-                  status_badge=status_badge, fmt_local=fmt_local, staff=[(u.id, u.full_name) for u in staff],
+                  status_badge=status_badge, fmt_local=fmt_local, staff=[(u.id, u.full_name) for u in staff], can_staff=_can_staff(ctx),
+                  others=[(u.id, u.full_name) for u in _not_staff(ctx)] if _can_staff(ctx) else [], can_new=ctx.can("kullanicilar", "olustur"),
                   can_assign=ctx.can("srv.atama", "duzenle"))
+
+
+def _can_staff(ctx):
+    return ctx.can("srv.atama", "duzenle") and ctx.can("kullanicilar", "duzenle")
+
+
+def _not_staff(ctx):
+    """SSH personeli olarak işaretlenmemiş aktif kullanıcılar (yöneticiyi ve kendini yalnızca yönetici değiştirebilir)."""
+    users = ctx.db.execute(select(User).where(User.is_ssh_staff.is_(False), User.is_active.is_(True)).order_by(User.full_name)).scalars()
+    return [u for u in users if ctx.user.is_admin or not (u.is_admin or u.id == ctx.user.id)]
+
+
+@router.post("/ssh/atama/personel")
+async def staff_add(ctx: Ctx = Depends(login_required)):
+    """İş atanabilecek personel ekler: var olan kullanıcıyı işaretler veya girişi olmayan yeni personel açar."""
+    ctx.require("srv.atama", "duzenle")
+    ctx.require("kullanicilar", "duzenle")
+    form = await read_form(ctx)
+    db = ctx.db
+    name = clean(form.get("ad"), 150)
+    try:
+        if form.get("kullanici"):
+            u = next((x for x in _not_staff(ctx) if str(x.id) == form["kullanici"]), None)
+            if u is None:
+                raise UserError("Kullanıcı listeden seçilmelidir.")
+            u.is_ssh_staff = True
+            ctx.audit("KULLANICI_DUZENLEME", "user", u.id, u.username, {"ssh_personeli": False}, {"ssh_personeli": True})
+        elif name:
+            ctx.require("kullanicilar", "olustur")
+            users = db.execute(select(User)).scalars().all()
+            same = next((x for x in users if name_key(x.full_name) == name_key(name)), None)
+            if same:
+                raise UserError(f"{same.full_name} adlı kullanıcı zaten var"
+                                + (" ve SSH personeli." if same.is_ssh_staff and same.is_active else ". Kullanıcı ve Yetki Yönetimi'nden kontrol edin."
+                                   if same.is_ssh_staff or not same.is_active else ". Kayıtlı kullanıcı listesinden seçin."))
+            base = (re.sub(r"[^a-z0-9]+", ".", fold(name)).strip(".") or "personel")[:70]
+            base = base if len(base) >= 3 else f"{base}.personel"
+            taken = {x.username for x in users}
+            username = next(x for i in range(1, 10000) if (x := base if i == 1 else f"{base}{i}") not in taken)
+            u = User(username=username, full_name=name, password_hash=hash_password(secrets.token_urlsafe(24)), can_login=False, is_ssh_staff=True)
+            db.add(u)
+            db.flush()
+            ctx.audit("KULLANICI_OLUSTURMA", "user", u.id, u.username, None, {"ad": name, "ssh_personeli": True, "giris": False})
+        else:
+            raise UserError("Kayıtlı bir kullanıcı seçin veya yeni personelin adını yazın.")
+        db.flush()
+    except UserError as e:
+        db.rollback()
+        return redirect("/ssh/atama", ctx.request, str(e), "error")
+    db.commit()
+    return redirect("/ssh/atama", ctx.request, f"{u.full_name} SSH personeli oldu. Artık iş atanabilir.")
 
 
 @router.post("/ssh/atama")
@@ -704,14 +815,56 @@ def agenda(ctx: Ctx = Depends(login_required)):
         stmt = stmt.where(ServiceOrder.staff_id == int(q["personel"]))
     if (q.get("servis") or "").isdecimal():
         stmt = stmt.where(ServiceOrder.region_id == int(q["servis"]))
+    can_move = ctx.can("srv.servis", "duzenle")
+
+    def card(o):
+        at = f"{o.appt_start:%H:%M}" if o.appt_start else ""
+        return {"at": at, "t": o.customer.name, "s": o.staff.full_name if o.staff else "Atanmamış", "no": order_no(o), "id": o.id, "v": o.version,
+                "url": f"/ssh/servis/{o.id}" if ctx.can("srv.servis") else "", "c": "gray" if o.closed_at else o.status.color,
+                "move": can_move and o.closed_at is None}
     days = {}
     for o in db.execute(stmt.order_by(ServiceOrder.appt_start)).scalars():
-        days.setdefault(o.appt_start.date(), []).append(
-            {"t": f"{o.appt_start:%H:%M} {o.customer.name}", "s": o.staff.full_name if o.staff else "Atanmamış",
-             "url": f"/ssh/servis/{o.id}" if ctx.can("srv.servis") else "", "c": "gray" if o.closed_at else o.status.color})
+        days.setdefault(o.appt_start.date(), []).append(card(o))
+    free, free_total = [], 0
+    if can_move:  # randevusu olmayan açık işler, güne sürüklenerek planlanır
+        rest = select(ServiceOrder).where(ServiceOrder.closed_at.is_(None), ServiceOrder.appt_start.is_(None))
+        for key, col in (("personel", ServiceOrder.staff_id), ("servis", ServiceOrder.region_id)):
+            if (q.get(key) or "").isdecimal():
+                rest = rest.where(col == int(q[key]))
+        free_total = db.execute(select(func.count()).select_from(rest.subquery())).scalar()
+        free = [card(o) | {"s": f"{o.machine.model} · {o.staff.full_name if o.staff else 'Atanmamış'}"}
+                for o in db.execute(rest.order_by(ServiceOrder.id.desc()).limit(300)).scalars()]
     prev, nxt = (first - timedelta(days=1)).strftime("%Y-%m"), (first + timedelta(days=32)).strftime("%Y-%m")
     return render(ctx, "servis_ajanda.html", title="Ajanda", weeks=weeks, days=days, first=first, today=today, prev=prev, nxt=nxt,
-                  month=f"{MONTHS[first.month - 1]} {first.year}", staff=options(db, "staff"), regions=options(db, "region"))
+                  month=f"{MONTHS[first.month - 1]} {first.year}", can_move=can_move, free=free, free_total=free_total, staff=options(db, "staff"), regions=options(db, "region"))
+
+
+@router.post("/ssh/ajanda/tasi")
+async def agenda_move(ctx: Ctx = Depends(login_required)):
+    """Sürükle bırak: randevunun saati ve süresi korunur, günü değişir. Randevusu olmayan iş 09:00-10:00'a yazılır; gün boşsa randevu kaldırılır."""
+    ctx.require("srv.ajanda")
+    ctx.require("srv.servis", "duzenle")
+    form = await read_form(ctx)
+    db = ctx.db
+    try:
+        o = _open_order(db, int(form["is"]) if str(form.get("is") or "").isdecimal() else 0, form.get("version") or "")
+        day = parse_date(form.get("gun"), "Gün", required=False)
+        before = _state(o)
+        if day is None:
+            o.appt_start = o.appt_end = None
+        else:
+            if not 2000 <= day.year <= 2100:
+                raise UserError("Gün geçerli değil.")
+            start = datetime.combine(day, o.appt_start.time() if o.appt_start else time(9))
+            o.appt_end = start + (o.appt_end - o.appt_start) if o.appt_start and o.appt_end else None if o.appt_start else start + timedelta(hours=1)
+            o.appt_start = start
+        _audit_change(ctx, o, before, "SERVIS_RANDEVU_TASIMA")
+    except UserError as e:
+        db.rollback()
+        return JSONResponse({"hata": str(e)}, status_code=400)
+    out = {"version": o.version, "saat": f"{o.appt_start:%H:%M}" if o.appt_start else "", "gun": fmt_date(day) if day else "", "no": order_no(o)}
+    db.commit()
+    return out
 
 
 # ------------------------------------------------------------------ grafikler

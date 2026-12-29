@@ -3,6 +3,11 @@
 {% block content %}
 <div class="page-head"><div><div class="crumb">SSH – Teknik Servis</div><h1>Personel Atama</h1><div class="muted">Açık işler personele göre gösterilir.{% if can_assign %} İşleri işaretleyip personel seçin.{% endif %}</div></div></div>
 <form method="get" class="searchbar"><select name="servis" aria-label="Servis"><option value="">Servis: Tümü</option>{% for k, v in regions %}<option value="{{ k }}" {{ 'selected' if k|string == region }}>{{ v }}</option>{% endfor %}</select><button class="btn">Filtrele</button></form>
+{% if can_staff %}<details class="panel no-print" {{ 'open' if not staff }}><summary><b>SSH personeli ekle</b> <span class="muted">Buraya eklenen kişiye iş atanabilir.</span></summary>
+<form method="post" action="/ssh/atama/personel" class="form" style="margin-top:12px">{{ m.hidden(ctx) }}
+  <div class="grid grid-2">{{ m.select("Kayıtlı kullanıcıdan seç", "kullanici", others, blank="Seçilmedi") }}
+  {% if can_new %}{{ m.field("veya yeni personelin adı soyadı", "ad", attrs='maxlength="150"', help="Sisteme girişi olmayan personel açılır. Giriş ve yetki, Kullanıcı ve Yetki Yönetimi'nden verilir.") }}{% endif %}</div>
+  <div class="form-actions"><button class="btn btn-primary">Ekle</button></div></form></details>{% endif %}
 <form method="post" action="/ssh/atama">{{ m.hidden(ctx) }}<input type="hidden" name="servis" value="{{ region }}">
 {% if can_assign %}<div class="searchbar no-print"><select name="personel" required aria-label="Personel"><option value="">Personel seçin</option><option value="yok">Atamayı kaldır</option>{% for k, v in staff %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><button class="btn btn-primary">İşaretli işleri ata</button></div>{% endif %}
 <div class="board">

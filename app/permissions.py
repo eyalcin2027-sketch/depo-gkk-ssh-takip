@@ -117,6 +117,7 @@ MENU = [
             ("srv.iscilik", "İşçilikler", "iscilikler"), ("srv.yol", "Yol Ücretleri", "yol-ucretleri"), ("srv.doviz", "Döviz Kurları", "doviz"),
             ("srv.ariza", "Arızalar", "arizalar"), ("srv.yapilan", "Yapılanlar Tanımları", "yapilanlar"),
             ("srv.kontrol", "Kontrol Listesi", "kontrol-listesi"), ("srv.cihaz", "Cihazlar", "cihazlar"), ("srv.marka", "Markalar", "markalar"),
+            ("srv.kosul", "Ticari Koşullar", "ticari-kosullar"),
             ("srv.aksesuar", "Aksesuarlar", "aksesuarlar"), ("srv.patlak", "Patlak Tanımları", "patlaklar"),
             ("srv.depolar", "Depo Tanımları", "depolar"), ("srv.dis_servis", "Dış Servis Tanımları", "dis-servisler"),
             ("srv.departman", "Departmanlar", "departmanlar"), ("srv.haber", "Haberler", "haberler")),

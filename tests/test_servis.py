@@ -113,7 +113,7 @@ def test_kaydet_surum_ve_randevu(w):
     # eski sürümle kaydetme reddedilir, başka personelin değişikliği ezilmez
     r = w.post(url, data={"sekme": "randevu", "version": v})
     assert "değiştirildi" in r.text and order(oid).staff_id == S["u"]
-    assert "10:00 Servis Müşterisi A" in w.c.get("/ssh/ajanda").text
+    assert "<span data-time>10:00</span> Servis Müşterisi A" in w.c.get("/ssh/ajanda").text
 
 
 def test_maliyet_ve_satirlar(w):
@@ -802,8 +802,9 @@ def test_fieldco_eksikleri_dis_servis_dosya_form_ve_tek_acik_is(w):
     vid = w.upload("servis_dosya", "v.mp4", b"\x00\x00\x00\x18ftypmp42" + b"0" * 50).json()["id"]
     w.post(f"/ssh/servis/{oid}/dosya", data={"form_token": w.token(page), "servis_dosya": [vid], "dosya_aciklama": "sıvı teması"})
     assert "sıvı teması" in w.c.get(page).text and w.c.get(f"/dosya/{vid}").headers["content-type"] == "video/mp4"
-    # müşteriye verilen formda fiyat yoktur
-    form = w.c.get(f"/ssh/servis/{oid}/form").text
+    # fiyatlı form Fieldco örneğindeki gibidir (KDV %20); fiyatsız seçenekte tutar görünmez
+    assert "777,00 TRY" in (page := w.c.get(f"/ssh/servis/{oid}/form").text) and "932,40 TRY" in page
+    form = w.c.get(f"/ssh/servis/{oid}/form?fiyat=0").text
     assert "TEK-1" in form and "Bobinaj" in form and "Ses yapıyor" in form and "777" not in form
     add(w, "lokasyonlar", customer_id=b, name="Ek Depo", email="depo@ornek.test", extension="123")
     assert one(CustomerLocation, CustomerLocation.name == "Ek Depo").extension == "123"

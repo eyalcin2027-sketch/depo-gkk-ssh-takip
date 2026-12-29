@@ -58,7 +58,11 @@ TABLES = {
                              fields=[F("serial_no", "Seri no", req=True), F("customer_id", "Müşteri", "ref", True, "customer"),
                                      F("location_id", "Konum", "ref", ref="location"), F("model", "Model", req=True),
                                      F("device_id", "Ürün kategori", "ref", ref="cihaz"), F("brand_id", "Marka", "ref", ref="marka"),
-                                     F("stock_code", "Stok kodu", show=False), F("warranty_end", "Garanti bitiş tarihi", "date"), NOTE]),
+                                     F("stock_code", "Stok kodu", show=False), F("serial_no2", "Seri no 2", show=False),
+                                     F("warranty_start", "Garanti başlangıç tarihi", "date", show=False, help="Hücre garantisi"),
+                                     F("warranty_end", "Garanti bitiş tarihi", "date", help="Hücre garantisi"),
+                                     F("elec_warranty_start", "Elektronik garanti başlangıcı", "date", show=False),
+                                     F("elec_warranty_end", "Elektronik garanti bitişi", "date", show=False), NOTE]),
     "servisler": dict(model=ServiceRegion, title="Servisler (Bölgeler)", one="Servis", page="srv.bolge", sort="ad",
                       fields=[NAME, F("company", "Firma")] + ADDR + [NOTE]),
     "iscilikler": dict(model=Labor, title="İşçilikler", one="İşçilik", page="srv.iscilik", sort="ad",
@@ -79,6 +83,9 @@ TABLES = {
     "departmanlar": defs("Departmanlar", "Departman", "srv.departman", "departman"),
     "depolar": defs("Depo Tanımları", "Depo", "srv.depolar", "depo"),
     "dis-servisler": defs("Dış Servis Tanımları", "Dış servis", "srv.dis_servis", "dis_servis"),
+    "ticari-kosullar": dict(model=ServiceDef, title="Ticari Koşullar", one="Koşul", page="srv.kosul", kind="ticari_kosul", sort="sira",
+                            intro="Aktif koşullar, sıra numarasına göre servis formunun Ticari koşullar bölümünde maddeler halinde çıkar.",
+                            fields=[F("sort", "Sıra", "int"), F("name", "Başlık", req=True), F("note", "Koşul metni", "area", True)]),
     "servis-dokumanlari": dict(model=ServiceDocument, title="Servis Dokümanları", one="Doküman", page="srv.dokuman", sort="ad",
                                intro="Kılavuzlar ve servis formları. Ürün çizimleri Teknik Doküman Yönetimi'ndedir.",
                                fields=[F("name", "Doküman adı", req=True), F("type_id", "Tür", "ref", True, "dokuman_turu"),
@@ -374,6 +381,10 @@ def _check(db, obj, before):
             raise UserError("Seçilen konum bu müşteriye ait değil.")
     if isinstance(obj, Labor) and obj.vat is not None and obj.vat > 100:
         raise UserError("KDV %100'den büyük olamaz.")
+    if isinstance(obj, Machine):
+        for a, b, label in ((obj.warranty_start, obj.warranty_end, "Garanti"), (obj.elec_warranty_start, obj.elec_warranty_end, "Elektronik garanti")):
+            if a and b and b < a:
+                raise UserError(f"{label} bitişi başlangıcından önce olamaz.")
     if isinstance(obj, News) and obj.end_date and obj.end_date < obj.publish_date:
         raise UserError("Bitiş tarihi yayın tarihinden önce olamaz.")
     if isinstance(obj, ChecklistQuestion) and obj.parent_id:

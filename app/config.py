@@ -30,6 +30,7 @@ SESSION_MAX_AGE = int(os.environ.get("DEPO_OTURUM_SURESI", 60 * 60 * 10))  # 10 
 TIMEZONE = "Europe/Istanbul"
 
 MAX_UPLOAD_MB = int(os.environ.get("DEPO_MAX_DOSYA_MB", 50))
+MAX_VIDEO_MB = int(os.environ.get("DEPO_MAX_VIDEO_MB", 500))  # telefonla çekilen 2-3 dakikalık video
 MAX_ZIP_MB = int(os.environ.get("DEPO_MAX_ZIP_MB", 300))
 MAX_ZIP_FILES = 2000
 PAGE_SIZE = 25

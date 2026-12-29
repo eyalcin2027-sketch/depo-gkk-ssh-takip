@@ -27,6 +27,7 @@
     </select>
   {% endfor %}
   {% for k, v in (keep or {}).items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  {{ m.keep_filters(lst) }}
   {% if request.query_params.get('sirala') %}<input type="hidden" name="sirala" value="{{ request.query_params.get('sirala') }}">{% endif %}
   <button class="btn" type="submit">Filtrele</button>
   {% if request.query_params %}<a class="btn btn-ghost" href="{{ request.url.path }}{{ '?' ~ (keep|urlencode) if keep }}">Temizle</a>{% endif %}

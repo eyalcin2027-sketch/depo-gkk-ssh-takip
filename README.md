@@ -34,6 +34,13 @@ python calistir.py
 > "🖼 Galeriden / dosyadan seç" ise isteğe bağlı olarak galeriden yükleme sağlar. Kalıcı kullanımda uygulamayı
 > şirket içi bir sunucuda HTTPS (ör. IIS/nginx ters vekil) arkasında yayınlamanız güvenlik için önerilir.
 
+> **Listeler:** her sütun başlığındaki huni simgesi o sütunu filtreler (birden çok sütun ve değer birlikte seçilebilir). Filtre listenin
+> tamamına ve Excel'e aktarmaya uygulanır. Sayfa başına satır sayısı (15-100) listenin altından seçilir.
+>
+> **Videolar:** iş emrinde telefonla çekilen video en fazla 500 MB olabilir (`DEPO_MAX_VIDEO_MB`); diğer dosyalarda sınır 50 MB'tır.
+> **Servis formu PDF'i** `reportlab` paketini kullanır; güncellemeden sonra `python -m pip install -r requirements.txt` çalıştırın.
+> KDV oranı ve formun altındaki iletişim bilgisi Sistem Ayarları'ndadır.
+
 ## Test verisi (demo) – gerçek veriden ayrı
 
 ```

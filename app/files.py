@@ -1,10 +1,13 @@
 """Dosya yükleme, tür kontrolü ve saklama."""
 import hashlib
+import io
 import mimetypes
 import os
 import uuid
 from datetime import datetime
 from pathlib import Path
+
+from starlette.concurrency import run_in_threadpool
 
 from . import config
 from .models import StoredFile
@@ -66,31 +69,53 @@ def check_content(ext: str, head: bytes):
         raise UserError("Dosya içeriği uzantısıyla uyuşmuyor.")
 
 
-def store_bytes(db, data: bytes, original_name: str, purpose: str, user_id, allowed_ext=None,
-                entity_type=None, entity_id=None) -> StoredFile:
-    original_name = safe_name(original_name)
-    ext = ext_of(original_name)
+def _prepare(name, purpose, size, head, allowed_ext=None):
+    """Dosyayı denetler; (temiz ad, saklanacağı göreli yol) döner."""
+    name = safe_name(name)
+    ext = ext_of(name)
     allowed = allowed_ext if allowed_ext is not None else PURPOSES.get(purpose, (None, ""))[0]
     if allowed is not None and ext not in allowed:
         raise UserError(f"Bu alana yalnızca şu dosya türleri yüklenebilir: {', '.join(sorted(allowed))}.")
-    limit = config.MAX_ZIP_MB if purpose == "dokuman_zip" else config.MAX_UPLOAD_MB
-    if len(data) == 0:
+    limit = config.MAX_ZIP_MB if purpose == "dokuman_zip" else config.MAX_VIDEO_MB if ext in VIDEO_EXT else config.MAX_UPLOAD_MB
+    if size == 0:
         raise UserError("Dosya boş.")
-    if len(data) > limit * 1024 * 1024:
+    if size > limit * 1024 * 1024:
         raise UserError(f"Dosya boyutu en fazla {limit} MB olabilir.")
-    check_content(ext, data[:16])
+    check_content(ext, head)
     now = datetime.now()
-    rel = Path(purpose) / f"{now:%Y}" / f"{now:%m}" / f"{uuid.uuid4().hex}.{ext or 'bin'}"
+    return name, Path(purpose) / f"{now:%Y}" / f"{now:%m}" / f"{uuid.uuid4().hex}.{ext or 'bin'}"
+
+
+def _copy(src, rel):
+    """Akışı parça parça diske yazar (büyük video belleğe alınmaz); (boyut, sha256) döner."""
     full = config.UPLOAD_DIR / rel
     full.parent.mkdir(parents=True, exist_ok=True)
-    full.write_bytes(data)
-    sf = StoredFile(purpose=purpose, original_name=original_name, stored_path=str(rel),
-                    mime=mimetypes.guess_type(original_name)[0] or "application/octet-stream",
-                    size=len(data), sha256=hashlib.sha256(data).hexdigest(), uploaded_by=user_id,
-                    entity_type=entity_type, entity_id=entity_id)
+    sha, size = hashlib.sha256(), 0
+    try:
+        with open(full, "wb") as out:
+            while chunk := src.read(1024 * 1024):
+                sha.update(chunk)
+                size += len(chunk)
+                out.write(chunk)
+    except BaseException:
+        full.unlink(missing_ok=True)
+        raise
+    return size, sha.hexdigest()
+
+
+def _record(db, name, rel, size, sha, purpose, user_id, entity_type=None, entity_id=None):
+    sf = StoredFile(purpose=purpose, original_name=name, stored_path=str(rel),
+                    mime=mimetypes.guess_type(name)[0] or "application/octet-stream",
+                    size=size, sha256=sha, uploaded_by=user_id, entity_type=entity_type, entity_id=entity_id)
     db.add(sf)
     db.flush()
     return sf
+
+
+def store_bytes(db, data: bytes, original_name: str, purpose: str, user_id, allowed_ext=None,
+                entity_type=None, entity_id=None) -> StoredFile:
+    name, rel = _prepare(original_name, purpose, len(data), data[:16], allowed_ext)
+    return _record(db, name, rel, *_copy(io.BytesIO(data), rel), purpose, user_id, entity_type, entity_id)
 
 
 async def store_upload(db, upload, purpose, user_id, allowed_ext=None, required=True):
@@ -98,8 +123,13 @@ async def store_upload(db, upload, purpose, user_id, allowed_ext=None, required=
         if required:
             raise UserError("Lütfen bir dosya seçin.")
         return None
-    data = await upload.read()
-    return store_bytes(db, data, upload.filename, purpose, user_id, allowed_ext)
+    src = upload.file
+    size = src.seek(0, os.SEEK_END)
+    src.seek(0)
+    head = src.read(16)
+    src.seek(0)
+    name, rel = _prepare(upload.filename, purpose, size, head, allowed_ext)
+    return _record(db, name, rel, *await run_in_threadpool(_copy, src, rel), purpose, user_id)
 
 
 def full_path(sf: StoredFile) -> Path:

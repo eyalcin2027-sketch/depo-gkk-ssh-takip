@@ -6,8 +6,14 @@
 <form method="get" class="searchbar"><input type="hidden" name="ay" value="{{ first.strftime('%Y-%m') }}">
 {% for n, l, opts in (('personel', 'Personel', staff), ('servis', 'Servis', regions)) %}<select name="{{ n }}" aria-label="{{ l }}"><option value="">{{ l }}: Tümü</option>{% for k, v in opts %}<option value="{{ k }}" {{ 'selected' if k|string == request.query_params.get(n) }}>{{ v }}</option>{% endfor %}</select>{% endfor %}
 <button class="btn">Filtrele</button></form>
-<div class="cal"><div class="cal-row cal-head">{% for g in ('Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz') %}<div>{{ g }}</div>{% endfor %}</div>
-{% for w in weeks %}<div class="cal-row">{% for g in w %}<div class="cal-day{{ ' off' if g.month != first.month }}{{ ' today' if g == today }}{{ ' none' if not days.get(g) }}"><div class="cal-no"><span class="cal-short">{{ g.day }}</span><span class="cal-long">{{ g|d }}</span></div>
-{% for e in days.get(g, []) %}{% if e.url %}<a class="cal-ev b-{{ e.c }}" href="{{ e.url }}">{{ e.t }}<br><small>{{ e.s }}</small></a>{% else %}<div class="cal-ev b-{{ e.c }}">{{ e.t }}<br><small>{{ e.s }}</small></div>{% endif %}{% endfor %}</div>{% endfor %}</div>{% endfor %}</div>
-{% if not days %}<p class="muted">Bu ay için randevu yok.</p>{% endif %}
+{% macro ev(e) %}<{{ 'a' if e.url else 'div' }} class="cal-ev b-{{ e.c }}{{ ' can-move' if e.move }}" {% if e.url %}href="{{ e.url }}" {% endif %}draggable="false" {% if e.move %}data-id="{{ e.id }}" data-version="{{ e.v }}"{% endif %} data-at="{{ e.at }}"><span data-time>{{ e.at }}</span> {{ e.t }}<br><small>{{ e.s }}</small></{{ 'a' if e.url else 'div' }}>{% endmacro %}
+{% if can_move %}<p class="muted no-print">Randevuyu başka güne almak için tutup sürükleyin; saat ve süre aynı kalır. Telefonda önce kısa süre basılı tutun.</p>
+{% if free %}<details class="panel cal-free no-print" {{ 'open' if free|length <= 40 }}><summary><b>Randevusu olmayan açık işler ({{ free_total }})</b> <span class="muted">Takvimde bir güne sürükleyin, 09:00'a yazılır.</span></summary>
+<input type="search" placeholder="Bu işlerde ara" aria-label="Randevusu olmayan işlerde ara" data-free-search data-no-draft>
+<div class="cal-free-list" data-free>{% for e in free %}{{ ev(e) }}{% endfor %}</div>{% if free_total > free|length %}<p class="muted">En yeni {{ free|length }} iş gösteriliyor.</p>{% endif %}</details>{% endif %}{% endif %}
+<div class="cal" {{ 'data-move' if can_move }}><div class="cal-row cal-head">{% for g in ('Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz') %}<div>{{ g }}</div>{% endfor %}</div>
+{% for w in weeks %}<div class="cal-row">{% for g in w %}<div class="cal-day{{ ' off' if g.month != first.month }}{{ ' today' if g == today }}{{ ' none' if not days.get(g) }}" data-day="{{ g.isoformat() }}"><div class="cal-no"><span class="cal-short">{{ g.day }}</span><span class="cal-long">{{ g|d }}</span></div>
+{% for e in days.get(g, []) %}{{ ev(e) }}{% endfor %}</div>{% endfor %}</div>{% endfor %}</div>
+{% if not days %}<p class="muted" data-no-appt>Bu ay için randevu yok.</p>{% endif %}
 {% endblock %}
+{% block scripts %}{% if can_move %}<script src="/static/ajanda.js?v=1"></script>{% endif %}{% endblock %}

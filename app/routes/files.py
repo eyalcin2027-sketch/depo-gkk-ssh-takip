@@ -49,13 +49,16 @@ VIEW_PERMS = {
 
 @router.post("/api/dosya")
 async def upload(ctx: Ctx = Depends(login_required)):
+    uid = ctx.user.id
+    # Video yüklemesi sahadan dakikalar sürebilir; bu sırada veritabanı kilitli kalmasın diye işlem önce bırakılır
+    ctx.db.rollback()
     form = await ctx.request.form()
     ctx.check_csrf(form.get("csrf"))
     purpose = form.get("amac") or ""
     if purpose not in UPLOAD_PERMS:
         return JSONResponse({"hata": "Geçersiz yükleme türü."}, status_code=400)
     ctx.require_any(UPLOAD_PERMS[purpose])
-    sf = await store_upload(ctx.db, form.get("dosya"), purpose, ctx.user.id)
+    sf = await store_upload(ctx.db, form.get("dosya"), purpose, uid)
     ctx.db.commit()
     return {"id": sf.id, "ad": sf.original_name, "boyut": sf.size}
 

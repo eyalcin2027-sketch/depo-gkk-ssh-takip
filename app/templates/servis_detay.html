@@ -23,6 +23,11 @@
 {% elif ctx.can('srv.servis', 'onayla') %}
 <form method="post" class="inline" action="/ssh/servis/{{ o.id }}/{{ 'ac' if o.closed_at else 'kapat' }}">{{ m.hidden(ctx) }}<input type="hidden" name="version" value="{{ o.version }}"><button class="btn {{ '' if o.closed_at else 'btn-primary' }}">{{ 'Yeniden aç' if o.closed_at else 'İş emrini kapat' }}</button></form>{% endif %}</div></div>
 {% if o.receipts %}<p class="muted">Depo kabulü: {% for r in o.receipts %}<a href="/ssh/kayit/{{ r.id }}">{{ rec_no("SSH", r.id) }}</a> ({{ r.arrival_date|d }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+{% if can_files %}<div class="quick no-print" data-quick="/ssh/servis/{{ o.id }}/dosya" data-purpose="servis_dosya" {{ 'data-reload' if tab == 'dosya' }}>
+  <label class="btn btn-primary">📷 Fotoğraf çek<input type="file" accept="image/*" capture="environment" hidden></label>
+  <label class="btn btn-primary">🎥 Video çek<input type="file" accept="video/*" capture="environment" hidden></label>
+  <input type="text" maxlength="1000" placeholder="Açıklama (isteğe bağlı)" aria-label="Çekilen dosyanın açıklaması">
+  <span class="upload-status muted" aria-live="polite">Çektiğiniz dosya bu işe hemen eklenir.</span></div>{% endif %}
 {{ m.tabs(tabs, tab) }}
 {% set ro = '' if can_edit else 'disabled' %}
 
@@ -36,7 +41,8 @@
   {{ m.select("Servis durumu", "status_id", ref.servis_durumu, o.status_id, required=True, attrs=ro) }}
   {{ m.select("Servis türü", "type_id", ref.servis_turu, o.type_id, required=True, attrs=ro) }}
   {{ m.select("İstek nasıl geldi", "request_id", ref.istek_sekli, o.request_id or '', attrs=ro) }}
-  {{ m.select("Öncelik", "priority_id", ref.oncelik, o.priority_id or '', attrs=ro) }}</div>
+  {{ m.select("Öncelik", "priority_id", ref.oncelik, o.priority_id or '', attrs=ro) }}
+  {{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, blank="Atanmadı") }}</div>
   {{ m.field("Yapılanlar", "done_text", o.done_text, type="textarea", attrs=ro) }}
   {% if done and can_edit %}<p class="muted">Hazır yapılanlar: {% for d in done %}<button type="button" class="btn btn-sm" data-add-done="{{ d }}">{{ d }}</button> {% endfor %}</p>{% endif %}
   {{ m.field("Özel açıklama", "note", o.note, type="textarea", attrs=ro) }}
@@ -56,13 +62,15 @@
   <div class="grid grid-2">
   {{ m.field("Randevu başlangıcı", "appt_start", o.appt_start.strftime('%Y-%m-%dT%H:%M') if o.appt_start else '', type="datetime-local", attrs=ro) }}
   {{ m.field("Randevu bitişi", "appt_end", o.appt_end.strftime('%Y-%m-%dT%H:%M') if o.appt_end else '', type="datetime-local", attrs=ro) }}
+  {{ m.field("Gidiş (müşteriye varış)", "visit_start", o.visit_start.strftime('%Y-%m-%dT%H:%M') if o.visit_start else '', type="datetime-local", attrs=ro) }}
+  {{ m.field("Ayrılış", "visit_end", o.visit_end.strftime('%Y-%m-%dT%H:%M') if o.visit_end else '', type="datetime-local", attrs=ro, help="Gidiş ve ayrılış, servis formunda toplam çalışma saati olarak hesaplanır.") }}
   {{ m.select("Servis (bölge)", "region_id", ref.region, o.region_id or '', attrs=ro) }}
-  {{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, help="Kullanıcı ve Yetki Yönetimi'nde \"SSH personeli\" olarak işaretli kullanıcılar.") }}</div>
+  {{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, help="Kullanıcı ve Yetki Yönetimi'nde \"SSH personeli\" olarak işaretli kullanıcılar.") }}{% if can_staff %}<p class="muted">Kişi listede yoksa <a href="/ssh/atama">Personel Atama</a> sayfasından ekleyin.</p>{% endif %}</div>
   {% if can_edit %}<div class="form-actions"><button class="btn btn-primary">Kaydet</button></div>{% endif %}</form>
 
 {% elif tab == 'maliyet' %}
 <div class="table-wrap"><table class="tbl"><thead><tr><th>Açıklama</th><th>Stok kodu</th><th>İşçilik / Parça</th><th>Servis tipi</th><th class="num">Birim fiyat</th><th class="num">Miktar</th><th class="num">İskonto %</th><th class="num">Tutar</th><th class="no-print">İşlem</th></tr></thead><tbody>
-{% for x in lines if x.kind in COST %}<tr><td data-label="Açıklama">{{ x.text }}</td><td data-label="Stok kodu">{{ x.stock_code or '—' }}{% if x.source_key %}<br><small class="muted">{{ place_names.get(x.source_key, '') }}</small>{% endif %}</td><td data-label="Tür">{{ COST[x.kind] }}</td><td data-label="Servis tipi">{{ x.charge }}</td><td data-label="Birim fiyat" class="num">{{ x.price|money }}</td><td data-label="Miktar" class="num">{{ x.qty|num }}</td><td data-label="İskonto %" class="num">{{ x.discount|num }}</td><td data-label="Tutar" class="num">{{ x.amount|money(x.currency) }}</td><td data-label="İşlem" class="no-print">{{ remove(x) }}</td></tr>
+{% for x in lines if x.kind in COST %}<tr><td data-label="Açıklama">{{ x.text }}</td><td data-label="Stok kodu">{{ x.stock_code or '—' }}{% if x.source_key %}<br><small class="muted">{{ place_names.get(x.source_key, '') }}</small>{% endif %}</td><td data-label="Tür">{{ COST[x.kind] }}</td><td data-label="Servis tipi">{{ charge_of(x) }}</td><td data-label="Birim fiyat" class="num">{{ x.price|money }}</td><td data-label="Miktar" class="num">{{ x.qty|num }}</td><td data-label="İskonto %" class="num">{{ x.discount|num }}</td><td data-label="Tutar" class="num">{{ x.amount|money(x.currency) }}</td><td data-label="İşlem" class="no-print">{{ remove(x) }}</td></tr>
 {% else %}<tr class="empty"><td colspan="9">Maliyet kalemi yok.</td></tr>{% endfor %}</tbody></table></div>
 <p><b>Ücretli toplam:</b> {{ total or '—' }}</p>
 {% if part_requests or (can_edit and ctx.can('srv.istek', 'olustur')) %}<p><b>Parça istekleri:</b>
@@ -100,7 +108,7 @@
 {% if accept_files %}<div class="panel">{{ m.photo_gallery(accept_files, "Depo kabulünde çekilen fotoğraflar") }}</div>{% endif %}
 <div class="panel">{% if files %}<ul class="photo-list">{% for f in files %}<li><a href="/dosya/{{ f.id }}" target="_blank" rel="noopener" title="{{ f.note or f.original_name }}">{% if f.mime.startswith('image/') %}<img src="/dosya/{{ f.id }}" alt="{{ f.note or f.original_name }}" loading="lazy">{% else %}<span class="file-icon">{{ '🎬' if f.mime.startswith('video/') else '📄' }}</span>{% endif %}</a>{% if f.note %}<span class="photo-note">{{ f.note }}</span>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="muted">Dosya yok.</p>{% endif %}</div>
 {% if not o.closed_at and ctx.can('srv.servis', 'belge') %}<form method="post" action="/ssh/servis/{{ o.id }}/dosya" class="panel form">{{ m.hidden(ctx, token) }}
-  {{ m.photo_multi("servis_dosya", "servis_dosya", "Fotoğraf, video veya PDF", 0, accept="image/*,video/mp4,video/quicktime,application/pdf") }}
+  {{ m.photo_multi("servis_dosya", "servis_dosya", "Fotoğraf, video veya PDF", 0, accept="image/*,video/mp4,video/quicktime,application/pdf", video=True) }}
   {{ m.field("Açıklama", "dosya_aciklama", help="Eklenen dosyaların hepsine yazılır (ör. sıvı teması, onarım sonrası).") }}
   <div class="form-actions"><button class="btn btn-primary">Dosyaları ekle</button></div></form>{% endif %}
 

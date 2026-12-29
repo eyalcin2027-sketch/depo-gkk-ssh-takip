@@ -4,6 +4,7 @@ import json
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
+from ..db import text_has
 from ..models import AuditLog
 from ..security import Ctx, login_required
 from ..utils import fmt_dt, local_day_bounds_utc, parse_date, UserError
@@ -14,7 +15,7 @@ router = APIRouter()
 
 ACTION_LABELS = {
     "SERVIS_IS_EMRI": "Servis iş emri oluşturma", "SERVIS_GUNCELLEME": "Servis iş emri güncelleme",
-    "SERVIS_ATAMA": "Servis personel atama", "SERVIS_KAPATMA": "Servis iş emri kapatma",
+    "SERVIS_RANDEVU_TASIMA": "Ajandada randevu taşıma", "SERVIS_ATAMA": "Servis personel atama", "SERVIS_KAPATMA": "Servis iş emri kapatma",
     "SERVIS_YENIDEN_ACMA": "Servis iş emri yeniden açma", "SERVIS_SATIR_EKLEME": "Servis satırı ekleme",
     "SERVIS_SATIR_KALDIRMA": "Servis satırı kaldırma", "SERVIS_DOSYA": "Servis dosyası ekleme",
     "SERVIS_KONTROL": "Servis kontrol listesi", "MUSTERI_BIRLESTIRME": "Müşteri birleştirme",
@@ -45,7 +46,7 @@ def filtered(request):
     if q.get("tur"):
         stmt = stmt.where(AuditLog.action_type == q.get("tur"))
     if q.get("kullanici"):
-        stmt = stmt.where(AuditLog.username.ilike(f"%{q.get('kullanici')}%"))
+        stmt = stmt.where(text_has(AuditLog.username, q["kullanici"]))
     try:
         if q.get("bas"):
             stmt = stmt.where(AuditLog.created_at >= local_day_bounds_utc(parse_date(q.get("bas")))[0])

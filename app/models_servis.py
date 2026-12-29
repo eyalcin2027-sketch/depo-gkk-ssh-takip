@@ -127,7 +127,11 @@ class Machine(ActiveMixin, Base):
     brand_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
     model: Mapped[str] = mapped_column(String(200), nullable=False)
     stock_code: Mapped[str] = mapped_column(String(100), default="")
+    serial_no2: Mapped[str] = mapped_column(String(150), default="", server_default="")
+    warranty_start: Mapped[object | None] = mapped_column(Date)  # hücre garantisi
     warranty_end: Mapped[object | None] = mapped_column(Date)
+    elec_warranty_start: Mapped[object | None] = mapped_column(Date)  # elektronik garantisi
+    elec_warranty_end: Mapped[object | None] = mapped_column(Date)
     customer = relationship("Customer")
     location = relationship("CustomerLocation")
     device = relationship("ServiceDef", foreign_keys=[device_id])
@@ -154,6 +158,8 @@ class ServiceOrder(TimestampMixin, Base):
     note: Mapped[str] = mapped_column(Text, default="")
     appt_start: Mapped[datetime | None] = mapped_column(DateTime)  # yerel saat
     appt_end: Mapped[datetime | None] = mapped_column(DateTime)
+    visit_start: Mapped[datetime | None] = mapped_column(DateTime)  # müşteriye varış, yerel saat
+    visit_end: Mapped[datetime | None] = mapped_column(DateTime)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
     closed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -389,9 +395,11 @@ class ChecklistAnswer(TimestampMixin, Base):
 COST_KINDS = {"PARCA": "Parça", "ISCILIK": "İşçilik", "DIS_SERVIS": "Dış servis", "YOL": "Yol", "DIGER": "Diğer"}
 FIELDCO_AMOUNT = "Fieldco'dan aktarılan tutar"  # aktarılan servisin tutarı bu açıklamalı maliyet kalemidir
 
+NEW_STATUS = "Servis Kaydı Alındı"  # yeni açılan her işin kendiliğinden aldığı durum (Emine kararı, 2026-12-29)
+
 # İlk kurulumda eklenen seçim listeleri (Fieldco'daki kullanımla aynı adlar); ekrandan değiştirilebilir.
 SEED = {
-    "servis_durumu": [("İş Beklemede", "blue"), ("Planlama Yapıldı", "yellow"), ("İş Başlangıcı", "blue"),
+    "servis_durumu": [(NEW_STATUS, "blue"), ("İş Beklemede", "blue"), ("Planlama Yapıldı", "yellow"), ("İş Başlangıcı", "blue"),
                       ("Fabrikaya Gönderilecek", "yellow"), ("Fabrikaya Alındı", "blue"),
                       ("İşlem Sırası Bekliyor / Beklemede", "yellow"), ("İşlemde / Tamir Aşamasında", "blue"),
                       ("Teklif Verilecek", "yellow"), ("Teklif Verildi", "yellow"), ("YEÇ Kontrol", "blue"),
@@ -419,4 +427,19 @@ def seed_defs(db):
             continue
         for i, (name, color) in enumerate(items, 1):
             db.add(ServiceDef(kind=kind, name=name, color=color, sort=i * 10))
+    db.flush()
+    new_status(db)
     db.commit()
+
+
+def new_status(db):
+    """Yeni işin durumu. Listede yoksa (eski veritabanı, adı değiştirilmiş kayıt) eklenir."""
+    from sqlalchemy import select
+    from .utils import name_key
+    for s in db.execute(select(ServiceDef).where(ServiceDef.kind == "servis_durumu")).scalars():
+        if name_key(s.name) == name_key(NEW_STATUS):
+            return s
+    s = ServiceDef(kind="servis_durumu", name=NEW_STATUS, color="blue", sort=5)
+    db.add(s)
+    db.flush()
+    return s

@@ -8,7 +8,7 @@ from ..permissions import REPORTS
 from ..security import Ctx, Forbidden, login_required
 from ..services.reports import REPORT_FUNCS
 from ..utils import UserError, fmt_date, fmt_dt, fmt_num, parse_date, to_local
-from ..web import render
+from ..web import C, ColumnFilter, Pager, R, render
 from ..xlsx import _cell_text, xlsx_response  # noqa: F401
 from .audit_log import ACTION_LABELS, filtered
 
@@ -66,16 +66,10 @@ def report_view(key: str, ctx: Ctx = Depends(login_required)):
         raise HTTPException(404)
     ctx.require(f"rapor.{key}")
     s, e, cols, rows, totals, rng = _run(ctx, key)
-    try:
-        page = max(1, int(ctx.request.query_params.get("sayfa") or 1))
-    except ValueError:
-        page = 1
-    size = 50
-    pages = max(1, (len(rows) + size - 1) // size)
-    page = min(page, pages)
-    view = [[_cell_text(v) for v in r] for r in rows[(page - 1) * size: page * size]]
-    return render(ctx, "report_view.html", own_export=True, title=TITLES[key], key=key, cols=cols, rows=view, totals=totals, rng=rng,
-                  total=len(rows), page=page, pages=pages, can_download=ctx.can(f"rapor.{key}", "rapor"))
+    lst = Pager(ctx.request)
+    return render(ctx, "report_view.html", own_export=True, title=TITLES[key], key=key, cols=[C(c) for c in cols],
+                  rows=[R([_cell_text(v) for v in r]) for r in rows], lst=lst, totals=[] if lst.columns.active else totals, rng=rng,
+                  can_download=ctx.can(f"rapor.{key}", "rapor"))
 
 
 @router.get("/raporlar/{key}/excel")
@@ -84,5 +78,10 @@ def report_xlsx(key: str, ctx: Ctx = Depends(login_required)):
         raise HTTPException(404)
     ctx.require(f"rapor.{key}", "rapor")
     s, e, cols, rows, totals, rng = _run(ctx, key)
+    flt = ColumnFilter(ctx.request)
+    if flt.active:  # ekrandaki sütun filtreleri indirilen dosyada da geçerlidir; toplamlar tüm kayıtlara ait olduğundan yazılmaz
+        keep = flt.apply([R([_cell_text(v) for v in r] + [r]) for r in rows])
+        rows, totals = [r["cells"][-1] for r in keep], []
+        rng += " · Filtre: " + "; ".join(f"{label}: {text}" for label, text, _ in flt.chips([C(c) for c in cols]))
     sub = f"Tarih aralığı: {rng} · Oluşturan: {ctx.user.full_name} · {fmt_dt(datetime.now(timezone.utc))}"
     return xlsx_response(TITLES[key], cols, rows, totals, sub, f"{key}_raporu.xlsx")
