@@ -561,6 +561,7 @@ def order_form(oid: int, ctx: Ctx = Depends(login_required)):
                   can_revoke=ctx.can("srv.servis", "duzenle") and get_setting(ctx.db, "musteri_baglantilari"),
                   can_sign=any(can_set_signature(ctx, u) for u in o.team),
                   choices=servis_formu.term_choices(ctx.db, oid) if _can_terms(ctx) else None, can_define_terms=ctx.can("srv.kosul", "olustur"),
+                  can_region=ctx.can("srv.bolge", "duzenle"),
                   can_customer_sign=ctx.can("srv.servis", "belge") and o.closed_at is None)
 
 

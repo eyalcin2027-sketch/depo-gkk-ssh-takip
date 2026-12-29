@@ -16,7 +16,7 @@
 <p class="upload-status muted" aria-live="polite">Seçiminiz kendiliğinden kaydedilir.</p>
 {% else %}<p class="muted">Henüz koşul eklenmemiş.</p>{% endif %}
 {% if can_define_terms %}<p><a href="/ssh/t/ticari-kosullar">Koşul listesini düzenle</a></p>{% endif %}</form>{% endif %}
-{% if can_revoke and (f.images or f.videos or f.others) %}<form method="post" class="no-print" action="/ssh/servis/{{ o.id }}/form/baglanti-iptal">{{ m.hidden(ctx) }}<p class="muted">Bu formdaki resim ve videolar, PDF'i alan kişide giriş yapmadan açılır. <button class="btn btn-sm">Eski bağlantıları iptal et</button></p></form>{% endif %}
+{% if can_revoke and (f.attachments) %}<form method="post" class="no-print" action="/ssh/servis/{{ o.id }}/form/baglanti-iptal">{{ m.hidden(ctx) }}<p class="muted">Bu formdaki resim ve videolar, PDF'i alan kişide giriş yapmadan açılır. <button class="btn btn-sm">Eski bağlantıları iptal et</button></p></form>{% endif %}
 <div class="srv-form panel">
 <div class="rep-head"><img src="/static/solion-logo.png?v=2" alt="Solion" width="146" height="29"><div class="rep-title"><h1>Servis Raporu</h1><span class="muted">Service Report</span></div>
 <div class="rep-ref"><b>Referans / Ref. No: {{ f.ref }}</b><br>{% if f.ext %}İş emri: {{ f.no }}<br>{% endif %}Bölge / Region: {{ f.region or "—" }}</div></div>
@@ -30,18 +30,18 @@
 <div class="table-wrap"><table class="tbl" data-plain><thead><tr><th>Stok kodu</th><th>Açıklama</th><th>Tür</th><th>Servis tipi</th>{% if f.with_price %}<th class="num">Birim fiyat</th><th class="num">İndirim %</th>{% endif %}<th class="num">Miktar</th>{% if f.with_price %}<th class="num">Tutar</th>{% endif %}</tr></thead><tbody>
 {% for x in f.costs %}<tr><td data-label="Stok kodu">{{ x.code or "—" }}</td><td data-label="Açıklama">{{ x.text }}</td><td data-label="Tür">{{ x.kind }}</td><td data-label="Servis tipi">{{ x.charge }}</td>{% if f.with_price %}<td data-label="Birim fiyat" class="num">{{ x.price }}</td><td data-label="İndirim %" class="num">{{ x.discount }}</td>{% endif %}<td data-label="Miktar" class="num">{{ x.qty }}</td>{% if f.with_price %}<td data-label="Tutar" class="num">{{ x.amount }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
 {% for t in f.totals %}<dl class="rep-total">{% for k, v in t %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}</dl>{% endfor %}{% endif %}
+{% if f.attachments %}<h2>Ekler / Attachments</h2>
+<div class="table-wrap"><table class="tbl rep-files" data-plain><thead><tr><th class="no">No</th><th>Açıklama</th><th>Tür</th><th>Bağlantı</th></tr></thead><tbody>
+{% for x in f.attachments %}<tr><td class="no">{{ x.no }}</td><td class="txt">{{ x.text }}</td><td>{{ x.kind }}</td><td><a href="{{ share(x.file) }}" target="_blank" rel="noopener">{{ x.action }}</a></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 <div id="kosullar" {{ 'hidden' if not f.terms }}><h2>Ticari koşullar / Commercial terms</h2><ol class="rep-terms">{% for x in f.terms %}<li><b>{{ x.name }}:</b> <span class="pre">{{ x.note }}</span></li>{% endfor %}</ol></div>
 <p class="muted">Bilgilerin doğruluğunu onaylarım. / I confirm the accuracy of the information.</p>
 <div class="sign"><div><b>Müşteri yetkilisi / Customer</b><br>Ad soyad: {{ f.customer_signer }}<br>{% if f.customer_sign %}<img src="/dosya/{{ f.customer_sign }}" alt="Müşteri imzası">{% if f.customer_sign_at %}<span class="muted">{{ f.customer_sign_at }}</span>{% endif %}{% else %}<span class="muted">İmza / tarih</span>{% endif %}
 {% if can_customer_sign %}<a class="no-print" href="/ssh/servis/{{ o.id }}/imza">{{ "Yeniden imzalat" if f.customer_sign else "Müşteriye imzalat" }}</a>{% endif %}</div>
 <div><b>Servis personeli / Service staff</b>{% for name, fid in f.staff_signs %}<br>Ad soyad: {{ name }}<br>{% if fid %}<img src="/dosya/{{ fid }}" alt="{{ name }} imzası">{% else %}<span class="muted">İmza / tarih</span>{% endif %}{% endfor %}
 {% if can_sign %}<a class="no-print" href="/ssh/imzalar">İmza ekle veya değiştir</a>{% endif %}</div>
-<div><b>Yetkili servis / Authorized service</b>{% for x in f.service %}<br>{{ x }}{% endfor %}</div></div>
+<div><b>Yetkili servis / Authorized service</b>{% for x in f.service %}<br>{{ x }}{% endfor %}
+{% if o.region and can_region %}<br><a class="no-print" href="/ssh/t/servisler/{{ o.region_id }}">{{ "Adresi düzenle" if o.region.address else "Adres ekle" }}</a>{% endif %}</div></div>
 <div class="rep-foot"><span>{{ f.contact.get("web", "") }}</span><span>{{ f.contact.get("eposta", "") }}</span></div>
-{% if f.images or f.videos or f.others %}<h2 class="rep-images">Görseller</h2>
-<div class="rep-gallery">{% for x in f.images %}<figure><a href="{{ share(x) }}" target="_blank" rel="noopener"><img src="/dosya/{{ x.id }}" alt="{{ x.note or x.original_name }}" loading="lazy"></a><figcaption>{{ x.note or "" }} <a href="{{ share(x) }}" target="_blank" rel="noopener">Resmi aç</a></figcaption></figure>{% endfor %}
-{% for x in f.videos %}<figure><a class="video-box" href="{{ share(x) }}" target="_blank" rel="noopener"><span class="play" aria-hidden="true"></span>Videoyu aç</a><figcaption>{{ x.note or x.original_name }}</figcaption></figure>{% endfor %}</div>
-{% for x in f.others %}<p><a href="{{ share(x) }}" target="_blank" rel="noopener">📄 {{ x.note or x.original_name }}</a></p>{% endfor %}{% endif %}
 </div>
 {% endblock %}
 {% block scripts %}{% if choices %}<script>

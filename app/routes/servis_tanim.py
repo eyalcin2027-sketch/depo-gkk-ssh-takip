@@ -65,7 +65,7 @@ TABLES = {
                                      F("elec_warranty_start", "Elektronik garanti başlangıcı", "date", show=False),
                                      F("elec_warranty_end", "Elektronik garanti bitişi", "date", show=False), NOTE]),
     "servisler": dict(model=ServiceRegion, title="Servisler (Bölgeler)", one="Servis", page="srv.bolge", sort="ad",
-                      fields=[NAME, F("company", "Firma")] + ADDR + [NOTE]),
+                      fields=[NAME, F("company", "Firma", help="Unvan. Firma, adres, ilçe, il ve telefon servis formundaki Yetkili servis kutusunda görünür.")] + ADDR + [NOTE]),
     "iscilikler": dict(model=Labor, title="İşçilikler", one="İşçilik", page="srv.iscilik", sort="ad",
                        fields=[NAME, F("price", "Saat ücreti", "money"), F("extra_price", "Artan saat", "money"), CUR,
                                F("vat", "KDV %", "num"), F("cost_price", "Maliyet fiyatı", "money"),

@@ -48,6 +48,11 @@ def term_choices(db, oid):
     return out
 
 
+def _attachment(no, sf):
+    kind = "Resim" if sf.mime.startswith("image/") else "Video" if sf.mime.startswith("video/") else "Belge"
+    return {"no": no, "file": sf, "text": sf.note or sf.original_name, "kind": kind, "action": {"Resim": "Resmi aç", "Video": "Videoyu aç", "Belge": "Belgeyi aç"}[kind]}
+
+
 def build(db, o, with_price=True):
     work = calisma.sessions(db, o.id)  # Başlat/Bitir kullanıldıysa duruşlar düşülmüş süre yazılır
     mac, cust, loc, reg = o.machine, o.customer, o.location, o.region
@@ -101,9 +106,8 @@ def build(db, o, with_price=True):
         "staff_signs": signs or [("", None)],
         "customer_sign": signed[-1].id if signed else None, "customer_signer": signed[-1].note.removeprefix("Müşteri imzası:").strip() if signed else "",
         "customer_sign_at": fmt_dt(drawn[-1].uploaded_at) if drawn else "",
-        "service": ([x for x in (reg.company or reg.name, reg.address, ", ".join(y for y in (reg.district, reg.city) if y), reg.phone) if x] if reg else []),
-        "images": [f for f in rest if f.mime.startswith("image/")], "videos": [f for f in rest if f.mime.startswith("video/")],
-        "others": [f for f in rest if not f.mime.startswith(("image/", "video/"))],
+        "service": ([x for x in (reg.company or reg.name, reg.address, " / ".join(y for y in (reg.district, reg.city) if y), reg.phone) if x] if reg else []),
+        "attachments": [_attachment(i, x) for i, x in enumerate(rest, 1)],
         "contact": get_setting(db, "servis_formu_iletisim"),
     }
 
@@ -182,7 +186,7 @@ def pdf(db, o, f, base):
         from reportlab.lib.units import mm
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.ttfonts import TTFont
-        from reportlab.platypus import Flowable, Image as Pic, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+        from reportlab.platypus import CondPageBreak, Image as Pic, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     except ImportError:
         raise UserError("PDF bileşeni bu bilgisayarda kurulu değil. Kurulum: python -m pip install -r requirements.txt")
     from xml.sax.saxutils import escape
@@ -216,7 +220,7 @@ def pdf(db, o, f, base):
         lab, val = (.17, .33) if cols == 2 else (.22, .78)
         return T([cells[i:i + cols * 2] for i in range(0, len(cells), cols * 2)], [W * lab, W * val] * cols)
 
-    gap = Spacer(1, 2.5 * mm)
+    gap = Spacer(1, 2 * mm)
     bar = Code128(f["ref"], barHeight=9 * mm, barWidth=.32 * mm, quiet=False)
     head = T([[Pic(str(LOGO), 44 * mm, 44 * mm * 29 / 146), [P("SERVİS RAPORU", 14, True, 1), P("SERVICE REPORT", 10, True, 1, soft)],
                [P(f"Referans / Ref. No: {f['ref']}", 8, True), Spacer(1, 1.5 * mm), bar, Spacer(1, 1 * mm),
@@ -246,80 +250,30 @@ def pdf(db, o, f, base):
     for t in f["totals"]:
         story += [gap, KeepTogether(T([[P(a, 8, a == t[-1][0], color=soft), P(b, 8.5, True, 2)] for a, b in t], [W * .28, W * .2],
                                       ("INNERGRID", (0, 0), (-1, -1), .4, line), hAlign="RIGHT"))]
+    if f["attachments"]:
+        blue = colors.HexColor("#1d4ed8")
+
+        def A(x):
+            return Paragraph(f'<a href="{escape(base + share_path(f, x["file"]))}"><u>{x["action"]}</u></a>', st(8, color=blue))
+        titles = [[P(a, 7, True, al), P(b, 6.5, False, al, soft)] for a, b, al in (("No", "#", 1), ("Açıklama", "Description", 0), ("Tür", "Type", 0), ("Bağlantı", "Link", 0))]
+        rows = [[P(x["no"], 8, False, 1), P(x["text"], 8), P(x["kind"], 8), A(x)] for x in f["attachments"]]
+        # Başlık, ilk satırlardan ayrı sayfada kalmasın
+        story += [CondPageBreak(30 * mm), gap, H("EKLER / ATTACHMENTS"), Spacer(1, 1 * mm),
+                  T([titles] + rows, [W * .07, W * .61, W * .13, W * .19], ("LINEBELOW", (0, 0), (-1, -1), .4, line), ("VALIGN", (0, 1), (-1, -1), "MIDDLE"),
+                    ("TOPPADDING", (0, 1), (-1, -1), 1.8), ("BOTTOMPADDING", (0, 1), (-1, -1), 2.2),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef1f5")), repeatRows=1)]
     if f["terms"]:
         story += [gap, H("TİCARİ KOŞULLAR / COMMERCIAL TERMS")]
         story += [P(f"{i}. {x['name']}: {x['note']}", 7.5) for i, x in enumerate(f["terms"], 1)]
 
     def sign(title, name, fid, at=""):
         sf = db.get(StoredFile, fid) if fid else None
-        return ([P(title, 7, color=soft)] if title else []) + [P(f"Adı soyadı: {name}", 8), Spacer(1, 1 * mm), (_picture(sf, 48 * mm, 17 * mm, 600) if sf else None) or Spacer(1, 17 * mm)] + ([P(at, 7, color=soft)] if at else [])
+        return ([P(title, 7, color=soft)] if title else []) + [P(f"Adı soyadı: {name}", 8), Spacer(1, 1 * mm), (_picture(sf, 48 * mm, 14 * mm, 600) if sf else None) or Spacer(1, 14 * mm)] + ([P(at, 7, color=soft)] if at else [])
     story += [gap, KeepTogether([P("Bilgilerin doğruluğunu onaylarım. / I confirm the accuracy of the information.", 7.5, color=soft), Spacer(1, 1 * mm),
                                  T([[sign("Müşteri yetkilisi / Customer", f["customer_signer"], f["customer_sign"], f["customer_sign_at"]),
                                      [x for i, (name, fid) in enumerate(f["staff_signs"]) for x in sign("" if i else "Servis personeli / Service staff", name, fid)],
                                      [P("Yetkili servis / Authorized service", 7, color=soft)] + [P(x, 8, i == 0) for i, x in enumerate(f["service"])]]],
                                    [W / 3] * 3, ("INNERGRID", (0, 0), (-1, -1), .8, line))])]
-    blue = colors.HexColor("#1d4ed8")
-
-    def A(text, sf, size=8):
-        return Paragraph(f'<a href="{escape(base + share_path(f, sf))}"><u>{escape(text)}</u></a>', st(size, color=blue))
-
-    class Linked(Flowable):
-        """Tamamı tıklanabilir resim."""
-        def __init__(self, inner, url):
-            super().__init__()
-            self.inner, self.url = inner, url
-
-        def wrap(self, aw, ah):
-            self.width, self.height = self.inner.wrap(aw, ah)
-            return self.width, self.height
-
-        def draw(self):
-            self.inner.drawOn(self.canv, 0, 0)
-            self.canv.linkURL(self.url, (0, 0, self.width, self.height), relative=1)
-
-    class VideoBox(Flowable):
-        """Oynat işaretli, tamamı tıklanabilir video kutusu."""
-        def __init__(self, url):
-            super().__init__()
-            self.url, self.width, self.height = url, W / 2 - 6 * mm, 45 * mm
-
-        def wrap(self, aw, ah):
-            return self.width, self.height
-
-        def draw(self):
-            c, w, h = self.canv, self.width, self.height
-            c.setFillColor(colors.HexColor("#1f2937"))
-            c.roundRect(0, 0, w, h, 2 * mm, stroke=0, fill=1)
-            c.setFillColor(colors.white)
-            x, y, r = w / 2, h / 2 + 4 * mm, 8 * mm
-            c.circle(x, y, r, stroke=0, fill=1)
-            c.setFillColor(colors.HexColor("#1f2937"))
-            p = c.beginPath()
-            p.moveTo(x - r * .3, y - r * .5)
-            p.lineTo(x - r * .3, y + r * .5)
-            p.lineTo(x + r * .55, y)
-            p.close()
-            c.drawPath(p, stroke=0, fill=1)
-            c.setFillColor(colors.white)
-            c.setFont("DjB", 9)
-            c.drawCentredString(x, 7 * mm, "Videoyu açmak için tıklayın")
-            c.linkURL(self.url, (0, 0, w, h), relative=1)
-
-    if f["images"] or f["videos"] or f["others"]:
-        story += [PageBreak(), P("GÖRSELLER", 13, True, 1), gap]
-        cells = []
-        for x in f["images"]:
-            pic = _picture(x, W / 2 - 6 * mm, 80 * mm, 1100)
-            cells.append([Linked(pic, base + share_path(f, x)) if pic else P(f"{x.original_name} (bu biçim PDF'te gösterilemiyor)", 7.5, color=soft), Spacer(1, 1 * mm)]
-                         + ([P(x.note, 8)] if x.note else []) + [A("Resmi aç", x)])
-        for x in f["videos"]:
-            cells.append([VideoBox(base + share_path(f, x)), Spacer(1, 1 * mm), P(x.note or x.original_name, 8), A("Videoyu aç", x)])
-        cells += [""] * (len(cells) % 2)
-        # Her satır bütün kalır: açıklama ve bağlantı resminden ayrı sayfaya düşmez
-        story += [KeepTogether(T([cells[i:i + 2]], [W / 2] * 2, box=False)) for i in range(0, len(cells), 2)]
-        if f["others"]:
-            story += [gap, H("Diğer dosyalar")] + [A(f"{x.note or 'Dosya'} ({x.original_name})", x) for x in f["others"]]
-
     def foot(c, doc):
         c.saveState()
         c.setStrokeColor(line)
@@ -330,6 +284,6 @@ def pdf(db, o, f, base):
         c.drawRightString(A4[0] - 12 * mm, 8 * mm, str(f["contact"].get("eposta", "")))
         c.restoreState()
     out = io.BytesIO()
-    SimpleDocTemplate(out, pagesize=A4, leftMargin=12 * mm, rightMargin=12 * mm, topMargin=10 * mm, bottomMargin=16 * mm,
+    SimpleDocTemplate(out, pagesize=A4, leftMargin=12 * mm, rightMargin=12 * mm, topMargin=10 * mm, bottomMargin=15 * mm,
                       title=f"Servis Raporu {f['ref']}", author="Solion").build(story, onFirstPage=foot, onLaterPages=foot)
     return out.getvalue()

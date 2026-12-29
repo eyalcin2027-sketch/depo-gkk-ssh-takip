@@ -291,6 +291,7 @@ def test_formdaki_resim_ve_video_baglantilari(w):
     form = w.c.get(f"/ssh/servis/{oid}/form").text
     key = re.search(rf'href="/paylas/([^/"]+)/{vid}"', form).group(1)
     assert f'href="/paylas/{key}/{img}"' in form and "Videoyu aç" in form
+    assert "<th>Bağlantı</th>" in form and f'<img src="/dosya/{img}"' not in form  # resimler formda görünmez, yalnızca bağlantı
     links = _pdf_links(w, oid)
     assert {f"http://testserver/paylas/{key}/{x}" for x in (vid, img)} <= links  # PDF'te sitenin tam adresi
     sign = max(q(StoredFile, StoredFile.purpose == "musteri_imza"), key=lambda f: f.id).id
@@ -438,3 +439,25 @@ def test_garanti_durumu():
                              (date(2025, 1, 6), date(2027, 1, 6), "Hücre garantisi dolmuş, Elektronik garantisi sürüyor"),
                              (date(2025, 1, 6), date(2025, 1, 6), "Garanti süresi dolmuş")):
         assert status(Machine(warranty_end=cell, elec_warranty_end=elec), day) == text
+
+
+def test_yetkili_servis_adresi_forma_gelir(w):
+    from app.models_servis import ServiceRegion
+    from scripts.servis_adresi import fill
+    add(w, "servisler", name="FABRİKA ADRES")
+    rid = one(ServiceRegion, ServiceRegion.name == "FABRİKA ADRES").id
+    oid = S["n1"]
+    with db() as s:
+        s.get(ServiceOrder, oid).region_id = rid
+        s.commit()
+    box = lambda: w.c.get(f"/ssh/servis/{oid}/form").text.split("Yetkili servis /")[1].split("rep-foot")[0]
+    assert "<br>FABRİKA ADRES" in box() and "Adres ekle" in box() and f"/ssh/t/servisler/{rid}" in box()
+    new = dict(company="Örnek Lokasyon", address="Örnek Cad. No:1", district="MERKEZ", city="ANTALYA")
+    with db() as s:
+        assert fill(s, "fabrika adres", new) == (list(new), [])
+        s.commit()
+    assert all(x in box() for x in ("Örnek Lokasyon", "Örnek Cad. No:1", "MERKEZ / ANTALYA", "Adresi düzenle"))
+    with db() as s:  # dolu alanın üstüne yazılmaz
+        assert fill(s, "FABRİKA ADRES", {**new, "address": "Başka"})[0] == []
+        assert s.get(ServiceRegion, rid).address == "Örnek Cad. No:1"
+    assert w.c.get(f"/ssh/servis/{oid}/form.pdf").content[:4] == b"%PDF"
