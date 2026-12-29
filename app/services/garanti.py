@@ -14,15 +14,13 @@ def years(db):
     return get_setting(db, "garanti_hucre_yil"), get_setting(db, "garanti_elektronik_yil")
 
 
-def fill(db, m, electronic=True):
-    """Yeni ürünün boş garanti alanlarını doldurur, dolu olanlara dokunmaz. Süre 0 ise hesaplanmaz.
-
-    electronic: elektronik garanti başlangıcı boşsa hücre garantisi başlangıcı kullanılsın mı.
-    """
+def fill(db, m):
+    """Ekrandan eklenen yeni ürünün boş garanti alanlarını doldurur, dolu olanlara dokunmaz. Süre 0 ise hesaplanmaz.
+    Elektronik garanti başlangıcı boşsa hücre garantisi başlangıcı alınır."""
     cell, elec = years(db)
     if m.warranty_start and not m.warranty_end and cell:
         m.warranty_end = add_years(m.warranty_start, cell)
-    if electronic and m.warranty_start and not m.elec_warranty_start and not m.elec_warranty_end and elec:
+    if m.warranty_start and not m.elec_warranty_start and not m.elec_warranty_end and elec:
         m.elec_warranty_start = m.warranty_start
     if m.elec_warranty_start and not m.elec_warranty_end and elec:
         m.elec_warranty_end = add_years(m.elec_warranty_start, elec)

@@ -20,7 +20,6 @@ from ..models_servis import (COST_KINDS, FIELDCO_AMOUNT, Accessory, CustomerLoca
 from ..routes.servis_tanim import ANSWER_TYPES, COLORS, DEF_KINDS, TABLES, _check
 from ..security import hash_password
 from ..utils import TZ, UserError, clean, fold, get_setting, name_key, parse_decimal
-from . import garanti
 from .excel_io import cell_text, norm_header
 
 MAX_ROWS = 50000
@@ -353,8 +352,7 @@ class Run:
                            serial_no2=clean(v.get("serial_no2"), 150),
                            **{k: v[k].date() for k in ("warranty_start", "warranty_end", "elec_warranty_start", "elec_warranty_end") if v.get(k)})
         if is_new:
-            # Hücre bitişi dosyada varsa tarihler kaynağından geliyordur; elektronik garanti kendiliğinden başlatılmaz
-            garanti.fill(self.db, m, electronic=m.warranty_end is None)
+            # Garanti bitişi burada hesaplanmaz: Fieldco'daki tarihler, boş olanlar dahil, olduğu gibi gelir (garanti.fill yalnızca ekrandan eklemede)
             self.put(self.machines, key, self.add(m))
         return m, is_new, changed
 

@@ -426,7 +426,7 @@ def test_garanti_excel_yuklemesi(w):
     url = str(w.c.post("/ssh/aktar", data={"csrf": w.csrf, "tur": "urunler"}, files={"dosya": ("u.csv", data)}).url)
     r = w.post(url, data={"form_token": w.token(url), "eylem": "aktar", **{f"col_{n}": i for i, n in enumerate(names)}})
     assert "Yükleme tamamlandı" in r.text
-    assert _warranty("GX-1") == ["2022-01-06", "2025-01-06", "2022-01-06", "2027-01-06"]
+    assert _warranty("GX-1") == ["2022-01-06", None, None, None]  # Excel'den yüklemede hesap yapılmaz
     assert _warranty("GX-2") == ["2022-01-06", "2024-01-06", None, None]  # dosyadaki tarihler olduğu gibi kalır
     assert _warranty("GR-4") == ["2026-01-01", None, None, None]  # kayıtlı ürün
 
