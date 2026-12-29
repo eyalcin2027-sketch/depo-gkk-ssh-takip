@@ -2,15 +2,16 @@
 import hashlib
 import hmac
 import secrets
+from datetime import timedelta
 
 from fastapi import Depends, Request
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config
 from .db import get_db
-from .models import AuditLog, FormToken, User, UserPermission
+from .models import AuditLog, FormToken, User, UserPermission, UserSession, utcnow
 from .permissions import PermissionSet, PAGES
 from .utils import UserError, jdump
 
@@ -32,8 +33,32 @@ def verify_password(pw: str, stored: str) -> bool:
 
 
 def validate_password(pw: str):
-    if len(pw or "") < 8:
-        raise UserError("Parola en az 8 karakter olmalıdır.")
+    if len(pw or "") < config.MIN_PASSWORD:
+        raise UserError(f"Parola en az {config.MIN_PASSWORD} karakter olmalıdır.")
+
+
+# ------------------------------------------------------------------ oturum
+def _session_limit():
+    return utcnow() - timedelta(days=config.SESSION_MAX_DAYS)
+
+
+def open_session(db, request, user):
+    """Yeni oturum açar; çağıran commit eder."""
+    db.execute(delete(UserSession).where(UserSession.created_at < _session_limit()))
+    sid = secrets.token_urlsafe(32)
+    db.add(UserSession(token=sid, user_id=user.id))
+    request.session.clear()
+    request.session.update(uid=user.id, sid=sid, pwv=user.password_hash[-12:])
+
+
+def close_sessions(db, user_id, keep=None):
+    """Kullanıcının oturumlarını kapatır (keep: açık kalacak oturum). Çağıran commit eder."""
+    db.execute(delete(UserSession).where(UserSession.user_id == user_id, UserSession.token != (keep or "")))
+
+
+def session_valid(db, request, user):
+    row = db.get(UserSession, request.session.get("sid") or "")
+    return bool(row and row.user_id == user.id and row.created_at >= _session_limit())
 
 
 # ------------------------------------------------------------------ hatalar
@@ -44,6 +69,10 @@ class NotLoggedIn(Exception):
 class Forbidden(Exception):
     def __init__(self, msg="Bu sayfa veya işlem için yetkiniz bulunmuyor."):
         self.msg = msg
+
+
+class MustChangePassword(Exception):
+    pass
 
 
 class DuplicateSubmit(Exception):
@@ -64,6 +93,19 @@ class Ctx:
                                .where(UserPermission.user_id == user.id)).all()
         self.perms = PermissionSet(user, [tuple(p) for p in perms])
         self.page_key = None  # sayfanın yetki anahtarı (Excel'e aktarma yetkisi için)
+
+    @property
+    def own_only(self):
+        """Kullanıcı yalnızca kendisine atanan iş emirlerini mi görür?"""
+        return self.perms.own_only
+
+    def sees_order(self, order_id):
+        """İş emri bu kullanıcıya açık mı? Yalnızca atanan işleri gören personelde her istekte veritabanından bakılır."""
+        if not self.own_only:
+            return True
+        from .models_servis import ServiceOrder, assigned_to
+        return order_id is not None and self.db.execute(
+            select(ServiceOrder.id).where(ServiceOrder.id == order_id, assigned_to(self.user.id))).first() is not None
 
     def can(self, page, action="goruntule"):
         return self.perms.can(page, action)
@@ -148,7 +190,8 @@ def get_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
     if uid:
         user = db.get(User, uid)
         if user and (not user.is_active or not user.can_login
-                     or request.session.get("pwv") != user.password_hash[-12:]):
+                     or request.session.get("pwv") != user.password_hash[-12:]
+                     or not session_valid(db, request, user)):
             request.session.clear()
             user = None
     db.rollback()  # okuma işlemini kapat
@@ -160,4 +203,6 @@ def get_ctx(request: Request, db: Session = Depends(get_db)) -> Ctx:
 def login_required(ctx: Ctx = Depends(get_ctx)) -> Ctx:
     if not ctx.user:
         raise NotLoggedIn()
+    if ctx.user.must_change_pw and ctx.request.url.path != "/parola":
+        raise MustChangePassword()
     return ctx

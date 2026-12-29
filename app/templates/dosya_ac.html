@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><div><h1>{{ f.note or ("Video" if video else "Resim") }}</h1><div class="muted">{{ f.original_name }}</div></div>
+<div class="actions"><a class="btn" href="/dosya/{{ f.id }}?indir=1">⬇ İndir</a></div></div>
+<div class="viewer">{% if video %}<video src="/dosya/{{ f.id }}" controls playsinline preload="metadata"></video>
+{% else %}<img src="/dosya/{{ f.id }}" alt="{{ f.note or f.original_name }}">{% endif %}
+<p class="alert a-error" hidden>Bu tarayıcı bu {{ "videoyu oynatamıyor" if video else "resmi gösteremiyor" }}. "İndir" düğmesiyle indirip bilgisayarınızda açabilirsiniz.</p></div>
+{% endblock %}
+{% block scripts %}{% include "_dosya_ac_js.html" %}{% endblock %}

@@ -4,17 +4,20 @@
 <div class="page-head"><div><div class="crumb"><a href="/ssh/servis">Servis Listesi</a></div><h1>{{ title }}</h1></div>
 {% if not machine and not receipt and ctx.can('srv.urun', 'olustur') %}<div class="actions"><a class="btn" href="/ssh/t/musteri-urunleri/yeni">Yeni müşteri ürünü ekle</a></div>{% endif %}</div>
 {% if not machine and not receipt %}
-<form method="get" class="panel form">
+<form method="get" class="panel form" style="max-width:none" data-machine-search>
   {% if values.get('urun') %}<div class="alert a-warning">Müşteri ürünü bulunamadı. Listeden seçin.</div>{% endif %}
-  {{ m.select("Müşteri ürünü (seri no · model · müşteri)", "urun", machines, required=True, help="Ürün listede yoksa önce Müşteri Ürünleri sayfasından ekleyin.") }}
-  <div class="form-actions"><button class="btn btn-primary">Devam et</button></div>
+  <label class="field"><span class="lbl">İş emri açılacak ürünü arayın</span>
+    <span class="search-line"><input type="search" name="ara" value="{{ ara }}" placeholder="Seri no, model, müşteri, konum, şehir veya stok kodu" autocomplete="off" autofocus>
+    <button class="btn btn-primary">Ara</button></span>
+    <small class="help">Birden fazla kelime yazabilirsiniz, ör. "eskapet 24V". Ürün çıkmazsa önce Müşteri Ürünleri sayfasından ekleyin.</small></label>
+  <div data-results aria-live="polite">{% include "_servis_urun_sonuc.html" %}</div>
 </form>
 {% else %}
 {% if receipt %}
 <div class="panel"><h2 style="margin-top:0">Depo kabulü {{ rec_no("SSH", receipt.id) }}</h2>
 {{ m.dl([("Müşteri", receipt.customer.name), ("Ürün / model", receipt.product_name), ("Seri no", receipt.serial_no), ("Ürün kodu", receipt.product_code),
          ("Geliş tarihi", receipt.arrival_date|d), ("Gönderen", receipt.sender), ("Teslim alan", receipt.receiver.full_name),
-         ("Garanti bitiş", machine.warranty_end|d if machine and machine.warranty_end else None)]) }}
+         ("Hücre garanti bitişi", machine.warranty_end|d if machine and machine.warranty_end else None), ("Elektronik garanti bitişi", machine.elec_warranty_end|d if machine and machine.elec_warranty_end else None)]) }}
 {{ m.photo_gallery(photos(ctx, "ssh_receipt", receipt.id), "Depo kabulünde çekilen fotoğraflar") }}
 <p><a href="/ssh/kayit/{{ receipt.id }}">Kabul kaydını aç</a></p>
 {% if machine and machine.customer_id != receipt.customer_id %}<div class="alert a-warning">Bu seri numarası Müşteri Ürünleri'nde {{ machine.customer.name }} adına kayıtlı. İş emri, kabuldeki müşteriyle açılır.</div>{% endif %}
@@ -26,7 +29,7 @@
 {{ m.dl([("Seri no", machine.serial_no), ("Model", machine.model), ("Ürün kategori", machine.device.name if machine.device else None),
          ("Marka", machine.brand.name if machine.brand else None), ("Müşteri", machine.customer.name),
          ("Konum", machine.location.name if machine.location else None),
-         ("Garanti bitiş", machine.warranty_end|d if machine.warranty_end else None), ("Stok kodu", machine.stock_code or None)]) }}
+         ("Hücre garanti bitişi", machine.warranty_end|d if machine.warranty_end else None), ("Elektronik garanti bitişi", machine.elec_warranty_end|d if machine.elec_warranty_end else None), ("Stok kodu", machine.stock_code or None)]) }}
 <p><a href="/ssh/servis/yeni">Başka ürün seç</a></p>
 </div>
 {% endif %}
@@ -37,11 +40,11 @@
   {{ m.field("Bildirilen arıza / talep", "complaint", values.get('complaint'), type="textarea", required=True) }}
   <div class="grid grid-3">
     {{ m.select("Servis türü", "type_id", ref.servis_turu, values.get('type_id', ref.servis_turu[0][0] if ref.servis_turu else ''), required=True) }}
-    {{ m.select("Servis durumu", "status_id", ref.servis_durumu, values.get('status_id', ref.servis_durumu[0][0] if ref.servis_durumu else ''), required=True) }}
+    <div class="field"><span class="lbl">Servis durumu</span><span>{{ m.cell({"badge": new_status.name, "color": new_status.color}) }}</span><small class="help">Yeni işte kendiliğinden gelir.</small></div>
     {{ m.select("Öncelik", "priority_id", ref.oncelik, values.get('priority_id')) }}
     {{ m.select("İstek nasıl geldi", "request_id", ref.istek_sekli, values.get('request_id')) }}
     {{ m.select("Servis (bölge)", "region_id", ref.region, values.get('region_id')) }}
-    {{ m.select("Personel", "staff_id", ref.staff, values.get('staff_id')) }}
+    {{ m.people("Personel", "staff_id", ref.staff, chosen_staff, help="Birden çok kişi seçilebilir." if ref.staff else "Tanımlı SSH personeli yok. Personel Atama sayfasından ekleyin.") }}
     {{ m.field("Randevu başlangıcı", "appt_start", values.get('appt_start'), type="datetime-local") }}
     {{ m.field("Randevu bitişi", "appt_end", values.get('appt_end'), type="datetime-local") }}
   </div>
@@ -54,3 +57,24 @@
 </tbody></table></div>
 {% endif %}
 {% endblock %}
+{% block scripts %}<script>
+(function () {
+  const f = document.querySelector("[data-machine-search]");
+  if (!f) return;
+  const inp = f.querySelector("[name=ara]"), out = f.querySelector("[data-results]");
+  let timer = null, seq = 0;
+  const run = async () => {
+    const n = ++seq;
+    out.classList.add("loading");
+    try {
+      const r = await fetch("/ssh/servis/yeni?parca=1&ara=" + encodeURIComponent(inp.value));
+      if (!r.ok || r.redirected) throw new Error();
+      const html = await r.text();
+      if (n === seq) out.innerHTML = html;  // geç gelen eski sonuç yenisini ezmez
+    } catch (e) { if (n === seq) out.textContent = "Arama yapılamadı. Bağlantıyı kontrol edip tekrar deneyin."; }
+    if (n === seq) out.classList.remove("loading");
+  };
+  inp.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+  f.addEventListener("submit", e => { e.preventDefault(); e.stopImmediatePropagation(); clearTimeout(timer); run(); }, true);
+})();
+</script>{% endblock %}

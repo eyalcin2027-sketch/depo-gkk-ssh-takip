@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from ..models import AuditLog, User, UserPermission
 from ..models_servis import ServiceDef, ServiceRegion
 from ..permissions import ACTION_ORDER, ACTIONS, PAGES, permission_tree
-from ..security import Ctx, Forbidden, hash_password, login_required, validate_password
+from ..security import Ctx, Forbidden, close_sessions, hash_password, login_required, validate_password
 from ..utils import UserError, clean, fmt_date, parse_date
 from ..web import C, Listing, R, badge, link, redirect, render
 from .common import get_or_404, read_form
@@ -29,7 +29,7 @@ def perm_labels(perms):
 
 def user_state(u):
     return {"kullanici_adi": u.username, "ad": u.full_name, "yonetici": u.is_admin, "aktif": u.is_active,
-            "giris": u.can_login, "ssh_personeli": u.is_ssh_staff,
+            "giris": u.can_login, "ssh_personeli": u.is_ssh_staff, "yalniz_kendi_isleri": u.own_jobs_only,
             "departman": u.department.name if u.department else None, "bolge": u.region.name if u.region else None,
             "telefon": u.phone, "ise_baslama": fmt_date(u.hired_on) if u.hired_on else None}
 
@@ -46,7 +46,7 @@ def users(ctx: Ctx = Depends(login_required)):
         n = len(u.permissions)
         rows.append(R([link(u.full_name, f"/kullanicilar/{u.id}") if ctx.can("kullanicilar", "duzenle") else u.full_name,
                        u.username, u.department.name if u.department else "", u.region.name if u.region else "", u.phone,
-                       fmt_date(u.hired_on) if u.hired_on else "", "Yönetici (tüm yetkiler)" if u.is_admin else f"{n} yetki",
+                       fmt_date(u.hired_on) if u.hired_on else "", "Yönetici (tüm yetkiler)" if u.is_admin else "Yalnızca kendi işleri" if u.own_jobs_only else f"{n} yetki",
                        "Evet" if u.is_ssh_staff else "Hayır", "Evet" if u.can_login else "Hayır",
                        badge("active", u.is_active)]))
     actions = [("Yeni kullanıcı", "/kullanicilar/yeni", "btn-primary")] if ctx.can("kullanicilar", "olustur") else []
@@ -65,7 +65,7 @@ def _form(ctx, u, perms, token, error=None, values=None):
     if u and u.id:
         logs = ctx.db.execute(select(AuditLog).where(AuditLog.entity_type == "user", AuditLog.entity_id == u.id,
                                                      AuditLog.action_type.in_(["YETKI_DEGISIKLIGI", "KULLANICI_DUZENLEME",
-                                                                               "KULLANICI_OLUSTURMA"]))
+                                                                               "KULLANICI_OLUSTURMA", "OTURUM_KAPATMA"]))
                               .order_by(AuditLog.id.desc()).limit(30)).scalars().all()
     return render(ctx, "user_form.html", title=("Yeni kullanıcı" if not (u and u.id) else f"{u.full_name} – kullanıcı ve yetkiler"),
                   u=u, perms=perms, tree=permission_tree(), action_order=ACTION_ORDER, token=token, error=error,
@@ -118,6 +118,10 @@ async def save_user(uid: str, ctx: Ctx = Depends(login_required)):
         u.is_active = form.get("is_active") == "1" or creating
         u.can_login = form.get("can_login") == "1"
         u.is_ssh_staff = form.get("is_ssh_staff") == "1"
+        own_only = form.get("own_jobs_only") == "1"
+        if u.own_jobs_only and not own_only and not (me.is_admin or ctx.can("srv.servis")):
+            raise Forbidden("Kendiniz bütün işleri göremediğiniz için bu sınırlamayı kaldıramazsınız.")
+        u.own_jobs_only = own_only
         u.department_id = pick(db, "departman", form.get("department_id"), "Departman", current=u.department_id)
         u.region_id = pick(db, "region", form.get("region_id"), "Bölge", current=u.region_id)
         u.phone = clean(form.get("phone"), 50)
@@ -167,3 +171,19 @@ async def save_user(uid: str, ctx: Ctx = Depends(login_required)):
                    "kaldirilan": perm_labels(old_perms - new_perms)})
     db.commit()
     return redirect(f"/kullanicilar/{u.id}", ctx.request, "Kullanıcı ve yetkiler kaydedildi.")
+
+
+@router.post("/kullanicilar/{uid}/oturumlar")
+async def end_sessions(uid: int, ctx: Ctx = Depends(login_required)):
+    """Kaybolan telefon veya ayrılan personel: kullanıcının açık bütün oturumlarını kapatır."""
+    ctx.require("kullanicilar", "duzenle")
+    await read_form(ctx)
+    u = get_or_404(ctx.db, User, uid)
+    if u.is_admin and not ctx.user.is_admin:
+        raise Forbidden("Yönetici hesaplarını yalnızca yöneticiler düzenleyebilir.")
+    mine = u.id == ctx.user.id
+    close_sessions(ctx.db, u.id, keep=ctx.request.session.get("sid") if mine else None)
+    ctx.audit("OTURUM_KAPATMA", "user", u.id, u.username)
+    ctx.db.commit()
+    return redirect(f"/kullanicilar/{u.id}", ctx.request,
+                    "Bu cihaz dışındaki oturumlarınız kapatıldı." if mine else "Kullanıcının bütün oturumları kapatıldı.")

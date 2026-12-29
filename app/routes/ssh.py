@@ -7,11 +7,11 @@ from sqlalchemy import func, select
 from ..files import attach_pending, attach_photos
 from ..models import (Customer, MaterialShipment, MaterialShipmentItem, SshHandover, SshReceipt, SshShipment,
                       StoredFile, User, utcnow)
-from ..models_servis import Machine, ServiceOrder
+from ..models_servis import LOCATION_SEARCH, CustomerLocation, Machine, ServiceOrder
 from ..security import Ctx, Forbidden, login_required
 from ..services.fabrika import expected_orders, factory_items
 from ..utils import UserError, clean, fmt_date, fmt_num, get_setting, parse_date, rec_no, today_local
-from ..web import C, Listing, R, badge, date_range, link, redirect, render
+from ..web import C, Listing, R, badge, date_range, link, redirect, render, search_hit
 from .common import check_choice, choices, get_or_404, read_form
 from .servis import attach_receipt
 from .servis_tanim import order_no
@@ -92,17 +92,20 @@ def _expected_by_serial(db, serial, customer_id):
 def expected_list(ctx: Ctx = Depends(login_required)):
     ctx.require("gelen.ssh")
     db = ctx.db
-    stmt = date_range(ctx.request, expected_orders(db), ServiceOrder.created_at, utc=True)
+    stmt = date_range(ctx.request, expected_orders(db).outerjoin(CustomerLocation, ServiceOrder.location_id == CustomerLocation.id), ServiceOrder.created_at, utc=True)
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no,
                                       "musteri": Customer.name}, "-no",
-                  [Machine.serial_no, Machine.model, Machine.stock_code, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no], db=db)
+                  [Machine.serial_no, Machine.model, Machine.stock_code, Customer.name, ServiceOrder.complaint, ServiceOrder.ext_no, *LOCATION_SEARCH], db=db)
     can, see = ctx.can("gelen.ssh", "olustur"), ctx.can("srv.servis")
     rows = [R([link(order_no(o), f"/ssh/servis/{o.id}") if see else order_no(o), fmt_date(o.created_at), o.customer.name,
                o.location.name if o.location else "", o.machine.stock_code, o.machine.model, o.machine.serial_no,
-               {"text": o.complaint, "clip": True}, o.staff.full_name if o.staff else "",
-               link("Teslim al", f"/gelen/ssh/yeni?is_emri={o.id}") if can else ""]) for o in lst.items]
+               {"text": o.complaint, "clip": True}, o.staff_names,
+               link("Teslim al", f"/gelen/ssh/yeni?is_emri={o.id}") if can else ""],
+              hit=search_hit(lst.search, [o.machine.stock_code, o.machine.serial_no, o.machine.model, o.customer.name, o.location.name if o.location else ""],
+                             [("Servis kayıt açıklama", o.complaint), ("Aktarılan servis no", o.ext_no)]
+                             + ([("Şehir", o.location.city), ("İlçe", o.location.district)] if o.location else []))) for o in lst.items]
     return render(ctx, "list.html", title="Kabul Edilecek SSH Ürünleri", crumb="SSH / Gelen", tabs=IN_TABS, tab_active="bekleyen",
-                  lst=lst, rows=rows, date_filter=True, search_ph="Seri no, model, müşteri, açıklama",
+                  lst=lst, rows=rows, date_filter=True, search_ph="Seri no, model, müşteri, konum, açıklama",
                   intro="Teknik servisin \"Fabrikaya Gönderilecek\" durumundaki iş emirleri buraya kendiliğinden düşer. "
                         "Ürün gelince Teslim al ile kabul edin; kabul o iş emrine bağlanır.",
                   empty="Fabrikaya gelmesi beklenen ürün yok.",
@@ -225,6 +228,8 @@ def detail(rid: int, ctx: Ctx = Depends(login_required)):
     if not any(ctx.can(p) for p in VIEW_PAGES):
         raise Forbidden()
     r = get_or_404(ctx.db, SshReceipt, rid)
+    if not ctx.sees_order(r.order_id):
+        raise Forbidden("Bu kayıt size atanmış bir işe ait değil.")
     ocr_fields = json.loads(r.ocr_fields_json or "{}")
     return render(ctx, "ssh_detail.html", title=f"SSH kaydı {ssh_no(r)}", r=r, no=ssh_no(r), state=ssh_state(r),
                   holder=holder(r), days=days_in(r), ocr_fields=ocr_fields, staff=ssh_staff(ctx.db),
@@ -297,7 +302,7 @@ def v_in(ctx: Ctx = Depends(login_required)):
             o = db.get(ServiceOrder, oid)
             no = rec_no("SRV", o.id)
             row = R([link(no, f"/ssh/servis/{o.id}") if ctx.can("srv.servis") else no, o.customer.name, o.machine.stock_code, o.machine.model,
-                     o.machine.serial_no, "", {"badge": o.status.name, "color": o.status.color}, o.staff.full_name if o.staff else "", "", "", ""])
+                     o.machine.serial_no, "", {"badge": o.status.name, "color": o.status.color}, o.staff_names, "", "", ""])
         rows.append(row)
     return render(ctx, "list.html", title="Gelen SSH Ürünleri", crumb="SSH – Satış Sonrası Hizmetler", tabs=_tabs(ctx),
                   tab_active="ssh.gelen", lst=lst, cols=RECEIPT_COLS + [C("Personele teslim tarihi"), C("Teslim eden")], rows=rows,

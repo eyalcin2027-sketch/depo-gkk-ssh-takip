@@ -34,13 +34,20 @@ python calistir.py
 > "🖼 Galeriden / dosyadan seç" ise isteğe bağlı olarak galeriden yükleme sağlar. Kalıcı kullanımda uygulamayı
 > şirket içi bir sunucuda HTTPS (ör. IIS/nginx ters vekil) arkasında yayınlamanız güvenlik için önerilir.
 
+> **Listeler:** her sütun başlığındaki huni simgesi o sütunu filtreler (birden çok sütun ve değer birlikte seçilebilir). Filtre listenin
+> tamamına ve Excel'e aktarmaya uygulanır. Sayfa başına satır sayısı (15-100) listenin altından seçilir.
+>
+> **Videolar:** iş emrinde telefonla çekilen video en fazla 500 MB olabilir (`DEPO_MAX_VIDEO_MB`); diğer dosyalarda sınır 50 MB'tır.
+> **Servis formu PDF'i** `reportlab` paketini kullanır; güncellemeden sonra `python -m pip install -r requirements.txt` çalıştırın.
+> KDV oranı ve formun altındaki iletişim bilgisi Sistem Ayarları'ndadır.
+
 ## Test verisi (demo) – gerçek veriden ayrı
 
 ```
 python scripts/demo_veri.py      # data\demo klasörüne örnek veri yükler
 python calistir.py --demo        # demo veritabanıyla başlatır (ekranda "TEST VERİSİ" bandı görünür)
 ```
-Demo girişleri: `yonetici / Demo1234`, `depo / Depo1234`. Gerçek veritabanı `data\canli` klasöründedir ve demo
+Demo girişleri: `yonetici / Demo1234`, `depo / DepoDemo1234`. Gerçek veritabanı `data\canli` klasöründedir ve demo
 verisinden tamamen ayrıdır.
 
 ## Testler
@@ -84,6 +91,9 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
 - SQLite (WAL, her yazma işlemi sıralı); `DEPO_DATABASE_URL` ile PostgreSQL'e geçilebilir.
 - Dosyalar `data\canli\dosyalar` altında, veritabanında kayıtlarıyla bağlantılı tutulur. Uzantı + içerik imzası + boyut kontrolü yapılır.
 - Yetkiler sayfa × işlem (görüntüleme, oluşturma, düzenleme, onaylama, Excel, belge, rapor) bazında, sunucu tarafında kontrol edilir.
+- Giriş güvenliği (`app/koruma.py`, `app/security.py`): 15 dakikada aynı adresten 5 yanlış denemede o kullanıcı için giriş bekletilir;
+  başarısız girişler İşlem Geçmişi'ne yazılır. Oturumlar veritabanında tutulur; çıkışta ve Kullanıcı ekranındaki "Açık oturumları kapat"
+  ile geçersiz olur. Yeni parolalar en az 12 karakterdir, eskiler geçerli kalır. Çerez https'te "Secure" olur, http'te olduğu gibi çalışır.
 - Çift kayıt engeli: tek kullanımlık form anahtarı + veritabanı kısıtları + buton kilidi. Eş zamanlı değişiklik: satır sürümü.
 - İşlem geçmişi, ürünler, teslimatlar, GKK kayıtları ve teknik revizyonlar veritabanı tetikleyicileriyle silinmeye/değiştirilmeye karşı korunur.
 - Faz 2 (SSH teknik servis) `app/models_servis.py`, `app/routes/servis.py` (iş emri, atama, ajanda, grafik) ve
@@ -94,9 +104,21 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
 - SSH parça stoğu (`app/services/parca_stok.py`) yalnızca SSH deposu ve SSH personelinin üzerindeki parçaları tutar; ana stok ERP'dedir.
   Malzeme gönderimi personelin stoğunu artırır, iş emrinde kullanılan parça azaltır. Eski gönderimler stoğa eklenmez, "Devir" ile girilir.
 - Personel ve kullanıcılar tek listededir (Kullanıcı ve Yetki Yönetimi); departman ve bölge seçenekleri Servis Tanımları'ndan gelir.
+- "Yalnızca kendisine atanan işleri görür" işaretli kullanıcıya (saha personeli) yalnızca `permissions.py` içindeki OWN_JOBS_PERMS açıktır; iş emri adresleri
+  `servis.py` içindeki `_own_job`, dosyalar `files.py`, depo kabulü `ssh.py` ile atamaya göre süzülür (Emine kararı).
+- Başlat / Duruş / Bitir (`app/services/calisma.py`): Bitir için Yapılanlar ve personelin eklediği en az bir dosya zorunludur (Emine kararı).
+  Bitir iş emrini kapatmaz; kapatma onaylama yetkisindedir. Duruş nedenleri Tanım Listeleri'nden düzenlenir.
+- Bir işe birden çok personel atanabilir: ilk kişi `srv_orders.staff_id`, diğerleri `srv_order_staff`. Atamayı yalnızca `set_staff` yazar, sorgular
+  `assigned_to` kullanır (`app/models_servis.py`). Birlikte yapılan işte Başlat ve Duruş kişiye özeldir; Bitir'e bir kişinin basması herkes için bitirir.
+- Fieldco personelini ekleme: `python scripts/ssh_personel_ekle.py --liste personel.csv` sayar, `--kaydet` ekler (açıklama dosyanın başında).
 - Parça isteği (`app/routes/servis_istek.py`): SSH ister → yetkili onaylar → depo Malzeme Gönderimi'nden aynı kayıtla (parça parça da) gönderir.
 - Liste sayfalarındaki "Excel'den yükle" ve "Fieldco Kayıtlarını Aktar" aynı yapıyı kullanır (`app/services/servis_aktarim.py`, `app/routes/servis_aktar.py`).
   Kaydetmeden önce kontrol sonucu gösterilir; yeniden yükleme çift kayıt açmaz. Yeni liste eklemek için KINDS ve LISTS'e kayıt eklenir.
+- Servis formu (`app/services/servis_formu.py`): müşteri, iş emrindeki "Müşteriye imzalat" ekranında imza atar, son imza forma ve PDF'e gelir (Emine kararı).
+  Ticari koşullar form ekranında seçilir ve o form için değiştirilebilir (`srv_order_terms`), ana koşul listesi etkilenmez (Emine kararı).
+  Formdaki resim ve videolar `/paylas/<anahtar>/<dosya no>` bağlantısıyla açılır (`app/routes/paylas.py`). Sistem Ayarları'nda `musteri_baglantilari` false iken
+  giriş ister; true yapılınca daha önce verilen PDF'lerdeki bağlantılar da girişsiz açılır. Bağlantılar form ekranından iptal edilir. PDF'e yazılan site adresi
+  `site_adresi` ayarıdır (boşsa PDF'in indirildiği adres). Site dışarı açılırken müşteri için yalnızca `/paylas/` yolu girişsiz bırakılmalıdır.
 - Şimdilik eklenmeyenler (Emine kararı): Hakediş, Hakediş Onay, Anket, Servis Şirketleri.
 - Yedek parça bilgileri (fiyat, marka vb.) Ürün Tanımları'ndadır; ürün Excel'i bu alanlara dokunmaz.
 - Sipariş, dokümanlar, servis raporları ve personel alanları henüz eklenmedi.

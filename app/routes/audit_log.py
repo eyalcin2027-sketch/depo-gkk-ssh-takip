@@ -4,6 +4,7 @@ import json
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
+from ..db import text_has
 from ..models import AuditLog
 from ..security import Ctx, login_required
 from ..utils import fmt_dt, local_day_bounds_utc, parse_date, UserError
@@ -14,14 +15,18 @@ router = APIRouter()
 
 ACTION_LABELS = {
     "SERVIS_IS_EMRI": "Servis iş emri oluşturma", "SERVIS_GUNCELLEME": "Servis iş emri güncelleme",
-    "SERVIS_ATAMA": "Servis personel atama", "SERVIS_KAPATMA": "Servis iş emri kapatma",
+    "SERVIS_RANDEVU_TASIMA": "Ajandada randevu taşıma", "SERVIS_ATAMA": "Servis personel atama", "SERVIS_KAPATMA": "Servis iş emri kapatma",
     "SERVIS_YENIDEN_ACMA": "Servis iş emri yeniden açma", "SERVIS_SATIR_EKLEME": "Servis satırı ekleme",
     "SERVIS_SATIR_KALDIRMA": "Servis satırı kaldırma", "SERVIS_DOSYA": "Servis dosyası ekleme",
     "SERVIS_KONTROL": "Servis kontrol listesi", "MUSTERI_BIRLESTIRME": "Müşteri birleştirme",
+    "SERVIS_BASLAT": "Servis işine başlama", "SERVIS_DURUS": "Servis işinde duruş", "SERVIS_BITIR": "Servis işini bitirme",
     "SSH_TEMIZLIK": "SSH verilerini temizleme",
     "SERVIS_AKTARIM": "Excel'den liste yükleme",
     "PARCA_ISTEGI": "Parça isteği", "PARCA_ISTEGI_KARAR": "Parça isteği kararı",
     "PERSONEL_IMZASI": "Personel imzası kaydetme",
+    "SERVIS_FORM_KOSUL": "Servis formu ticari koşulları",
+    "SERVIS_BAGLANTI_IPTAL": "Servis formu bağlantılarını iptal etme",
+    "MUSTERI_IMZASI": "Müşteri imzası alma",
     "SERVIS_STOK": "SSH stok işlemi",
     "SERVIS_SEVKE_HAZIR": "SSH ürünü sevke hazır",
     "SERVIS_KABUL_BAGLAMA": "SSH kabulünü iş emrine bağlama",
@@ -36,7 +41,7 @@ ACTION_LABELS = {
     "YETKI_DEGISIKLIGI": "Yetki değişikliği", "KULLANICI_OLUSTURMA": "Kullanıcı oluşturma",
     "KULLANICI_DUZENLEME": "Kullanıcı düzenleme", "KAYIT_DUZELTME": "Kayıt düzeltme", "SSH_PERSONEL_TESLIMI": "SSH personeline teslim",
     "TANIM_EKLEME": "Tanım ekleme", "TANIM_DUZENLEME": "Tanım düzenleme", "AYAR_DEGISIKLIGI": "Sistem ayarı değişikliği",
-    "GIRIS": "Oturum açma", "PAROLA_DEGISIKLIGI": "Parola değişikliği",
+    "GIRIS": "Oturum açma", "GIRIS_BASARISIZ": "Başarısız giriş", "OTURUM_KAPATMA": "Oturumları kapatma", "PAROLA_DEGISIKLIGI": "Parola değişikliği",
 }
 
 
@@ -46,7 +51,7 @@ def filtered(request):
     if q.get("tur"):
         stmt = stmt.where(AuditLog.action_type == q.get("tur"))
     if q.get("kullanici"):
-        stmt = stmt.where(AuditLog.username.ilike(f"%{q.get('kullanici')}%"))
+        stmt = stmt.where(text_has(AuditLog.username, q["kullanici"]))
     try:
         if q.get("bas"):
             stmt = stmt.where(AuditLog.created_at >= local_day_bounds_utc(parse_date(q.get("bas")))[0])

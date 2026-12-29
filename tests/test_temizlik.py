@@ -6,8 +6,8 @@ from sqlalchemy import func, select
 from tests.test_senaryolar import O, q  # ortam değişkenlerini de ayarlar
 from app import config
 from app.db import SessionLocal
-from app.models import Attachment, AuditLog, Customer, Product, SshReceipt, StoredFile, User
-from app.models_servis import CustomerLocation, Machine, ServiceDef, ServiceHistory, ServiceLine, ServiceOrder, StaffSignature, StockMove
+from app.models import Attachment, AuditLog, Customer, Product, SshReceipt, StoredFile, User, UserPermission
+from app.models_servis import CustomerLocation, Machine, OrderStaff, ServiceDef, ServiceHistory, ServiceLine, ServiceOrder, StaffSignature, StockMove, WorkSession
 from app.files import full_path, store_bytes
 from app.security import audit
 from app.services.ssh_temizlik import clean, relink
@@ -43,6 +43,13 @@ def test_temizle_ve_yeniden_bagla():
         line = ServiceLine(order_id=orders[0], kind="PARCA", text="x", created_by=uid)
         r = SshReceipt(customer_id=depo.id, product_code="M", product_name="M", serial_no="TMZ-S0", arrival_date=date(2026, 12, 1), sender="x",
                        arrival_method="Kargo", received_by=uid, serial_verified_by=uid, serial_verified_at=now, order_id=orders[0])
+        saha = User(username="tmz.saha", full_name="Saha Personeli", password_hash="x", is_ssh_staff=True, own_jobs_only=True)
+        s.add(saha)
+        s.flush()
+        s.add(OrderStaff(order_id=orders[0], user_id=saha.id))
+        s.add_all([UserPermission(user_id=saha.id, page_key="srv.servis", action="goruntule"),
+                   WorkSession(order_id=orders[0], staff_id=saha.id, start_at=now, end_at=now, finished=True, started_by=saha.id),
+                   WorkSession(order_id=orders[1], staff_id=saha.id, start_at=now, started_by=saha.id)])  # hâlâ süren iş
         s.add_all([line, r, ServiceHistory(order_id=orders[0], at=now, status="A")])
         s.flush()
         s.add(StockMove(kind="GIRIS", product_id=p.id, qty=5, to_key="D:1", move_date=date(2026, 12, 1), created_by=uid, line_id=line.id))
@@ -53,14 +60,15 @@ def test_temizle_ve_yeniden_bagla():
         s.commit()
         rid, path = r.id, full_path(f)
 
-    tables = (ServiceOrder, ServiceLine, ServiceHistory, StoredFile, Customer, Machine, StockMove, AuditLog, StaffSignature)
+    tables = (ServiceOrder, ServiceLine, ServiceHistory, StoredFile, Customer, Machine, StockMove, AuditLog, WorkSession, User, UserPermission, StaffSignature)
     before = [n(t) for t in tables]
     count, cut, manual, _, _ = clean(SessionLocal, uid, ["urunler", "musteriler", "stok"])
     assert [n(t) for t in tables] == before and path.exists()  # kaydet denmeden değişmez
-    assert count["srv_orders"] == before[0] and cut["ssh_receipts"] >= 1 and any("TMZ-S2" in x for x in manual["Sitede açılmış iş emri"])
+    assert count["srv_orders"] == before[0] and count["srv_work_sessions"] == 2 and cut["ssh_receipts"] >= 1 and any("TMZ-S2" in x for x in manual["Sitede açılmış iş emri"])
 
     folder = clean(SessionLocal, uid, ["urunler", "musteriler"], save=True, stamp="test")[-1]
-    assert n(ServiceOrder) == n(ServiceLine) == n(ServiceHistory) == 0
+    assert n(ServiceOrder) == n(ServiceLine) == n(ServiceHistory) == n(WorkSession) == n(OrderStaff) == 0
+    assert (n(User), n(UserPermission)) == (before[9], before[10])  # personel kullanıcıları ve yetkileri durur
     assert not path.exists() and (folder / "dosyalar" / path.relative_to(config.UPLOAD_DIR)).exists() and (folder / "uygulama.db").exists()
     assert n(StaffSignature) == before[-1] and n(StockMove) == before[6]  # stok seçilmedi, imza hiç silinmez
     names = {c.name for c in q(Customer)}

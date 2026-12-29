@@ -117,6 +117,7 @@ MENU = [
             ("srv.iscilik", "İşçilikler", "iscilikler"), ("srv.yol", "Yol Ücretleri", "yol-ucretleri"), ("srv.doviz", "Döviz Kurları", "doviz"),
             ("srv.ariza", "Arızalar", "arizalar"), ("srv.yapilan", "Yapılanlar Tanımları", "yapilanlar"),
             ("srv.kontrol", "Kontrol Listesi", "kontrol-listesi"), ("srv.cihaz", "Cihazlar", "cihazlar"), ("srv.marka", "Markalar", "markalar"),
+            ("srv.kosul", "Ticari Koşullar", "ticari-kosullar"),
             ("srv.aksesuar", "Aksesuarlar", "aksesuarlar"), ("srv.patlak", "Patlak Tanımları", "patlaklar"),
             ("srv.depolar", "Depo Tanımları", "depolar"), ("srv.dis_servis", "Dış Servis Tanımları", "dis-servisler"),
             ("srv.departman", "Departmanlar", "departmanlar"), ("srv.haber", "Haberler", "haberler")),
@@ -166,10 +167,18 @@ def permission_tree():
     return tree
 
 
+# "Yalnızca kendisine atanan işleri görür" işaretli kullanıcının sahip olabileceği yetkilerin tamamı. Verilmiş başka yetkiler
+# sayılmaz; böylece sonradan eklenen sayfalar da kendiliğinden kapalı kalır. Buraya sayfa eklenirse o sayfa da atanan işe göre süzülmelidir.
+OWN_JOBS_PERMS = {("srv.servis", a) for a in ("goruntule", "duzenle", "belge", "rapor")}
+
+
 class PermissionSet:
     def __init__(self, user, perms):
         self.user = user
         self.is_admin = bool(user and user.is_admin)
+        self.own_only = bool(user and user.own_jobs_only and not user.is_admin)
+        if self.own_only:
+            perms = [p for p in perms if tuple(p) in OWN_JOBS_PERMS]
         self._perms = {(k, a) for k, a in perms if k in PAGES}  # kaldırılan sayfaların eski yetkileri sayılmaz
 
     def can(self, page_key: str, action: str = "goruntule") -> bool:

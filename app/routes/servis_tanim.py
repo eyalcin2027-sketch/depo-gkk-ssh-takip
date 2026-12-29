@@ -10,9 +10,10 @@ from sqlalchemy.exc import IntegrityError
 
 from ..files import attach_pending
 from ..models import Customer, User
-from ..models_servis import (Accessory, ChecklistQuestion, CustomerLocation, ExchangeRate, Fault, Labor, Machine,
+from ..models_servis import (LOCATION_SEARCH, Accessory, ChecklistQuestion, CustomerLocation, ExchangeRate, Fault, Labor, Machine,
                              News, PartDiagram, ServiceDef, ServiceDocument, ServiceOrder, ServiceRegion, Vehicle)
 from ..security import Ctx, login_required
+from ..services import garanti
 from ..utils import UserError, clean, fmt_date, fmt_money, fmt_num, get_setting, parse_date, parse_decimal, rec_no
 from ..web import C, Listing, R, badge, link, redirect, render
 from .common import get_or_404, read_form
@@ -20,7 +21,7 @@ from .common import get_or_404, read_form
 router = APIRouter()
 
 DEF_KINDS = [("servis_durumu", "Servis durumu"), ("servis_turu", "Servis türü"), ("istek_sekli", "İstek şekli"),
-             ("oncelik", "Öncelik seviyesi"), ("ariza_tipi", "Arıza tipi"),
+             ("oncelik", "Öncelik seviyesi"), ("ariza_tipi", "Arıza tipi"), ("durus_nedeni", "Duruş nedeni"),
              ("lokasyon_tipi", "Lokasyon tipi"), ("dokuman_turu", "Doküman türü")]
 ANSWER_TYPES = ["Evet / Hayır", "Metin", "Sayı"]
 COLORS = [("gray", "Gri"), ("blue", "Mavi"), ("yellow", "Sarı"), ("green", "Yeşil"), ("red", "Kırmızı")]
@@ -58,13 +59,19 @@ TABLES = {
                              fields=[F("serial_no", "Seri no", req=True), F("customer_id", "Müşteri", "ref", True, "customer"),
                                      F("location_id", "Konum", "ref", ref="location"), F("model", "Model", req=True),
                                      F("device_id", "Ürün kategori", "ref", ref="cihaz"), F("brand_id", "Marka", "ref", ref="marka"),
-                                     F("stock_code", "Stok kodu", show=False), F("warranty_end", "Garanti bitiş tarihi", "date"), NOTE]),
+                                     F("stock_code", "Stok kodu", show=False), F("serial_no2", "Seri no 2", show=False),
+                                     F("warranty_start", "Hücre garanti başlangıcı", "date", show=False),
+                                     F("warranty_end", "Hücre garanti bitişi", "date"),
+                                     F("elec_warranty_start", "Elektronik garanti başlangıcı", "date", show=False),
+                                     F("elec_warranty_end", "Elektronik garanti bitişi", "date", show=False), NOTE]),
     "servisler": dict(model=ServiceRegion, title="Servisler (Bölgeler)", one="Servis", page="srv.bolge", sort="ad",
-                      fields=[NAME, F("company", "Firma")] + ADDR + [NOTE]),
+                      fields=[NAME, F("company", "Firma", help="Unvan. Firma, adres, ilçe, il ve telefon servis formundaki Yetkili servis kutusunda görünür.")] + ADDR + [NOTE]),
     "iscilikler": dict(model=Labor, title="İşçilikler", one="İşçilik", page="srv.iscilik", sort="ad",
                        fields=[NAME, F("price", "Saat ücreti", "money"), F("extra_price", "Artan saat", "money"), CUR,
                                F("vat", "KDV %", "num"), F("cost_price", "Maliyet fiyatı", "money"),
-                               F("code", "İşçilik kodu"), F("group_code", "Grup kodu"), NOTE]),
+                               F("code", "İşçilik kodu"), F("group_code", "Grup kodu"),
+                               F("auto_montaj", "Montaj otomatik eklensin mi?", "choice", ref="yes",
+                                 help="Evet: montaj türünde yeni iş emri açılınca bu işçilik 1 saat olarak maliyete eklenir."), NOTE]),
     "yol-ucretleri": dict(model=Vehicle, title="Yol Ücretleri", one="Araç", page="srv.yol", sort="ad",
                           fields=[F("name", "Araç adı", req=True), F("plate", "Plaka no"), F("price", "Km başı ücret", "money"),
                                   CUR, F("km", "Araç km", "num"), NOTE]),
@@ -79,6 +86,9 @@ TABLES = {
     "departmanlar": defs("Departmanlar", "Departman", "srv.departman", "departman"),
     "depolar": defs("Depo Tanımları", "Depo", "srv.depolar", "depo"),
     "dis-servisler": defs("Dış Servis Tanımları", "Dış servis", "srv.dis_servis", "dis_servis"),
+    "ticari-kosullar": dict(model=ServiceDef, title="Ticari Koşullar", one="Koşul", page="srv.kosul", kind="ticari_kosul", sort="sira",
+                            intro="Buradaki koşullar servis formu ekranında seçilebilir. Seçilenler formda maddeler halinde çıkar, metni o form için ayrıca değiştirilebilir.",
+                            fields=[F("sort", "Sıra", "int"), F("name", "Başlık", req=True), F("note", "Koşul metni", "area", True)]),
     "servis-dokumanlari": dict(model=ServiceDocument, title="Servis Dokümanları", one="Doküman", page="srv.dokuman", sort="ad",
                                intro="Kılavuzlar ve servis formları. Ürün çizimleri Teknik Doküman Yönetimi'ndedir.",
                                fields=[F("name", "Doküman adı", req=True), F("type_id", "Tür", "ref", True, "dokuman_turu"),
@@ -287,6 +297,9 @@ def table_list(slug: str, ctx: Ctx = Depends(login_required)):
             stmt = stmt.where(M.customer_id == int(q["musteri"]))
         stmt = stmt.outerjoin(Customer, M.customer_id == Customer.id)
         search.append(Customer.name)
+        if M is Machine:
+            stmt = stmt.outerjoin(CustomerLocation, M.location_id == CustomerLocation.id)
+            search += LOCATION_SEARCH
     date_col = getattr(M, DATE_FIELD[M]) if M in DATE_FIELD else None
     if date_col is not None:
         from datetime import timedelta
@@ -340,7 +353,7 @@ def _form(ctx, slug, cfg, obj, token, values=None, error=None):
         fields.append(f | {"value": val, "options": opts, "file": obj.file if obj is not None and f["kind"] == "file" else None})
     active = values.get("is_active") == "1" if values is not None else (obj is None or obj.is_active)
     return render(ctx, "servis_form.html", title=(f"{cfg['one']} düzenle" if obj is not None else f"Yeni {cfg['one'].lower()}"),
-                  cfg=cfg, slug=slug, oid=obj.id if obj is not None else None, fields=fields, active=active, token=token, error=error)
+                  warranty_years=garanti.years(ctx.db) if obj is None and cfg["model"] is Machine else None, cfg=cfg, slug=slug, oid=obj.id if obj is not None else None, fields=fields, active=active, token=token, error=error)
 
 
 def _today():
@@ -374,6 +387,10 @@ def _check(db, obj, before):
             raise UserError("Seçilen konum bu müşteriye ait değil.")
     if isinstance(obj, Labor) and obj.vat is not None and obj.vat > 100:
         raise UserError("KDV %100'den büyük olamaz.")
+    if isinstance(obj, Machine):
+        for a, b, label in ((obj.warranty_start, obj.warranty_end, "Hücre garanti"), (obj.elec_warranty_start, obj.elec_warranty_end, "Elektronik garanti")):
+            if a and b and b < a:
+                raise UserError(f"{label} bitişi başlangıcından önce olamaz.")
     if isinstance(obj, News) and obj.end_date and obj.end_date < obj.publish_date:
         raise UserError("Bitiş tarihi yayın tarihinden önce olamaz.")
     if isinstance(obj, ChecklistQuestion) and obj.parent_id:
@@ -407,6 +424,8 @@ async def table_save(slug: str, oid: str, ctx: Ctx = Depends(login_required)):
             if f not in files:
                 setattr(obj, f["name"], parse_field(db, f, form, obj))
         obj.is_active = creating or form.get("is_active") == "1"
+        if creating and M is Machine:
+            garanti.fill(db, obj)
         _check(db, obj, before)
         if creating:
             db.add(obj)

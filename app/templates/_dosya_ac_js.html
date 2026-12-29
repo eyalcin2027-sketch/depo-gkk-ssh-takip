@@ -1,0 +1,9 @@
+<script>
+(() => {
+  const m = document.querySelector(".viewer video, .viewer img"), fail = () => { m.hidden = true; document.querySelector(".viewer .alert").hidden = false; };
+  m.addEventListener("error", fail);
+  // Görüntüsü çözülemeyen video hata vermeden yalnızca ses çalar
+  m.addEventListener("loadedmetadata", () => { if (!m.videoWidth) fail(); });
+  if (m.error || (m.tagName === "IMG" && m.complete && !m.naturalWidth)) fail();
+})();
+</script>

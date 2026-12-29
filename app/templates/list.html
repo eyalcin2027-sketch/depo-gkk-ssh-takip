@@ -27,10 +27,14 @@
     </select>
   {% endfor %}
   {% for k, v in (keep or {}).items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  {% for k, v, label, text in (pinned or []) %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  {{ m.keep_filters(lst) }}
   {% if request.query_params.get('sirala') %}<input type="hidden" name="sirala" value="{{ request.query_params.get('sirala') }}">{% endif %}
   <button class="btn" type="submit">Filtrele</button>
   {% if request.query_params %}<a class="btn btn-ghost" href="{{ request.url.path }}{{ '?' ~ (keep|urlencode) if keep }}">Temizle</a>{% endif %}
 </form>
+{% if pinned %}<div class="filter-bar">{% for k, v, label, text in pinned %}<a class="chip" href="{{ lst.url(**{k: none, 'sayfa': none}) }}" title="Bu filtreyi kaldır"><b>{{ label }}:</b> {{ text }} <span aria-hidden="true">✕</span></a>{% endfor %}</div>{% endif %}
 {% endif %}
+{% if status_choices %}<div hidden id="durumlar" data-choices='{{ status_choices|tojson }}'></div>{% endif %}
 {{ m.table(lst, cols, rows, empty or "Kayıt bulunamadı.") }}
 {% endblock %}

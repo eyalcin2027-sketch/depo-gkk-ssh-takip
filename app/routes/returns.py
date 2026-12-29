@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy import or_, select
 
+from ..db import text_has
 from ..files import attach_photos
 from ..models import Customer, Inspection, Product, ReturnReceipt
 from ..security import Ctx, login_required
@@ -37,7 +38,7 @@ def product_search(ctx: Ctx = Depends(login_required)):
     q = (ctx.request.query_params.get("q") or "").strip()
     stmt = select(Product).where(Product.is_active.is_(True))
     if q:
-        stmt = stmt.where(or_(Product.stock_code.ilike(f"%{q}%"), Product.name.ilike(f"%{q}%")))
+        stmt = stmt.where(or_(text_has(Product.stock_code, q), text_has(Product.name, q)))
     items = ctx.db.execute(stmt.order_by(Product.stock_code).limit(30)).scalars().all()
     ctx.db.rollback()
     prices = ctx.can("srv.servis", "duzenle")

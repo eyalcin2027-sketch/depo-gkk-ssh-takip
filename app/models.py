@@ -35,6 +35,8 @@ class User(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     can_login: Mapped[bool] = mapped_column(Boolean, default=True)
     is_ssh_staff: Mapped[bool] = mapped_column(Boolean, default=False)
+    own_jobs_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # yalnızca kendisine atanan işleri görür
+    must_change_pw: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")  # ilk girişte parolasını değiştirir
     department_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
     region_id: Mapped[int | None] = mapped_column(ForeignKey("srv_regions.id"))
     phone: Mapped[str] = mapped_column(String(50), default="")
@@ -61,6 +63,14 @@ class FormToken(Base):
     user_id: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class UserSession(Base):
+    """Açık oturumlar. Çıkışta veya yönetici kapattığında satır silinir; çerez kopyalanmış olsa da geçersiz kalır."""
+    __tablename__ = "user_sessions"
+    token: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
 
 class AppSetting(Base):

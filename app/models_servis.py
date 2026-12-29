@@ -4,11 +4,13 @@ Yalnızca yeni tablolar eklenir; Faz 1 tablolarına yabancı anahtarla bağlanı
 """
 from datetime import datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, event, func, select
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, delete, event, func, or_, select
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm.attributes import flag_modified
 
 from .db import Base
 from .models import MONEY, QTY, AuditLog, TimestampMixin
+from .utils import Names
 
 
 class ActiveMixin(TimestampMixin):
@@ -73,6 +75,7 @@ class Labor(ActiveMixin, Base):
     extra_price: Mapped[object | None] = mapped_column(MONEY)  # artan saat
     vat: Mapped[object | None] = mapped_column(MONEY)  # KDV %
     cost_price: Mapped[object | None] = mapped_column(MONEY)
+    auto_montaj: Mapped[str] = mapped_column(String(10), default="", server_default="")  # "Evet": yeni montaj iş emrine kendiliğinden eklenir
     currency: Mapped[str] = mapped_column(String(10), default="")
 
 
@@ -127,7 +130,11 @@ class Machine(ActiveMixin, Base):
     brand_id: Mapped[int | None] = mapped_column(ForeignKey("srv_defs.id"))
     model: Mapped[str] = mapped_column(String(200), nullable=False)
     stock_code: Mapped[str] = mapped_column(String(100), default="")
+    serial_no2: Mapped[str] = mapped_column(String(150), default="", server_default="")
+    warranty_start: Mapped[object | None] = mapped_column(Date)  # hücre garantisi
     warranty_end: Mapped[object | None] = mapped_column(Date)
+    elec_warranty_start: Mapped[object | None] = mapped_column(Date)  # elektronik garantisi
+    elec_warranty_end: Mapped[object | None] = mapped_column(Date)
     customer = relationship("Customer")
     location = relationship("CustomerLocation")
     device = relationship("ServiceDef", foreign_keys=[device_id])
@@ -154,6 +161,8 @@ class ServiceOrder(TimestampMixin, Base):
     note: Mapped[str] = mapped_column(Text, default="")
     appt_start: Mapped[datetime | None] = mapped_column(DateTime)  # yerel saat
     appt_end: Mapped[datetime | None] = mapped_column(DateTime)
+    visit_start: Mapped[datetime | None] = mapped_column(DateTime)  # müşteriye varış, yerel saat
+    visit_end: Mapped[datetime | None] = mapped_column(DateTime)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
     closed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
@@ -167,11 +176,76 @@ class ServiceOrder(TimestampMixin, Base):
     priority = relationship("ServiceDef", foreign_keys=[priority_id])
     region = relationship("ServiceRegion")
     staff = relationship("User", foreign_keys=[staff_id])
+    helpers = relationship("User", secondary="srv_order_staff", order_by="OrderStaff.id", viewonly=True, lazy="selectin")  # staff dışındaki atananlar
     closer = relationship("User", foreign_keys=[closed_by])
     creator = relationship("User", foreign_keys=[created_by])
     lines = relationship("ServiceLine", order_by="ServiceLine.id")
     receipts = relationship("SshReceipt", back_populates="order", order_by="SshReceipt.id")
     __mapper_args__ = {"version_id_col": version}
+
+    @property
+    def team(self):
+        """İşe birlikte atanan bütün personel. Yetkileri aynıdır; staff yalnızca ilk sıradakidir."""
+        return ([self.staff] if self.staff else []) + [u for u in self.helpers if u.id != self.staff_id]
+
+    @property
+    def staff_names(self):
+        return Names(u.full_name for u in self.team)
+
+
+class OrderStaff(Base):
+    """Birden çok personele atanan işte, srv_orders.staff_id dışındaki personel. Yalnızca set_staff yazar."""
+    __tablename__ = "srv_order_staff"
+    __table_args__ = (UniqueConstraint("order_id", "user_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+
+
+def assigned_to(user_id):
+    """Sorgu koşulu: iş emri bu personele (tek başına veya birlikte) atanmış."""
+    return or_(ServiceOrder.staff_id == user_id, ServiceOrder.id.in_(select(OrderStaff.order_id).where(OrderStaff.user_id == user_id)))
+
+
+def unassigned():
+    """Sorgu koşulu: iş emrine hiç personel atanmamış."""
+    return ServiceOrder.staff_id.is_(None) & ServiceOrder.id.not_in(select(OrderStaff.order_id))
+
+
+def set_staff(db, o, ids):
+    """İşin personelini ids yapar (boşsa atama kalkar). Zaten atanmış olanların sırası korunur. o kaydedilmiş (flush) olmalıdır."""
+    now = [u.id for u in o.team]
+    ids = list(dict.fromkeys(ids))
+    ids = [i for i in now if i in ids] + [i for i in ids if i not in now]
+    if ids == now:
+        return False
+    if (ids[0] if ids else None) == o.staff_id:
+        flag_modified(o, "staff_id")  # yalnızca diğer kişiler değişse de satır sürümü artsın (eş zamanlı değişiklik kontrolü)
+    o.staff_id = ids[0] if ids else None
+    db.execute(delete(OrderStaff).where(OrderStaff.order_id == o.id, OrderStaff.user_id.not_in(ids[1:])))
+    have = set(db.execute(select(OrderStaff.user_id).where(OrderStaff.order_id == o.id)).scalars())
+    db.add_all([OrderStaff(order_id=o.id, user_id=i) for i in ids[1:] if i not in have])
+    db.flush()
+    db.expire(o, ["staff", "helpers"])
+    return True
+
+
+class OrderTerms(TimestampMixin, Base):
+    """İş emrinin servis formuna seçilen ticari koşullar. Metin bu forma özel değiştirilebilir, ana koşul listesi etkilenmez."""
+    __tablename__ = "srv_order_terms"
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), primary_key=True)
+    items_json: Mapped[str] = mapped_column(Text, default="[]")  # [{"id": koşul no, "name": başlık, "note": metin}]
+
+
+# İş listelerindeki arama kutusunun baktığı konum sütunları (sorguya outerjoin ile eklenir)
+LOCATION_SEARCH = [CustomerLocation.name, CustomerLocation.city, CustomerLocation.district]
+
+
+class OrderShare(TimestampMixin, Base):
+    """Servis formundaki resim ve video bağlantılarının anahtarı. Anahtar değişince eski bağlantılar müşteride açılmaz."""
+    __tablename__ = "srv_order_shares"
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(60), nullable=False, unique=True)
 
 
 class ServiceLine(ActiveMixin, Base):
@@ -206,6 +280,26 @@ def _unique_number(_, conn, o):
 
 
 Index("ix_srv_line_order", ServiceLine.order_id, ServiceLine.kind)
+
+
+class WorkSession(TimestampMixin, Base):
+    """İş emrindeki çalışma: Başlat ile açılır, Duruş veya Bitir ile kapanır. Zamanlar UTC'dir."""
+    __tablename__ = "srv_work_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), nullable=False, index=True)
+    staff_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    start_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    end_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished: Mapped[bool] = mapped_column(Boolean, default=False)  # Bitir ile kapandı (değilse duruş)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)  # Bitir'e basıldığı an (duruştayken bitirilirse end_at'ten sonradır)
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    started_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    staff = relationship("User", foreign_keys=[staff_id])
+
+
+# Bir personelin aynı işte aynı anda tek çalışması sürer; birlikte yapılan işte herkesin kaydı ayrıdır
+WORK_INDEX = Index("ux_srv_work_person", WorkSession.order_id, WorkSession.staff_id, unique=True, sqlite_where=WorkSession.end_at.is_(None), postgresql_where=WorkSession.end_at.is_(None))
 
 
 class StaffSignature(TimestampMixin, Base):
@@ -398,9 +492,11 @@ class ChecklistAnswer(TimestampMixin, Base):
 COST_KINDS = {"PARCA": "Parça", "ISCILIK": "İşçilik", "DIS_SERVIS": "Dış servis", "YOL": "Yol", "DIGER": "Diğer"}
 FIELDCO_AMOUNT = "Fieldco'dan aktarılan tutar"  # aktarılan servisin tutarı bu açıklamalı maliyet kalemidir
 
+NEW_STATUS = "Servis Kaydı Alındı"  # yeni açılan her işin kendiliğinden aldığı durum (Emine kararı, 2026-12-29)
+
 # İlk kurulumda eklenen seçim listeleri (Fieldco'daki kullanımla aynı adlar); ekrandan değiştirilebilir.
 SEED = {
-    "servis_durumu": [("İş Beklemede", "blue"), ("Planlama Yapıldı", "yellow"), ("İş Başlangıcı", "blue"),
+    "servis_durumu": [(NEW_STATUS, "blue"), ("İş Beklemede", "blue"), ("Planlama Yapıldı", "yellow"), ("İş Başlangıcı", "blue"),
                       ("Fabrikaya Gönderilecek", "yellow"), ("Fabrikaya Alındı", "blue"),
                       ("İşlem Sırası Bekliyor / Beklemede", "yellow"), ("İşlemde / Tamir Aşamasında", "blue"),
                       ("Teklif Verilecek", "yellow"), ("Teklif Verildi", "yellow"), ("YEÇ Kontrol", "blue"),
@@ -408,6 +504,7 @@ SEED = {
                       ("İrsaliye Hazırlama / Onay", "yellow"), ("Dış Saha Görevi Tamamlandı", "green"),
                       ("Müşteriye Teslim Edildi", "green")],
     "servis_turu": [("Arıza / Onarım", "gray"), ("Periyodik Bakım", "gray"), ("Montaj", "gray")],
+    "durus_nedeni": [("Parça bekleniyor", "gray"), ("Müşteri bekleniyor", "gray"), ("Mola", "gray"), ("Gün sonu", "gray"), ("Diğer", "gray")],
     "istek_sekli": [("Telefon", "gray"), ("E-posta", "gray"), ("WhatsApp", "gray")],
     "oncelik": [("Normal", "gray"), ("Acil", "red")],
     "ariza_tipi": [("Genel arıza", "gray")],
@@ -428,4 +525,19 @@ def seed_defs(db):
             continue
         for i, (name, color) in enumerate(items, 1):
             db.add(ServiceDef(kind=kind, name=name, color=color, sort=i * 10))
+    db.flush()
+    new_status(db)
     db.commit()
+
+
+def new_status(db):
+    """Yeni işin durumu. Listede yoksa (eski veritabanı, adı değiştirilmiş kayıt) eklenir."""
+    from sqlalchemy import select
+    from .utils import name_key
+    for s in db.execute(select(ServiceDef).where(ServiceDef.kind == "servis_durumu")).scalars():
+        if name_key(s.name) == name_key(NEW_STATUS):
+            return s
+    s = ServiceDef(kind="servis_durumu", name=NEW_STATUS, color="blue", sort=5)
+    db.add(s)
+    db.flush()
+    return s

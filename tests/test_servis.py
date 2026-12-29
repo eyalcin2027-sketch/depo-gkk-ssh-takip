@@ -1,10 +1,10 @@
-"""Faz 2 – SSH teknik servis ekranları. test_senaryolar ile aynı geçici veritabanını kullanır."""
+"""Faz 2 – SSH teknik servis ekranları. Boş veritabanıyla başlar, ürünleri kendisi yükler."""
 import re
 from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from tests.test_senaryolar import O, Web, db, flash, one, q  # ortam değişkenlerini de ayarlar
+from tests.test_senaryolar import BASE, O, Web, db, flash, one, q, upload_products  # ortam değişkenlerini de ayarlar
 from app.models import AuditLog, Customer, Product, SshReceipt, StoredFile, User, UserPermission, WasteType
 from app.models_servis import (ChecklistAnswer, ChecklistQuestion, CustomerLocation, Expense, Labor, Machine, Maintenance, PartRequest, PartRequestItem,
                                 ServiceDef, ServiceDocument, ServiceLine, ServiceOrder, ServiceRegion, StockMove, WorkLog)
@@ -22,6 +22,8 @@ S = {}
 def w():
     w = Web()
     w.login("yonetici", "Yonetici123!")
+    up, _ = upload_products(w, O.product_xlsx(BASE))
+    w.post(f"/excel/{up.id}/tamamla")
     return w
 
 
@@ -102,7 +104,7 @@ def test_is_emri_olusturma_ve_cift_gonderim(w):
 def test_kaydet_surum_ve_randevu(w):
     oid, url = S["o"], f"/ssh/servis/{S['o']}/kaydet"
     u = "/kullanicilar/yeni"
-    w.post(u, data={"form_token": w.token(u), "full_name": "Servis Personeli", "username": "srvp", "password": "ServisParola1",
+    w.post(u, data={"form_token": w.token(u), "full_name": "Servis Personeli", "username": "srvp", "password": "ServisParola12",
                     "can_login": "1", "is_ssh_staff": "1", "perm__srv.servis__goruntule": "1"})
     S["u"] = one(User, User.username == "srvp").id
     v = order(oid).version
@@ -113,7 +115,7 @@ def test_kaydet_surum_ve_randevu(w):
     # eski sürümle kaydetme reddedilir, başka personelin değişikliği ezilmez
     r = w.post(url, data={"sekme": "randevu", "version": v})
     assert "değiştirildi" in r.text and order(oid).staff_id == S["u"]
-    assert "10:00 Servis Müşterisi A" in w.c.get("/ssh/ajanda").text
+    assert "<span data-time>10:00</span> Servis Müşterisi A" in w.c.get("/ssh/ajanda").text
 
 
 def test_maliyet_ve_satirlar(w):
@@ -147,7 +149,7 @@ def test_dosya(w):
 
 def test_atama_ve_kapatma(w):
     oid = S["o"]
-    w.post("/ssh/atama", data={"is": oid, "personel": "yok"})
+    w.post("/ssh/atama", data={"is": oid, "islem": "kaldir"})
     assert order(oid).staff_id is None
     w.post("/ssh/atama", data={"is": oid, "personel": S["u"]})
     assert order(oid).staff_id == S["u"] and q(AuditLog, AuditLog.action_type == "SERVIS_ATAMA")
@@ -183,7 +185,7 @@ def test_kaldirilan_sekmeler(w):
         for word in ("periyodik-bakim", "/ssh/t/mesai", "masraf", "Masraf", "Mesai"):
             assert word not in r.text, (url, word)
     u = Web()
-    u.login("srvp", "ServisParola1")
+    u.login("srvp", "ServisParola12")
     assert 'href="/raporlar"' not in u.c.get(f"/ssh/servis/{S['o']}").text  # tek yetkisi kaldırılan rapor olan boş sayfa görmez
     assert len(q(Maintenance)) == len(q(WorkLog)) == len(q(Expense)) == 1
 
@@ -342,7 +344,7 @@ def test_tanim_kurallari(w):
 
 def test_yetki(w):
     u = Web()
-    u.login("srvp", "ServisParola1")
+    u.login("srvp", "ServisParola12")
     assert u.c.get(f"/ssh/servis/{S['o']}").status_code == 200
     for url in ("/ssh/servis/yeni", "/ssh/atama", "/ssh/ajanda", "/ssh/t/lokasyonlar", "/ssh/t/markalar/yeni"):
         assert u.c.get(url).status_code == 403, url
@@ -421,7 +423,7 @@ def test_parca_istegi(w):
     assert "MLZ-" in w.c.get(url).text and f"PRC-{rid:06d}" in w.c.get(f"/ssh/servis/{S['o']}?sekme=maliyet").text
     # yetkisiz kullanıcı ne isteyebilir ne onaylayabilir
     u = Web()
-    u.login("srvp", "ServisParola1")
+    u.login("srvp", "ServisParola12")
     assert u.c.get("/ssh/istek/yeni").status_code == 403 and u.post(f"{url}/karar", data={"karar": "onay"}).status_code == 403
 
 
@@ -444,7 +446,7 @@ def test_servis_dokumanlari_ve_patlak(w):
     add(w, "patlaklar", name="24V patlak", file_id=upload(w, "servis_patlak"))
     assert "24V patlak" in w.c.get("/ssh/t/patlaklar").text
     u = Web()
-    u.login("srvp", "ServisParola1")
+    u.login("srvp", "ServisParola12")
     assert u.c.get(f"/dosya/{fid}").status_code == 403
 
 
@@ -507,7 +509,7 @@ def test_musteri_birlestir(w):
     assert one(Machine, Machine.serial_no == "BIRLESTIR-1").customer_id == b.id
     assert len(q(CustomerLocation, CustomerLocation.customer_id == b.id)) == 2
     u = Web()
-    u.login("srvp", "ServisParola1")
+    u.login("srvp", "ServisParola12")
     assert u.post(page, data=pair).status_code == 403
 
 
@@ -636,10 +638,10 @@ def test_excelden_yukle_guncelleme_ve_kullanici(w):
 
 def test_excelden_yukle_yetki(w):
     u = "/kullanicilar/yeni"
-    w.post(u, data={"form_token": w.token(u), "full_name": "Lokasyoncu", "username": "lok", "password": "LokParola1", "can_login": "1",
+    w.post(u, data={"form_token": w.token(u), "full_name": "Lokasyoncu", "username": "lok", "password": "LokParola1234", "can_login": "1",
                     **{f"perm__srv.lokasyon__{a}": "1" for a in ("goruntule", "olustur", "duzenle")}, "perm__srv.marka__goruntule": "1"})
     k = Web()
-    k.login("lok", "LokParola1")
+    k.login("lok", "LokParola1234")
     assert "/ssh/aktar/markalar" not in k.c.get("/ssh/t/markalar").text and k.c.get("/ssh/aktar/markalar").status_code == 403
     assert k.c.get("/ssh/aktar/kullanicilar").status_code == 403 and k.c.get("/ssh/aktar").status_code == 403
     n = len(q(Customer))
@@ -769,10 +771,10 @@ def test_fabrikaya_gonderilecek_urun_depodan_teslim_alinir(w):
     assert len(q(ServiceOrder)) == n and order(ids["GON-3"]).status_id == d("servis_durumu", "İş Beklemede")
     # ayrı yetkisi yoktur: SSH kabulünü görebilen depocu menüde görür, göremeyen açamaz
     for name, perm in (("depocu9", "gelen.ssh"), ("satinalma9", "gelen.satinalma")):
-        w.post("/kullanicilar/yeni", data={"form_token": w.token("/kullanicilar/yeni"), "full_name": name, "username": name, "password": "DepoParola1",
+        w.post("/kullanicilar/yeni", data={"form_token": w.token("/kullanicilar/yeni"), "full_name": name, "username": name, "password": "DepoParola12",
                                            "can_login": "1", f"perm__{perm}__goruntule": "1"})
         u = Web()
-        u.login(name, "DepoParola1")
+        u.login(name, "DepoParola12")
         ok = perm == "gelen.ssh"
         assert (u.c.get(lst).status_code == 200) == ok and ("Kabul Edilecek SSH" in u.c.get("/").text) == ok
 
@@ -802,8 +804,9 @@ def test_fieldco_eksikleri_dis_servis_dosya_form_ve_tek_acik_is(w):
     vid = w.upload("servis_dosya", "v.mp4", b"\x00\x00\x00\x18ftypmp42" + b"0" * 50).json()["id"]
     w.post(f"/ssh/servis/{oid}/dosya", data={"form_token": w.token(page), "servis_dosya": [vid], "dosya_aciklama": "sıvı teması"})
     assert "sıvı teması" in w.c.get(page).text and w.c.get(f"/dosya/{vid}").headers["content-type"] == "video/mp4"
-    # müşteriye verilen formda fiyat yoktur
-    form = w.c.get(f"/ssh/servis/{oid}/form").text
+    # fiyatlı form Fieldco örneğindeki gibidir (KDV %20); fiyatsız seçenekte tutar görünmez
+    assert "777,00 TRY" in (page := w.c.get(f"/ssh/servis/{oid}/form").text) and "932,40 TRY" in page
+    form = w.c.get(f"/ssh/servis/{oid}/form?fiyat=0").text
     assert "TEK-1" in form and "Bobinaj" in form and "Ses yapıyor" in form and "777" not in form
     add(w, "lokasyonlar", customer_id=b, name="Ek Depo", email="depo@ornek.test", extension="123")
     assert one(CustomerLocation, CustomerLocation.name == "Ek Depo").extension == "123"
@@ -908,7 +911,7 @@ def test_fieldco_raporlari_aktarilir(w, tmp_path):
 
 def test_personel_imzasi_servis_formuna_gelir(w):
     u = Web()
-    u.login("srvp", "ServisParola1")
+    u.login("srvp", "ServisParola12")
     me = one(User, User.username == "srvp")
     others = [x for x in q(User, User.is_ssh_staff.is_(True), User.is_active.is_(True)) if x.id != me.id]
     page = u.c.get("/ssh/imzalar").text

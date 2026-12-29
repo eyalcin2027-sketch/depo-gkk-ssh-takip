@@ -13,6 +13,7 @@
     {% else %}{{ m.field(f.label, f.name, f.value, type={'date': 'date', 'dt': 'datetime-local'}.get(f.kind, 'text'), required=f.req, help=f.help, attrs='inputmode="decimal"' if f.kind in ('money', 'num', 'int', 'rate') else 'list="iller"' if f.name == 'city' else '') }}{% endif %}
   {% endfor %}
   </div>
+  {% if warranty_years and (warranty_years[0] or warranty_years[1]) %}<p class="muted" data-warranty="{{ warranty_years|tojson }}">Hücre garanti başlangıcını girince bitişler kendiliğinden yazılır{% if warranty_years[0] %}: hücre {{ warranty_years[0] }} yıl{% endif %}{% if warranty_years[1] %}{{ "," if warranty_years[0] else ":" }} elektronik {{ warranty_years[1] }} yıl{% endif %}. İsterseniz tarihleri değiştirebilirsiniz.</p>{% endif %}
   {% for f in fields if f.kind == 'area' %}{{ m.field(f.label, f.name, f.value, type='textarea', required=f.req) }}{% endfor %}
   {% if oid %}
     <label class="check"><input type="checkbox" name="is_active" value="1" {{ 'checked' if active }}>
@@ -22,3 +23,28 @@
 </form>
 {{ m.iller() }}
 {% endblock %}
+{% block scripts %}{% if warranty_years %}<script>
+// Yeni üründe garanti bitişleri. Yalnızca boş olan veya önceki başlangıçtan hesaplanmış tarih değişir; elle yazılan kalır.
+(() => {
+  const hint = document.querySelector("[data-warranty]");
+  if (!hint) return;
+  const [cell, elec] = JSON.parse(hint.dataset.warranty), $ = n => document.querySelector(`[name=${n}]`);
+  const start = $("warranty_start"), end = $("warranty_end"), eStart = $("elec_warranty_start"), eEnd = $("elec_warranty_end");
+  const plus = (v, n) => {
+    if (!v || !n) return "";
+    const [y, m, d] = v.split("-").map(Number), last = new Date(Date.UTC(2000, m, 0));
+    last.setUTCFullYear(y + n, m, 0);  // o ayın son günü (29 Şubat için)
+    return [String(y + n).padStart(4, "0"), String(m).padStart(2, "0"), String(Math.min(d, last.getUTCDate())).padStart(2, "0")].join("-");
+  };
+  let s0 = start.value, e0 = eStart.value;
+  const put = (f, old, now) => { if (!f.value || f.value === old) f.value = now; };
+  const elecChanged = () => { put(eEnd, plus(e0, elec), plus(eStart.value, elec)); e0 = eStart.value; };
+  start.addEventListener("input", () => {
+    if (cell) put(end, plus(s0, cell), plus(start.value, cell));
+    if (elec) put(eStart, s0, start.value);
+    s0 = start.value;
+    elecChanged();
+  });
+  eStart.addEventListener("input", elecChanged);
+})();
+</script>{% endif %}{% endblock %}

@@ -16,10 +16,10 @@ from openpyxl import load_workbook
 from sqlalchemy import select
 
 from ..models import Customer, Product, ScrapType, User, WasteType
-from ..models_servis import (COST_KINDS, FIELDCO_AMOUNT, Accessory, CustomerLocation, Fault, Labor, Machine, ServiceDef, ServiceLine, ServiceOrder, ServiceRegion)
+from ..models_servis import (COST_KINDS, FIELDCO_AMOUNT, Accessory, CustomerLocation, Fault, Labor, Machine, ServiceDef, ServiceLine, ServiceOrder, ServiceRegion, set_staff)
 from ..routes.servis_tanim import ANSWER_TYPES, COLORS, DEF_KINDS, TABLES, _check
 from ..security import hash_password
-from ..utils import TZ, UserError, clean, get_setting, name_key, parse_decimal
+from ..utils import TZ, UserError, clean, fold, get_setting, name_key, parse_decimal
 from .excel_io import cell_text, norm_header
 
 MAX_ROWS = 50000
@@ -52,7 +52,11 @@ KINDS = {
     "urunler": dict(title="Müşteri ürünleri (seri numaralı)", source="Müşteri ürünleri listesi", fields=[
         F("serial_no", "Seri no", True, "Seri numarası", "Serino"), CUST, F("location", "Konum", False, "Lokasyon", "Lokasyon adı"),
         MODEL, DEVICE, BRAND, F("stock_code", "Stok kodu", False, "Ürün kodu"),
-        F("warranty_end", "Garanti bitiş tarihi", False, "Garanti bitiş", "Garanti bitişi", kind="date"), NOTE]),
+        F("warranty_end", "Hücre garanti bitişi", False, "Garanti bitiş tarihi", "Garanti bitiş", "Garanti bitişi", "Hücre garanti bitiş tarihi", kind="date"),
+        F("serial_no2", "Seri no 2", False, "S/N 2", "Seri numarası 2"),
+        F("warranty_start", "Hücre garanti başlangıcı", False, "Garanti başlangıç tarihi", "Garanti başlangıcı", "Garanti başlangıç", "Hücre garanti başlangıç tarihi", kind="date"),
+        F("elec_warranty_start", "Elektronik garanti başlangıcı", False, "Elektronik garanti başlangıç tarihi", kind="date"),
+        F("elec_warranty_end", "Elektronik garanti bitişi", False, "Elektronik garanti bitiş tarihi", kind="date"), NOTE]),
     "parcalar": dict(title="Yedek parça bilgileri (fiyat, marka ...)", source="Tanımlar > Ürün ve Yedek Parçalar",
                      help="Ürünler, ürün Excel'indeki stok koduyla eşleştirilir; listede olmayan parça eklenmez.", fields=[
         F("stock_code", "Stok kodu", True, "Ürün kodu", "Parça kodu", "Kod"), F("category", "Kategori"),
@@ -221,6 +225,17 @@ def _values(kind, mapping, row):
 
 
 # ------------------------------------------------------------------ aktarma
+def split_names(text):
+    """"Ümit Ulupınar, Baybars Şen" -> iki ad. Aynı ad iki kez yazılmışsa bir kez alınır."""
+    parts = (" ".join(x.split()) for x in re.split(r"[,;/&+\n]|\s+ve\s+", str(text or ""), flags=re.I))
+    return list({name_key(x): x for x in reversed([x for x in parts if re.search(r"[^\W\d_]", x)])}.values())[::-1]
+
+
+def is_unit(name):
+    """Fieldco'da personel yerine yazılmış birim adı (Emine kararı: bu servislerde personel boş kalır)."""
+    return bool(re.fullmatch(r"ssh (marmara|merkez)\W*\d*|yonetim( yonetim)?", " ".join(fold(name).split())))
+
+
 class Run:
     """can(sayfa, işlem): yükleyenin yetkisi; Fieldco aktarımında her zaman doğru."""
 
@@ -334,8 +349,10 @@ class Run:
         same_customer = m.customer_id == customer.id
         changed = self.set(m, device_id=self.definition("cihaz", v["device"], "Cihaz"), brand_id=self.definition("marka", v["brand"], "Marka"),
                            location_id=location.id if location and same_customer else None, stock_code=v.get("stock_code"),
-                           warranty_end=v["warranty_end"].date() if v.get("warranty_end") else None)
+                           serial_no2=clean(v.get("serial_no2"), 150),
+                           **{k: v[k].date() for k in ("warranty_start", "warranty_end", "elec_warranty_start", "elec_warranty_end") if v.get(k)})
         if is_new:
+            # Garanti bitişi burada hesaplanmaz: Fieldco'daki tarihler, boş olanlar dahil, olduğu gibi gelir (garanti.fill yalnızca ekrandan eklemede)
             self.put(self.machines, key, self.add(m))
         return m, is_new, changed
 
@@ -413,9 +430,8 @@ class Run:
         self.place(loc, v)
         m = self.machine(v["serial_no"] or f"SERİ-YOK-{no}", c, loc, v)[0]
         note = [v["note"]] if v["note"] else []
-        u = self.staff.get(name_key(v["staff"]))
-        if v["staff"] and u is None:
-            self.unknown[v["staff"]] += 1
+        team, missing = self.team(v["staff"])
+        if missing:
             note.append(f"Listedeki personel: {v['staff']}")
         o = self.add(ServiceOrder(ext_no=no, machine_id=m.id, customer_id=c.id, location_id=loc.id if loc else None,
                               status_id=self.definition("servis_durumu", v["status"] or ("Müşteriye Teslim Edildi" if closed else "İş Beklemede"),
@@ -423,15 +439,29 @@ class Run:
                               type_id=self.definition("servis_turu", v["type"] or "Arıza / Onarım", "Servis türü"),
                               request_id=self.definition("istek_sekli", v["request"], "İstek şekli"),
                               priority_id=self.definition("oncelik", v["priority"], "Öncelik"), region_id=self.region(v["region"]),
-                              staff_id=u.id if u else None, appt_start=v["planned"], complaint=v["complaint"] or "Belirtilmemiş", done_text=v["done"],
+                              appt_start=v["planned"], complaint=v["complaint"] or "Belirtilmemiş", done_text=v["done"],
                               note="\n".join(note), created_at=_utc(v["opened"]), closed_at=_utc(closed) if closed else None,
                               closed_by=self.user_id if closed else None, created_by=self.user_id))
+        set_staff(self.db, o, team)
         self.add_amount(o, v["amount"])
         self.put(self.orders, no, o)
         self.new += 1
 
     def place(self, loc, v):
         return loc is not None and self.set(loc, city=v["city"], district=v["district"])
+
+    def team(self, text):
+        """Personel sütunu: (sitede kayıtlı kişilerin id'leri, bulunamayan ad var mı). Birim adları kişi değildir, aktarım özetinde de sayılmaz."""
+        ids, missing = [], False
+        for name in split_names(text):
+            u = self.staff.get(name_key(name))
+            if u:
+                ids.append(u.id)
+            else:
+                missing = True
+                if not is_unit(name):
+                    self.unknown[name] += 1
+        return ids, missing
 
     def add_amount(self, o, amount):
         """Fieldco'daki toplam tutarı bir kez ekler; elle girilmiş maliyet kalemi varsa toplam iki kat olmasın diye eklemez."""
@@ -463,13 +493,12 @@ class Run:
             o.complaint, changed = v["complaint"], True
         for f, get in (("region_id", lambda: self.region(v["region"])), ("priority_id", lambda: self.definition("oncelik", v["priority"], "Öncelik")),
                        ("request_id", lambda: self.definition("istek_sekli", v["request"], "İstek şekli")),
-                       ("staff_id", lambda: getattr(self.staff.get(name_key(v["staff"])), "id", None)),
                        ("appt_start", lambda: v["planned"]), ("done_text", lambda: v["done"])):
             if getattr(o, f) in (None, ""):
                 changed = self.set(o, **{f: get()}) or changed
         changed = self.add_amount(o, v["amount"]) or changed
-        if v["staff"] and o.staff_id is None:
-            self.unknown[v["staff"]] += 1
+        if o.staff_id is None:
+            changed = set_staff(self.db, o, self.team(v["staff"])[0]) or changed
         return changed
 
     def row_simple(self, kind, v):

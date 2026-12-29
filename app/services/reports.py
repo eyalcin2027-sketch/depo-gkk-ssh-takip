@@ -230,7 +230,7 @@ def r_servis_is_emri(db, s, e):
         opened, closed = _ldate(o.created_at), _ldate(o.closed_at)
         rows.append([rec_no("SRV", o.id), "Kapalı" if closed else "Açık", opened, closed, ((closed or today_local()) - opened).days,
                      o.status.name, o.type.name, o.customer.name, o.machine.model, o.machine.serial_no,
-                     o.machine.device.name if o.machine.device else "", o.staff.full_name if o.staff else "",
+                     o.machine.device.name if o.machine.device else "", o.staff_names,
                      o.region.name if o.region else "", o.complaint, o.done_text, _charged(o)])
     cols = ["İş emri no", "Açık / kapalı", "Açılış tarihi", "Kapanış tarihi", "Süre (gün)", "Servis durumu", "Servis türü", "Müşteri",
             "Model", "Seri no", "Ürün kategori", "Personel", "Servis (bölge)", "Arıza", "Yapılanlar", "Ücretli toplam"]
@@ -243,18 +243,23 @@ def r_servis_is_emri(db, s, e):
 
 def r_servis_personel(db, s, e):
     """Seçilen aralıkta açılan/kapanan işler; "açık iş" bugünkü durumdur."""
-    people = {}
+    people, shared = {}, set()
 
     def row(u):
         return people.setdefault(u.id if u else 0, [u.full_name if u else "Atanmamış", 0, 0, 0])
+
+    def add(o, i):
+        shared.update([o.id] if len(o.team) > 1 else [])
+        for u in o.team or [None]:
+            row(u)[i] += 1
     for o in db.execute(_between_dt(select(ServiceOrder), ServiceOrder.created_at, s, e)).scalars():
-        row(o.staff)[1] += 1
+        add(o, 1)
     for o in db.execute(_between_dt(select(ServiceOrder).where(ServiceOrder.closed_at.is_not(None)), ServiceOrder.closed_at, s, e)).scalars():
-        row(o.staff)[2] += 1
+        add(o, 2)
     for o in db.execute(select(ServiceOrder).where(ServiceOrder.closed_at.is_(None))).scalars():
-        row(o.staff)[3] += 1
+        add(o, 3)
     rows = sorted(people.values(), key=lambda r: r[0].casefold())
-    return ["Personel", "Açılan iş", "Kapanan iş", "Açık iş (şu an)"], rows, []
+    return ["Personel", "Açılan iş", "Kapanan iş", "Açık iş (şu an)"], rows, [("Birlikte yapılan iş (her personelde ayrı sayılır)", str(len(shared)))] if shared else []
 
 
 def r_servis_maliyet(db, s, e):

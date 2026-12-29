@@ -20,6 +20,7 @@
   <select name="tur"><option value="">Tür: Tümü</option>
     <option value="URUN" {{ 'selected' if request.query_params.get('tur') == 'URUN' }}>Ürün listesi</option>
     <option value="SATINALMA" {{ 'selected' if request.query_params.get('tur') == 'SATINALMA' }}>Satın alma siparişleri</option></select>
+  {{ m.keep_filters(lst) }}
   <button class="btn">Filtrele</button>
 </form>
 {{ m.table(lst, cols, rows, "Henüz yükleme yapılmadı.") }}

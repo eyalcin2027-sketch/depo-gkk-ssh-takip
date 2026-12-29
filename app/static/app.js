@@ -89,6 +89,14 @@
     });
   })();
 
+  // Çoklu personel seçimi: kapalı kutuda seçilen adlar görünür
+  document.querySelectorAll("[data-people]").forEach(d => {
+    const show = () => { d.querySelector("summary").textContent =
+      [...d.querySelectorAll("input:checked")].map(i => i.nextElementSibling.textContent).join(", ") || d.dataset.people; };
+    d.addEventListener("change", show); show();
+    document.addEventListener("click", e => { if (!d.contains(e.target)) d.open = false; });
+  });
+
   // Mobil menü
   document.querySelectorAll("[data-menu-toggle]").forEach(el =>
     el.addEventListener("click", () => document.body.classList.toggle("menu-open")));
@@ -180,12 +188,12 @@
     const list = box.querySelector("[data-photo-list]");
     const status = box.querySelector("[data-count-status]");
     const min = parseInt(box.dataset.min, 10) || 0;
-    let busy = 0, lastErr = "";
+    let busy = 0, lastErr = "", pct = "";
     const update = () => {
       const n = list.querySelectorAll("input[type=hidden]").length;
       let t = n + " fotoğraf yüklendi";
       if (min) t += n >= min ? " ✔" : " – en az " + min + " gerekli (" + (min - n) + " eksik)";
-      if (busy) t += " · " + busy + " yükleniyor...";
+      if (busy) t += " · " + busy + " yükleniyor..." + pct;
       if (lastErr) t += " · ✖ " + lastErr;
       status.textContent = t;
       status.className = "upload-status " + (n >= min && !lastErr ? "ok" : (lastErr ? "err" : "muted"));
@@ -217,6 +225,8 @@
       xhr.open("POST", "/api/dosya");
       xhr.setRequestHeader("X-CSRF-Token", csrf);
       xhr.setRequestHeader("Accept", "application/json");
+      xhr.upload.onprogress = ev => { if (ev.lengthComputable && ev.total > 5e6) { pct = " %" + Math.round(ev.loaded * 100 / ev.total); update(); } };
+      xhr.onloadend = () => { pct = ""; };
       xhr.onload = () => {
         let data = {};
         try { data = JSON.parse(xhr.responseText); } catch (e) {}
@@ -317,7 +327,7 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
       const ths = Array.from(tbl.querySelectorAll("thead th"));
       const skip = new Set(ths.map((th, j) => th.classList.contains("no-print") ? j : -1).filter(j => j >= 0));
       const cols = ths.map(th => th.innerText.replace(/[▲▼]/g, "").trim()).filter((_, j) => !skip.has(j));
-      const rows = Array.from(tbl.querySelectorAll("tbody tr")).filter(tr => !tr.classList.contains("empty"))
+      const rows = Array.from(tbl.querySelectorAll("tbody tr")).filter(tr => !tr.classList.contains("empty") && !tr.classList.contains("f-off"))
         .map(tr => Array.from(tr.children).filter((_, j) => !skip.has(j)).map(cellText));
       if (!rows.length) return;
       let title = "";
@@ -431,3 +441,286 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
   document.addEventListener("DOMContentLoaded", refresh);  // hata sonrası geri yüklenen seçimler
   window.addEventListener("pageshow", refresh);
 })();
+
+// Kısa bilgi kutusu; undo verilirse "Geri al" düğmesi çıkar
+window.toast = (text, undo) => {
+  document.querySelectorAll(".toast").forEach(t => t.remove());
+  const t = document.createElement("div");
+  t.className = "toast"; t.setAttribute("role", "status"); t.textContent = text + " ";
+  if (undo) { const b = document.createElement("button"); b.type = "button"; b.className = "btn btn-sm"; b.textContent = "Geri al"; b.onclick = () => { t.remove(); undo(); }; t.append(b); }
+  document.body.append(t);
+  setTimeout(() => t.remove(), 9000);
+};
+
+// ---- Sütun filtreleri ve sayfalama
+// Liste sayfalarında (table[data-list]) filtre sunucuda, listenin tamamına uygulanır. Diğer tablolarda ekrandaki satırlara uygulanır.
+(function () {
+  const fold = s => String(s).replace(/[İIı]/g, "i").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  document.querySelectorAll("[data-auto-submit]").forEach(s => s.addEventListener("change", () => s.form.submit()));
+
+  let pop = null;
+  const close = () => { if (pop) { pop.back.remove(); pop.box.remove(); pop = null; } };
+  const place = (box, anchor) => {
+    if (innerWidth <= 820) { box.classList.add("sheet"); return; }
+    const a = anchor.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.max(8, Math.min(a.right - w, innerWidth - w - 8)) + "px";
+    box.style.top = Math.max(8, Math.min(a.bottom + 4, innerHeight - h - 8)) + "px";
+  };
+  const open = (anchor, title) => {
+    close();
+    const back = el("div", "pop-back"), box = el("div", "pop");
+    box.setAttribute("role", "dialog"); box.setAttribute("aria-label", title);
+    back.addEventListener("click", close);
+    document.body.append(back, box);
+    pop = { back, box };
+    box.append(el("div", "pop-title", title));
+    return box;
+  };
+  document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+
+  // cur: {text, chosen:Set}; load(): [[değer, adet]]; apply({text, chosen})
+  const openFilter = async (anchor, label, cur, load, apply) => {
+    const box = open(anchor, label + " filtresi");
+    const form = el("form"), inp = el("input"), list = el("div", "pop-list", "Yükleniyor..."), note = el("div", "muted pop-note");
+    inp.type = "search"; inp.placeholder = "Yazın veya listeden seçin"; inp.value = cur.text; inp.setAttribute("aria-label", label + " içinde ara");
+    const acts = el("div", "pop-acts"), ok = el("button", "btn btn-sm btn-primary", "Uygula"), clr = el("button", "btn btn-sm", "Temizle"), no = el("button", "btn btn-sm btn-ghost", "Vazgeç");
+    ok.type = "submit"; clr.type = no.type = "button";
+    acts.append(ok, clr, no); form.append(inp, list, note, acts); box.append(form);
+    const chosen = new Set(cur.chosen);
+    no.addEventListener("click", close);
+    clr.addEventListener("click", () => { close(); apply({ text: "", chosen: new Set() }); });
+    form.addEventListener("submit", e => { e.preventDefault(); close(); apply({ text: chosen.size ? "" : inp.value.trim(), chosen }); });
+    place(box, anchor);
+    if (innerWidth > 820) inp.focus();
+    let data;
+    try { data = await load(); } catch (e) { list.textContent = "Değerler alınamadı. Yazarak filtreleyebilirsiniz."; return; }
+    if (!pop || pop.box !== box) return;
+    const draw = () => {
+      const t = fold(inp.value.trim()), hit = data.values.filter(([v]) => !t || fold(v).includes(t) || chosen.has(v));
+      list.textContent = "";
+      hit.slice(0, 300).forEach(([v, n]) => {
+        const l = el("label"), c = el("input");
+        c.type = "checkbox"; c.checked = chosen.has(v);
+        c.addEventListener("change", () => { if (c.checked) chosen.add(v); else chosen.delete(v); say(); });
+        l.append(c, el("span", "", v || "(Boş)"), el("small", "muted", n));
+        list.append(l);
+      });
+      if (!hit.length) list.textContent = "Eşleşen değer yok.";
+      const more = hit.length - 300;
+      note.dataset.more = more > 0 || data.partial ? "Tüm değerler sığmadı, yazarak daraltın. " : "";
+      say();
+    };
+    const say = () => {
+      note.textContent = (note.dataset.more || "") + (chosen.size ? chosen.size + " değer seçili." : inp.value.trim() ? "Uygula, yazdığınızı içeren tüm satırları getirir." : "");
+    };
+    inp.addEventListener("input", draw);
+    draw(); place(box, anchor);
+  };
+
+  // Telefonda tablo başlığı görünmez: önce sütun seçilir
+  const pickColumn = (anchor, buttons) => {
+    const box = open(anchor, "Hangi sütuna göre?"), list = el("div", "pop-list");
+    buttons.forEach(b => {
+      const x = el("button", "pop-col" + (b.classList.contains("on") ? " on" : ""), b.dataset.label); x.type = "button";
+      x.addEventListener("click", () => b.click());
+      list.append(x);
+    });
+    box.append(list); place(box, anchor);
+  };
+
+  // Tek satıra sığmayan hücre: üzerine gelince ipucu, tıklayınca pencere olarak tamamı gösterilir
+  const isCut = td => [td, ...td.children].some(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).textOverflow === "ellipsis");
+  const cutCell = e => { const td = e.target.closest("table[data-list] tbody td"); return td && isCut(td) ? td : null; };
+  const fullText = td => td.children.length > 1 && [...td.children].every(x => x.tagName === "DIV") ? [...td.children].map(x => x.textContent.trim()).join("\n") : td.textContent.trim();
+  document.addEventListener("mouseover", e => {
+    const td = cutCell(e);
+    if (td) { td.classList.add("cut"); td.title = fullText(td); }
+  });
+  document.addEventListener("click", e => {
+    if (e.target.closest("a, button, input, select, form") || String(getSelection())) return;
+    const td = cutCell(e);
+    if (td) { const box = open(td, td.dataset.label || "Tam metin"); box.append(el("div", "pop-text", fullText(td))); place(box, td); }
+  });
+
+  // --- Servis Listesi: durum etiketine tıklayınca durum değişir; sayfa yenilenmez, yer ve filtreler korunur
+  const src = document.getElementById("durumlar"), choices = src ? JSON.parse(src.dataset.choices) : [];
+  const showStatus = (b, o) => {
+    b.dataset.version = o.version; b.dataset.status = o.id; b.textContent = o.ad;
+    b.className = "badge b-" + o.renk + " status-pick";
+    if (o.kapali) { const s = el("span", "badge b-" + o.renk, o.ad); b.replaceWith(s); }
+  };
+  const saveStatus = async (b, id, undoing) => {
+    if (b.disabled) return;
+    const old = b.dataset.status, body = new FormData();
+    body.append("status_id", id); body.append("version", b.dataset.version);
+    b.disabled = true;
+    try {
+      const r = await fetch("/ssh/servis/" + b.dataset.id + "/durum", { method: "POST", body, headers: { "X-CSRF-Token": document.body.dataset.csrf || "", Accept: "application/json" } });
+      const j = await r.json();
+      if (j.is) showStatus(b, j.is);
+      if (!r.ok) throw new Error(j.hata);
+      toast(j.is.no + " durumu " + (undoing ? "geri alındı: " : "değişti: ") + j.is.ad + ".",
+        !undoing && choices.some(c => String(c[0]) === old) ? () => saveStatus(b, old, true) : null);
+    } catch (e) {
+      toast("Durum değişmedi. " + (e.message && !/fetch|JSON|load failed/i.test(e.message) ? e.message : "Sunucuya ulaşılamadı veya oturum kapandı. Sayfayı yenileyip tekrar deneyin."));
+    }
+    b.disabled = false;
+    if (b.isConnected) b.focus({ preventScroll: true });
+  };
+  const askStatus = (b, id, name) => {  // işin bittiğini söyleyen (yeşil) durumlar onay ister
+    const box = open(b, "Durum: " + name), acts = el("div", "pop-acts"), ok = el("button", "btn btn-sm btn-primary", "Evet, değiştir"), no = el("button", "btn btn-sm btn-ghost", "Vazgeç");
+    ok.type = no.type = "button";
+    ok.addEventListener("click", () => { close(); saveStatus(b, id); });
+    no.addEventListener("click", () => { close(); b.focus(); });
+    acts.append(ok, no);
+    box.append(el("p", "", "Bu durum işin bittiğini gösterir, emin misiniz? İş emri açık kalır; kapatmak için işi açıp \"İş emrini kapat\" düğmesini kullanın."), acts);
+    place(box, b); ok.focus();
+  };
+  document.addEventListener("click", e => {
+    const b = e.target.closest("button.status-pick");
+    if (!b || !choices.length) return;
+    const box = open(b, "Servis durumu"), list = el("div", "pop-list status-list");
+    choices.forEach(([id, name, color]) => {
+      const on = String(id) === b.dataset.status, x = el("button", "pop-col" + (on ? " on" : ""));
+      x.type = "button"; x.append(el("span", "badge b-" + color, name));
+      if (on) { x.setAttribute("aria-current", "true"); x.append(el("small", "muted", " şu anki")); }
+      x.addEventListener("click", () => { close(); if (!on) color === "green" ? askStatus(b, id, name) : saveStatus(b, id); });
+      list.append(x);
+    });
+    box.append(list); place(box, b);
+    (list.querySelector(".on") || list.firstChild).focus();
+  });
+
+  // --- liste sayfaları
+  document.querySelectorAll("table[data-list]").forEach(tbl => {
+    const buttons = [...tbl.querySelectorAll("thead .col-f")], bar = tbl.closest(".table-wrap").previousElementSibling;
+    buttons.forEach(b => b.addEventListener("click", () => {
+      const i = b.dataset.col, q = new URLSearchParams(location.search);
+      openFilter(b, b.dataset.label, { text: q.get("a" + i) || "", chosen: new Set(q.getAll("s" + i)) }, async () => {
+        const u = new URLSearchParams(location.search); u.delete("excel"); u.set("degerler", i);
+        const r = await fetch(location.pathname + "?" + u, { headers: { Accept: "application/json" } });
+        if (!r.ok) throw new Error();
+        const d = await r.json();
+        return { values: d.degerler, partial: d.eksik };
+      }, f => {
+        ["s" + i, "a" + i, "sayfa"].forEach(k => q.delete(k));
+        f.chosen.forEach(v => q.append("s" + i, v));
+        if (f.text) q.set("a" + i, f.text);
+        location.href = location.pathname + "?" + q;
+      });
+    }));
+    const pick = bar && bar.querySelector("[data-col-pick]");
+    if (pick) pick.addEventListener("click", () => pickColumn(pick, buttons));
+  });
+
+  // --- ayrıntı sayfalarındaki tablolar
+  document.querySelectorAll("main table.tbl:not([data-list]):not(.perm-table):not([data-plain])").forEach(tbl => {
+    const rows = [...tbl.tBodies].flatMap(b => [...b.rows]).filter(r => !r.classList.contains("empty"));
+    const ths = [...tbl.querySelectorAll("thead th")];
+    if (rows.length < 2 || !ths.length || rows.some(r => r.cells.length !== ths.length)) return;
+    const wrap = tbl.closest(".table-wrap") || tbl;
+    const textOf = td => {
+      const c = td.cloneNode(true);
+      c.querySelectorAll("form, button, input, script").forEach(x => x.remove());
+      c.querySelectorAll("select").forEach((x, i) => { const s = td.querySelectorAll("select")[i]; x.replaceWith(s.selectedOptions[0] ? s.selectedOptions[0].text : ""); });
+      const t = c.textContent.replace(/\s+/g, " ").trim();
+      return t === "—" ? "" : t;
+    };
+    const valueOf = td => { const t = textOf(td), m = /^(\d{2}\.\d{2}\.\d{4}) \d{2}:\d{2}$/.exec(t); return m ? m[1] : t.length > 120 ? t.slice(0, 120) + "…" : t; };
+    const flt = {}, SIZES = [15, 25, 50, 75, 100];
+    let size = 25, page = 1;
+    const bar = el("div", "filter-bar no-print"), pick = el("button", "btn btn-sm col-pick", "Sütun filtresi"), chips = el("span", "chips");
+    pick.type = "button"; bar.append(pick, chips); wrap.before(bar);
+    const pager = el("div", "pager"); wrap.after(pager);
+    const pass = (r, skip) => Object.entries(flt).every(([i, f]) => +i === skip || (f.chosen.size ? f.chosen.has(valueOf(r.cells[i])) : fold(textOf(r.cells[i])).includes(fold(f.text))));
+    const draw = () => {
+      const hit = rows.filter(r => pass(r)), pages = Math.max(1, Math.ceil(hit.length / size));
+      page = Math.min(Math.max(1, page), pages);
+      const vis = new Set(hit.slice((page - 1) * size, page * size)), hits = new Set(hit);
+      rows.forEach(r => { r.classList.toggle("f-off", !hits.has(r)); r.classList.toggle("p-off", hits.has(r) && !vis.has(r)); });
+      chips.textContent = "";
+      buttons.forEach(b => {
+        const f = flt[b.dataset.col];
+        b.classList.toggle("on", !!f);
+        if (!f) return;
+        const c = el("button", "chip"), vals = [...f.chosen].map(v => v || "(Boş)");
+        c.type = "button"; c.title = "Bu filtreyi kaldır";
+        c.append(el("b", "", b.dataset.label + ": "), vals.length ? vals.slice(0, 3).join(", ") + (vals.length > 3 ? ` ve ${vals.length - 3} değer daha` : "") : `“${f.text}” geçen`, " ✕");
+        c.addEventListener("click", () => { delete flt[b.dataset.col]; draw(); });
+        chips.append(c);
+      });
+      pager.textContent = "";
+      const on = Object.keys(flt).length > 0;
+      if (rows.length <= SIZES[0] && !on) return;
+      pager.append(el("span", "muted", `Sayfa aralığı ${hit.length ? (page - 1) * size + 1 : 0} - ${Math.min(hit.length, page * size)} · Toplam ${hit.length} kayıt`));
+      const nav = el("span", "pages"), go = (t, p) => { const b = el("button", "btn btn-sm" + (p === page ? " btn-primary" : ""), t); b.type = "button"; b.addEventListener("click", () => { page = p; draw(); }); nav.append(b); };
+      if (pages > 1) {
+        if (page > 1) go("‹", page - 1);
+        let last = 0;
+        for (let p = 1; p <= pages; p++) if (p === 1 || p === pages || Math.abs(p - page) <= 2) { if (p - last > 1) nav.append(el("span", "muted", "…")); go(p, p); last = p; }
+        if (page < pages) go("›", page + 1);
+        const jl = el("label", "", "Bu sayfaya git: "), j = el("input"); j.type = "number"; j.min = 1; j.max = pages;
+        const jump = () => { if (j.value) { page = +j.value; draw(); } };
+        j.addEventListener("change", jump); j.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); jump(); } });
+        jl.append(j); nav.append(jl);
+      }
+      const sl = el("label", "", "Sayfada "), s = el("select");
+      SIZES.forEach(n => s.add(new Option(n, n, false, n === size)));
+      s.addEventListener("change", () => { size = +s.value; page = 1; draw(); });
+      sl.append(s, " satır"); nav.append(sl); pager.append(nav);
+    };
+    const buttons = [];
+    ths.forEach((th, i) => {
+      const label = th.textContent.trim();
+      if (!label || th.classList.contains("no-print")) return;
+      const b = el("button", "col-f"); b.type = "button"; b.dataset.col = i; b.dataset.label = label; b.setAttribute("aria-label", label + " sütununu filtrele");
+      b.addEventListener("click", () => openFilter(b, label, flt[i] || { text: "", chosen: new Set() }, async () => {
+        const n = new Map();
+        rows.filter(r => pass(r, i)).forEach(r => { const v = valueOf(r.cells[i]); n.set(v, (n.get(v) || 0) + 1); });
+        return { values: [...n].sort((x, y) => x[0].localeCompare(y[0], "tr", { numeric: true })) };
+      }, f => { if (f.text || f.chosen.size) flt[i] = f; else delete flt[i]; page = 1; draw(); }));
+      th.append(b); buttons.push(b);
+    });
+    pick.addEventListener("click", () => pickColumn(pick, buttons));
+    draw();
+  });
+})();
+
+// İş emrinde hızlı çekim: telefonun kamerası açılır, çekilen fotoğraf veya video sayfadan ayrılmadan işe eklenir
+document.querySelectorAll("[data-quick]").forEach(box => {
+  const status = box.querySelector(".upload-status"), note = box.querySelector("input[type=text]");
+  const say = (cls, text) => { status.className = "upload-status " + cls; status.textContent = text; };
+  const head = { "X-CSRF-Token": document.body.dataset.csrf || "", Accept: "application/json" };
+  let uploading = false;
+  window.addEventListener("beforeunload", e => { if (uploading) e.preventDefault(); });
+  box.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", () => {
+    const file = inp.files && inp.files[0];
+    if (!file || uploading) return;
+    const fd = new FormData(), xhr = new XMLHttpRequest();
+    fd.append("dosya", file); fd.append("amac", box.dataset.purpose);
+    const done = (cls, text) => { uploading = false; box.classList.remove("busy"); inp.value = ""; say(cls, text); };
+    const fail = text => done("err", "✖ Eklenemedi: " + (text || "bağlantı hatası, tekrar deneyin."));
+    uploading = true; box.classList.add("busy"); say("", "Yükleniyor... %0");
+    xhr.open("POST", "/api/dosya");
+    Object.entries(head).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+    xhr.upload.onprogress = ev => { if (ev.lengthComputable) say("", "Yükleniyor... %" + Math.round(ev.loaded * 100 / ev.total) + ". Sayfayı kapatmayın."); };
+    xhr.onerror = () => fail();
+    xhr.onload = async () => {
+      let up = {};
+      try { up = JSON.parse(xhr.responseText); } catch (e) {}
+      if (xhr.status !== 200 || !up.id) return fail(up.hata);
+      const body = new FormData();
+      body.append("hemen", "1"); body.append("servis_dosya", up.id); body.append("dosya_aciklama", note.value);
+      try {
+        const r = await fetch(box.dataset.quick, { method: "POST", body, headers: head });
+        const j = await r.json();
+        if (!r.ok || !j.eklenen) return fail(j.hata);
+      } catch (e) { return fail(); }
+      note.value = "";
+      done("ok", "✔ " + (file.type.startsWith("video/") ? "Video" : "Fotoğraf") + " işe eklendi. Dosya sekmesinde görünür.");
+      if (box.hasAttribute("data-reload")) location.reload();
+    };
+    xhr.send(fd);
+  }));
+});

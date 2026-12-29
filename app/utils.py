@@ -1,6 +1,7 @@
 """Yardımcı fonksiyonlar: sayı/tarih ayrıştırma, biçimlendirme, ayarlar."""
 import json
 import re
+import unicodedata
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
@@ -144,11 +145,28 @@ def name_key(s: str) -> str:
     return re.sub(r"\s+", " ", tr_upper(s).strip())
 
 
+_FOLD = str.maketrans("ıİI", "iii")
+
+
+def fold(s) -> str:
+    """Arama anahtarı: büyük/küçük harf ve Türkçe karakter farkı yok sayılır (İSTANBUL = istanbul, ŞARJ = sarj)."""
+    s = unicodedata.normalize("NFD", str(s if s is not None else "").translate(_FOLD).lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
 def clean(s, maxlen=None):
     if s is None:
         return ""
     s = str(s).strip()
     return s[:maxlen] if maxlen else s
+
+
+class Names(str):
+    """"Ali Usta, Berk Usta" yazısı. Sütun filtresi kişileri ayrı ayrı listeler (birlikte yapılan iş, her kişinin filtresinde çıkar)."""
+    def __new__(cls, people):
+        s = super().__new__(cls, ", ".join(people))
+        s.people = list(people)
+        return s
 
 
 def rec_no(prefix, id_):
@@ -194,6 +212,12 @@ DEFAULT_SETTINGS = {
     "gelen_urun_foto_sayisi": 3,
     "fabrikadaki_servis_durumlari": ["Fabrikaya Alındı", "İşlem Sırası Bekliyor / Beklemede", "İşlemde / Tamir Aşamasında", "YEÇ Kontrol",
                                      "SSH Son Kontrol", "Tamir Tamamlandı", "Tamir Edilemiyor", "İrsaliye Hazırlama / Onay"],
+    "servis_kdv_orani": 20,
+    "garanti_hucre_yil": 3,
+    "garanti_elektronik_yil": 5,
+    "servis_formu_iletisim": {"web": "www.solionbattery.com.tr", "eposta": "info@solionbattery.com.tr"},
+    "site_adresi": "",
+    "musteri_baglantilari": False,
     "gkk_kontrol_kriterleri": [],
     "gkk_ret_takip_secenekleri": [],
     "ocr_dil": "tur+eng",
@@ -224,7 +248,13 @@ SETTING_LABELS = {
     "dokuman_izinli_uzantilar": "Teknik dokümanda izin verilen dosya uzantıları",
     "fabrikadaki_servis_durumlari": "Ürünün fabrikada sayıldığı servis durumları (depo kabulü olmayan açık iş emirleri için)",
     "gelen_urun_foto_sayisi": "Gelen ürün kabulünde (satın alma, iade, SSH) her kayıt için zorunlu en az ürün fotoğrafı sayısı (0: zorunlu değil)",
+    "servis_kdv_orani": "Servis formundaki KDV oranı (%)",
+    "garanti_hucre_yil": "Yeni müşteri ürününde hücre garantisi süresi (yıl). 0: bitiş kendiliğinden hesaplanmaz",
+    "garanti_elektronik_yil": "Yeni müşteri ürününde elektronik aksam garantisi süresi (yıl). 0: bitiş kendiliğinden hesaplanmaz",
+    "servis_formu_iletisim": "Servis formunun altındaki web ve e-posta adresi",
     "gkk_dokuman_eksik_davranisi": "GKK'da teknik doküman eksikse: \"uyar\" veya \"engelle\"",
+    "musteri_baglantilari": "Servis formundaki resim ve video bağlantıları giriş yapmadan açılsın mı: true (müşteri de açar) veya false (giriş gerekir)",
+    "site_adresi": "İndirilen PDF'teki resim ve video bağlantılarında kullanılan site adresi (ör. \"http://172.16.0.51:8000\"). Boşsa PDF'in indirildiği adres kullanılır",
     "gkk_kontrol_kriterleri": "GKK genel kontrol kriterleri (kesinleşmedi, boş bırakılabilir)",
     "gkk_ret_takip_secenekleri": "GKK ret sonrası takip seçenekleri (kesinleşmedi, boş bırakılabilir)",
     "ocr_dil": "OCR dili",
