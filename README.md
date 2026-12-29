@@ -116,6 +116,9 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
   Kaydetmeden önce kontrol sonucu gösterilir; yeniden yükleme çift kayıt açmaz. Yeni liste eklemek için KINDS ve LISTS'e kayıt eklenir.
 - Servis formu (`app/services/servis_formu.py`): müşteri, iş emrindeki "Müşteriye imzalat" ekranında imza atar, son imza forma ve PDF'e gelir (Emine kararı).
   Ticari koşullar form ekranında seçilir ve o form için değiştirilebilir (`srv_order_terms`), ana koşul listesi etkilenmez (Emine kararı).
+  Formdaki resim ve videolar `/paylas/<anahtar>/<dosya no>` bağlantısıyla açılır (`app/routes/paylas.py`). Sistem Ayarları'nda `musteri_baglantilari` false iken
+  giriş ister; true yapılınca daha önce verilen PDF'lerdeki bağlantılar da girişsiz açılır. Bağlantılar form ekranından iptal edilir. PDF'e yazılan site adresi
+  `site_adresi` ayarıdır (boşsa PDF'in indirildiği adres). Site dışarı açılırken müşteri için yalnızca `/paylas/` yolu girişsiz bırakılmalıdır.
 - Şimdilik eklenmeyenler (Emine kararı): Hakediş, Hakediş Onay, Anket, Servis Şirketleri.
 - Yedek parça bilgileri (fiyat, marka vb.) Ürün Tanımları'ndadır; ürün Excel'i bu alanlara dokunmaz.
 - Sipariş, dokümanlar, servis raporları ve personel alanları henüz eklenmedi.

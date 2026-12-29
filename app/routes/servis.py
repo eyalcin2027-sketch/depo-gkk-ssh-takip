@@ -18,7 +18,7 @@ from sqlalchemy import func, or_, select
 from ..db import text_has
 from ..files import attach_pending, attach_photos, photos_of, store_bytes
 from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
-from ..models_servis import (COST_KINDS as COST, Accessory, CustomerLocation, new_status, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, OrderTerms, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, 
+from ..models_servis import (COST_KINDS as COST, Accessory, CustomerLocation, new_status, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, OrderShare, OrderTerms, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, 
                              ServiceRegion, Vehicle, WorkSession, assigned_to, set_staff)
 from ..security import Ctx, Forbidden, login_required
 from ..utils import (D, Names, UserError, clean, fold, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
@@ -483,7 +483,9 @@ async def order_work(oid: int, ctx: Ctx = Depends(login_required)):
 def _form_data(ctx, oid):
     ctx.require("srv.servis")
     o = get_or_404(ctx.db, ServiceOrder, oid)
-    return o, servis_formu.build(ctx.db, o, with_price=ctx.request.query_params.get("fiyat") != "0")
+    key = servis_formu.share_key(ctx.db, oid)
+    ctx.db.commit()
+    return o, {**servis_formu.build(ctx.db, o, with_price=ctx.request.query_params.get("fiyat") != "0"), "share_key": key}
 
 
 def _can_terms(ctx):
@@ -517,17 +519,32 @@ async def order_form_terms(oid: int, ctx: Ctx = Depends(login_required)):
 def order_form(oid: int, ctx: Ctx = Depends(login_required)):
     """Müşteriye verilen servis raporu (yazdırılabilir); ?fiyat=0 fiyatsız gösterir."""
     o, f = _form_data(ctx, oid)
-    return render(ctx, "servis_formu.html", title=f"Servis formu {f['no']}", o=o, f=f, own_export=True,
+    return render(ctx, "servis_formu.html", title=f"Servis formu {f['no']}", o=o, f=f, own_export=True, share=lambda x: servis_formu.share_path(f, x),
+                  can_revoke=ctx.can("srv.servis", "duzenle") and get_setting(ctx.db, "musteri_baglantilari"),
                   can_sign=any(can_set_signature(ctx, u) for u in o.team),
                   choices=servis_formu.term_choices(ctx.db, oid) if _can_terms(ctx) else None, can_define_terms=ctx.can("srv.kosul", "olustur"),
                   can_customer_sign=ctx.can("srv.servis", "belge") and o.closed_at is None)
+
+
+@router.post("/ssh/servis/{oid}/form/baglanti-iptal")
+async def order_share_revoke(oid: int, ctx: Ctx = Depends(login_required)):
+    """Daha önce verilen PDF'lerdeki bağlantılar müşteride açılmaz olur; yeni formlar yeni bağlantı taşır."""
+    ctx.require("srv.servis", "duzenle")
+    await read_form(ctx)
+    o = get_or_404(ctx.db, ServiceOrder, oid)
+    row = ctx.db.get(OrderShare, oid)
+    if row is not None:
+        ctx.db.delete(row)
+    ctx.audit("SERVIS_BAGLANTI_IPTAL", "srv_order", oid, order_no(o), None, None)
+    ctx.db.commit()
+    return redirect(f"/ssh/servis/{oid}/form", ctx.request, "Eski bağlantılar iptal edildi. Müşteriye vereceğiniz PDF'i yeniden indirin.")
 
 
 @router.get("/ssh/servis/{oid}/form.pdf")
 def order_form_pdf(oid: int, ctx: Ctx = Depends(login_required)):
     o, f = _form_data(ctx, oid)
     try:
-        data = servis_formu.pdf(ctx.db, o, f)
+        data = servis_formu.pdf(ctx.db, o, f, servis_formu.link_base(ctx.db, ctx.request))
     except UserError as e:
         ctx.db.rollback()
         return redirect(f"/ssh/servis/{oid}/form", ctx.request, str(e), "error")

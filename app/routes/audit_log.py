@@ -25,6 +25,7 @@ ACTION_LABELS = {
     "PARCA_ISTEGI": "Parça isteği", "PARCA_ISTEGI_KARAR": "Parça isteği kararı",
     "PERSONEL_IMZASI": "Personel imzası kaydetme",
     "SERVIS_FORM_KOSUL": "Servis formu ticari koşulları",
+    "SERVIS_BAGLANTI_IPTAL": "Servis formu bağlantılarını iptal etme",
     "MUSTERI_IMZASI": "Müşteri imzası alma",
     "SERVIS_STOK": "SSH stok işlemi",
     "SERVIS_SEVKE_HAZIR": "SSH ürünü sevke hazır",

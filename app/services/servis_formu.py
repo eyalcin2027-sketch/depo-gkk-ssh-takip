@@ -1,13 +1,14 @@
 """Servis formu (servis raporu): ekran ve PDF aynı veriden üretilir. Düzen Fieldco'daki servis raporuyla aynıdır."""
 import io
 import json
+import secrets
 from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import select
 
 from ..files import full_path, photos_of
-from ..models_servis import COST_KINDS, FIELDCO_AMOUNT, OrderTerms, ServiceDef, StaffSignature
+from ..models_servis import COST_KINDS, FIELDCO_AMOUNT, OrderShare, OrderTerms, ServiceDef, StaffSignature
 from . import calisma
 from ..utils import D, UserError, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, rec_no, to_local
 
@@ -77,7 +78,7 @@ def build(db, o, with_price=True):
     # Ekranda atılan son imza; yoksa Fieldco'dan aktarılan imza
     drawn = [f for f in files if f.purpose == "musteri_imza"]
     signed = drawn or [f for f in files if f.original_name.startswith("imza_") and f.mime.startswith("image/")]
-    rest = [f for f in files if f.purpose != "musteri_imza" and not f.original_name.startswith("imza_")]
+    rest = form_files(db, o.id)
     addr = loc if loc and (loc.address or loc.city) else cust
     phone = " / ".join(dict.fromkeys(x for x in ((loc.phone, loc.mobile) if loc and (loc.phone or loc.mobile) else (cust.phone, cust.mobile)) if x))
     person = f"{loc.contact_first} {loc.contact_last}".strip() if loc else ""
@@ -100,7 +101,8 @@ def build(db, o, with_price=True):
         "customer_sign": signed[-1].id if signed else None, "customer_signer": signed[-1].note.removeprefix("Müşteri imzası:").strip() if signed else "",
         "customer_sign_at": fmt_dt(drawn[-1].uploaded_at) if drawn else "",
         "service": ([x for x in (reg.company or reg.name, reg.address, ", ".join(y for y in (reg.district, reg.city) if y), reg.phone) if x] if reg else []),
-        "images": [f for f in rest if f.mime.startswith("image/")], "others": [f for f in rest if not f.mime.startswith("image/")],
+        "images": [f for f in rest if f.mime.startswith("image/")], "videos": [f for f in rest if f.mime.startswith("video/")],
+        "others": [f for f in rest if not f.mime.startswith(("image/", "video/"))],
         "contact": get_setting(db, "servis_formu_iletisim"),
     }
 
@@ -134,7 +136,43 @@ def _picture(sf, w, h, px):
     return Pic(buf, *size)
 
 
-def pdf(db, o, f):
+def share_key(db, oid):
+    row = db.get(OrderShare, oid)
+    if row is None:
+        db.add(row := OrderShare(order_id=oid, key=secrets.token_urlsafe(18)))
+        db.flush()
+    return row.key
+
+
+def share_path(f, sf):
+    """Formdaki dosyanın bağlantısı (app/routes/paylas.py). Girişsiz açma kapalıyken giriş ister."""
+    return f"/paylas/{f['share_key']}/{sf.id}"
+
+
+def form_files(db, oid):
+    """Formda görünen resim, video ve belgeler (imzalar hariç)."""
+    return [f for f in photos_of(db, "srv_order", oid, None) if f.purpose != "musteri_imza" and not f.original_name.startswith("imza_")]
+
+
+def link_base(db, request):
+    """PDF başka bilgisayarda da açıldığı için bağlantılar sitenin tam adresiyle yazılır."""
+    fixed = get_setting(db, "site_adresi")
+    if fixed:
+        return fixed
+    url = request.base_url
+    if url.hostname in ("localhost", "127.0.0.1", "::1"):  # sitenin çalıştığı bilgisayarda indirilen PDF başka yerde de açılsın
+        import socket
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("10.255.255.255", 1))  # veri göndermez, yalnızca ağ adresini öğrenir
+                url = url.replace(hostname=s.getsockname()[0])
+        except OSError:
+            pass
+    return str(url).rstrip("/")
+
+
+def pdf(db, o, f, base):
+    """base: bağlantıların başına yazılan site adresi."""
     try:
         from reportlab.graphics.barcode.code128 import Code128
         from reportlab.lib import colors
@@ -143,7 +181,7 @@ def pdf(db, o, f):
         from reportlab.lib.units import mm
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.ttfonts import TTFont
-        from reportlab.platypus import Image as Pic, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+        from reportlab.platypus import Flowable, Image as Pic, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     except ImportError:
         raise UserError("PDF bileşeni bu bilgisayarda kurulu değil. Kurulum: python -m pip install -r requirements.txt")
     from xml.sax.saxutils import escape
@@ -219,17 +257,67 @@ def pdf(db, o, f):
                                      [x for i, (name, fid) in enumerate(f["staff_signs"]) for x in sign("" if i else "Servis personeli / Service staff", name, fid)],
                                      [P("Yetkili servis / Authorized service", 7, color=soft)] + [P(x, 8, i == 0) for i, x in enumerate(f["service"])]]],
                                    [W / 3] * 3, ("INNERGRID", (0, 0), (-1, -1), .8, line))])]
-    if f["images"] or f["others"]:
+    blue = colors.HexColor("#1d4ed8")
+
+    def A(text, sf, size=8):
+        return Paragraph(f'<a href="{escape(base + share_path(f, sf))}"><u>{escape(text)}</u></a>', st(size, color=blue))
+
+    class Linked(Flowable):
+        """Tamamı tıklanabilir resim."""
+        def __init__(self, inner, url):
+            super().__init__()
+            self.inner, self.url = inner, url
+
+        def wrap(self, aw, ah):
+            self.width, self.height = self.inner.wrap(aw, ah)
+            return self.width, self.height
+
+        def draw(self):
+            self.inner.drawOn(self.canv, 0, 0)
+            self.canv.linkURL(self.url, (0, 0, self.width, self.height), relative=1)
+
+    class VideoBox(Flowable):
+        """Oynat işaretli, tamamı tıklanabilir video kutusu."""
+        def __init__(self, url):
+            super().__init__()
+            self.url, self.width, self.height = url, W / 2 - 6 * mm, 45 * mm
+
+        def wrap(self, aw, ah):
+            return self.width, self.height
+
+        def draw(self):
+            c, w, h = self.canv, self.width, self.height
+            c.setFillColor(colors.HexColor("#1f2937"))
+            c.roundRect(0, 0, w, h, 2 * mm, stroke=0, fill=1)
+            c.setFillColor(colors.white)
+            x, y, r = w / 2, h / 2 + 4 * mm, 8 * mm
+            c.circle(x, y, r, stroke=0, fill=1)
+            c.setFillColor(colors.HexColor("#1f2937"))
+            p = c.beginPath()
+            p.moveTo(x - r * .3, y - r * .5)
+            p.lineTo(x - r * .3, y + r * .5)
+            p.lineTo(x + r * .55, y)
+            p.close()
+            c.drawPath(p, stroke=0, fill=1)
+            c.setFillColor(colors.white)
+            c.setFont("DjB", 9)
+            c.drawCentredString(x, 7 * mm, "Videoyu açmak için tıklayın")
+            c.linkURL(self.url, (0, 0, w, h), relative=1)
+
+    if f["images"] or f["videos"] or f["others"]:
         story += [PageBreak(), P("GÖRSELLER", 13, True, 1), gap]
         cells = []
         for x in f["images"]:
             pic = _picture(x, W / 2 - 6 * mm, 80 * mm, 1100)
-            cells.append([pic or P(f"{x.original_name} (bu biçim PDF'te gösterilemiyor, sistemden açılır)", 7.5, color=soft), Spacer(1, 1 * mm), P(x.note, 8)])
+            cells.append([Linked(pic, base + share_path(f, x)) if pic else P(f"{x.original_name} (bu biçim PDF'te gösterilemiyor)", 7.5, color=soft), Spacer(1, 1 * mm)]
+                         + ([P(x.note, 8)] if x.note else []) + [A("Resmi aç", x)])
+        for x in f["videos"]:
+            cells.append([VideoBox(base + share_path(f, x)), Spacer(1, 1 * mm), P(x.note or x.original_name, 8), A("Videoyu aç", x)])
         cells += [""] * (len(cells) % 2)
-        if cells:
-            story.append(T([cells[i:i + 2] for i in range(0, len(cells), 2)], [W / 2] * 2, box=False))
+        # Her satır bütün kalır: açıklama ve bağlantı resminden ayrı sayfaya düşmez
+        story += [KeepTogether(T([cells[i:i + 2]], [W / 2] * 2, box=False)) for i in range(0, len(cells), 2)]
         if f["others"]:
-            story += [gap, H("Diğer dosyalar")] + [P(f"{x.note or 'Dosya'} ({x.original_name})", 7.5) for x in f["others"]]
+            story += [gap, H("Diğer dosyalar")] + [A(f"{x.note or 'Dosya'} ({x.original_name})", x) for x in f["others"]]
 
     def foot(c, doc):
         c.saveState()

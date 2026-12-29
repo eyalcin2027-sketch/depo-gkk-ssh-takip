@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>{{ (f.note or f.original_name) if f else "Bağlantı açılamıyor" }} · Solion</title>
+<style>
+body { margin: 0; padding: 20px 16px; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; color: #1f2937; background: #f3f4f6; }
+main { max-width: 1000px; margin: 0 auto; } h1 { font-size: 1.25rem; margin: 0 0 12px; overflow-wrap: anywhere; }
+video, img { display: block; max-width: 100%; max-height: 78vh; margin: 0 auto 16px; background: #000; border-radius: 8px; }
+a { display: inline-block; padding: 10px 16px; border-radius: 8px; background: #1d4ed8; color: #fff; text-decoration: none; }
+[hidden] { display: none !important; }
+</style></head><body><main><b>Solion Servis Raporu</b>
+{% if f %}<h1>{{ f.note or f.original_name }}</h1>
+<div class="viewer">{% if kind == "video" %}<video src="{{ src }}" controls playsinline preload="metadata"></video>{% elif kind == "image" %}<img src="{{ src }}" alt="{{ f.note or f.original_name }}">{% endif %}
+{% if kind in ("video", "image") %}<p class="alert" hidden>Bu tarayıcı bu {{ "videoyu oynatamıyor" if kind == "video" else "resmi gösteremiyor" }}. İndirip açabilirsiniz.</p>{% endif %}</div>
+<a href="{{ src }}?indir=1">Dosyayı indir</a>
+{% if kind in ("video", "image") %}{% include "_dosya_ac_js.html" %}{% endif %}
+{% else %}<h1>Bağlantı açılamıyor</h1><p>Bu bağlantı geçersiz veya iptal edilmiş. Servis formunu gönderen kişiden yeni form isteyebilirsiniz.</p>{% endif %}
+</main></body></html>

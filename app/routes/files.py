@@ -8,6 +8,7 @@ from ..models import SshReceipt, StoredFile
 from ..models_servis import ServiceOrder, assigned_to
 from ..security import Ctx, Forbidden, login_required
 from ..services import ocr
+from ..web import redirect, render
 
 router = APIRouter()
 
@@ -95,8 +96,8 @@ def _of_own_job(ctx, sf):
     return False
 
 
-@router.get("/dosya/{file_id}")
-def download(file_id: int, ctx: Ctx = Depends(login_required)):
+def _readable(ctx, file_id):
+    """Kullanıcının görmeye yetkili olduğu dosya."""
     sf = ctx.db.get(StoredFile, file_id)
     if sf is None:
         raise HTTPException(404)
@@ -105,10 +106,25 @@ def download(file_id: int, ctx: Ctx = Depends(login_required)):
         raise Forbidden()
     if ctx.own_only and not own_pending and not _of_own_job(ctx, sf):
         raise Forbidden()
+    return sf
+
+
+@router.get("/dosya/{file_id}/ac")
+def viewer(file_id: int, ctx: Ctx = Depends(login_required)):
+    """Videoyu (veya tarayıcının tek başına açamadığı resmi) sayfa içinde gösterir."""
+    sf = _readable(ctx, file_id)
+    if not sf.mime.startswith(("video/", "image/")):
+        return redirect(f"/dosya/{file_id}")
+    return render(ctx, "dosya_ac.html", title=sf.note or sf.original_name, f=sf, video=sf.mime.startswith("video/"))
+
+
+@router.get("/dosya/{file_id}")
+def download(file_id: int, ctx: Ctx = Depends(login_required)):
+    sf = _readable(ctx, file_id)
     path = full_path(sf)
     ctx.db.rollback()
     if not path.exists():
         raise HTTPException(404)
-    inline = sf.mime.startswith(("image/", "video/")) or sf.mime == "application/pdf"
+    inline = ctx.request.query_params.get("indir") != "1" and (sf.mime.startswith(("image/", "video/")) or sf.mime == "application/pdf")
     return FileResponse(path, media_type=sf.mime, filename=sf.original_name,
                         content_disposition_type="inline" if inline else "attachment")

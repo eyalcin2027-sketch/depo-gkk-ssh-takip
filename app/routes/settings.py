@@ -1,5 +1,6 @@
 """Sistem Ayarları: henüz kesinleşmemiş kurallar ve seçim listeleri."""
 import json
+import re
 
 from fastapi import APIRouter, Depends
 
@@ -41,6 +42,10 @@ async def settings_save(ctx: Ctx = Depends(login_required)):
         return redirect("/ayarlar", ctx.request, "Değer 0 ile 20 arasında olmalıdır.", "error")
     if key == "servis_kdv_orani" and not (0 <= val <= 100):
         return redirect("/ayarlar", ctx.request, "KDV oranı 0 ile 100 arasında olmalıdır.", "error")
+    if key == "site_adresi":
+        val = val.strip().rstrip("/")
+        if val and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", val):
+            return redirect("/ayarlar", ctx.request, "Site adresi http:// veya https:// ile başlamalı ve yalnızca adresi içermelidir.", "error")
     if key == "urun_ayni_ad_farkli_kod" and val not in ("uyar", "hata"):
         return redirect("/ayarlar", ctx.request, "Değer \"uyar\" veya \"hata\" olmalıdır.", "error")
     if key == "urun_excel_kodsuz_satir" and val not in ("hata", "atla"):

@@ -1,6 +1,7 @@
 """El yazısı not listesindeki revizeler (2026-12-29). Tek başına da çalışır: python -m pytest tests/test_revize.py"""
 import base64
 import io
+import json
 import re
 from datetime import date, datetime, time, timedelta
 from urllib.parse import quote
@@ -267,3 +268,71 @@ def test_ticari_kosullar_secmeli(w):
     x = Web()
     x.login("bakan", "BakanParola1")
     assert x.c.post(url + "/kosullar", data={"csrf": x.csrf}).status_code == 403
+
+
+def _setting(w, key, value):
+    r = w.post("/ayarlar", data={"key": key, "value": json.dumps(value)})
+    assert r.status_code == 200
+    return r.text
+
+
+def _pdf_links(w, oid):
+    pdf = w.c.get(f"/ssh/servis/{oid}/form.pdf")
+    assert pdf.content[:4] == b"%PDF"
+    return {x.decode() for x in re.findall(rb"/URI \(([^)]*/paylas/[^)]*)\)", pdf.content)}
+
+
+def test_formdaki_resim_ve_video_baglantilari(w):
+    oid = S["n1"]
+    vid = w.upload("servis_dosya", "iphone.mov", b"\x00\x00\x00\x14ftypqt  " + b"0" * 500).json()["id"]
+    img = w.upload("servis_dosya", "sahne.jpg", O.jpg_bytes()).json()["id"]
+    for fid in (vid, img):
+        w.c.post(f"/ssh/servis/{oid}/dosya", data={"csrf": w.csrf, "hemen": "1", "servis_dosya": fid})
+    form = w.c.get(f"/ssh/servis/{oid}/form").text
+    key = re.search(rf'href="/paylas/([^/"]+)/{vid}"', form).group(1)
+    assert f'href="/paylas/{key}/{img}"' in form and "Videoyu aç" in form
+    links = _pdf_links(w, oid)
+    assert {f"http://testserver/paylas/{key}/{x}" for x in (vid, img)} <= links  # PDF'te sitenin tam adresi
+    sign = max(q(StoredFile, StoredFile.purpose == "musteri_imza"), key=lambda f: f.id).id
+    assert not any(x.endswith(f"/{sign}") for x in links)
+
+    # ayar kapalıyken: girişe yönlenir, girişten sonra dosya açılır; yetki aynen geçerlidir
+    link = f"/paylas/{key}/{vid}"
+    guest = Web()
+    r = guest.c.get(link)
+    assert str(r.url.path) == "/giris" and f'value="/dosya/{vid}/ac"' in r.text
+    r = guest.c.post("/giris", data={"kullanici": "yonetici", "parola": "Yonetici123!", "sonra": f"/dosya/{vid}/ac"})
+    assert r.url.path == f"/dosya/{vid}/ac" and f'<video src="/dosya/{vid}"' in r.text
+    assert guest.c.get(f"/giris?sonra=/dosya/{vid}/ac").url.path == f"/dosya/{vid}/ac"
+    r = guest.c.get(f"/dosya/{vid}", headers={"Range": "bytes=0-9"})  # ileri sarma
+    assert r.status_code == 206 and r.headers["content-disposition"].startswith("inline")
+    assert guest.c.get(f"/dosya/{vid}?indir=1").headers["content-disposition"].startswith("attachment")
+    bakan = Web()
+    bakan.login("bakan", "BakanParola1")
+    assert bakan.c.get(link).status_code == 403
+    anon = Web()
+    assert anon.c.get(link + "/dosya").status_code == 404 and "Bağlantı açılamıyor" in anon.c.get(link + "/dosya").text
+
+    # ayar açılınca önceden üretilmiş bağlantı girişsiz açılır, yalnızca o formdaki dosya için
+    assert "http:// veya https://" in _setting(w, "site_adresi", "javascript:alert(1)")
+    _setting(w, "site_adresi", "https://servis.ornek.test/")
+    _setting(w, "musteri_baglantilari", True)
+    try:
+        assert all(x.startswith("https://servis.ornek.test/paylas/") for x in _pdf_links(w, oid))
+        r = anon.c.get(link)
+        assert r.status_code == 200 and r.url.path == link and f'src="{link}/dosya"' in r.text and "/static/" not in r.text
+        assert anon.c.get(link + "/dosya").content[4:8] == b"ftyp"
+        assert anon.c.get(f"/paylas/{key}/{sign}").status_code == 404  # imza formdan ayrı açılmaz
+        assert anon.c.get(f"/paylas/yanlis/{vid}").status_code == 404
+        other = w.upload("servis_dosya", "baska.jpg", O.jpg_bytes()).json()["id"]
+        assert anon.c.get(f"/paylas/{key}/{other}/dosya").status_code == 404
+        assert anon.c.get(f"/dosya/{vid}").url.path == "/giris"  # iç adres girişsiz açılmaz
+        assert bakan.post(f"/ssh/servis/{oid}/form/baglanti-iptal").status_code == 403
+        assert "iptal edildi" in w.post(f"/ssh/servis/{oid}/form/baglanti-iptal").text
+        assert anon.c.get(link).status_code == 404 and anon.c.get(link + "/dosya").status_code == 404
+        fresh = re.search(rf'href="(/paylas/[^/"]+/{vid})"', w.c.get(f"/ssh/servis/{oid}/form").text).group(1)
+        assert fresh != link and anon.c.get(fresh).status_code == 200
+    finally:
+        _setting(w, "musteri_baglantilari", False)
+        _setting(w, "site_adresi", "")
+    assert anon.c.get(fresh).url.path == "/giris"

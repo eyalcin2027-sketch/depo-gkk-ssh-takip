@@ -20,7 +20,7 @@ _NO_USER_HASH = hash_password(secrets.token_urlsafe(16))
 @router.get("/giris")
 def login_page(ctx: Ctx = Depends(get_ctx)):
     if ctx.user:
-        return redirect("/")
+        return redirect(safe_next(ctx.request.query_params.get("sonra")))
     return render(ctx, "login.html", sonra=safe_next(ctx.request.query_params.get("sonra")))
 
 

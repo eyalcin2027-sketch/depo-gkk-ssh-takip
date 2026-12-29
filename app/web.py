@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select
 
 from . import config
 from .db import text_has
+from .files import open_path
 from .permissions import ACTIONS
 from .utils import ILLER, Names, fold, fmt_date, fmt_dt, fmt_money, fmt_num, rec_no
 
@@ -19,6 +20,7 @@ env.filters["money"] = fmt_money
 env.filters["d"] = fmt_date
 env.filters["dt"] = fmt_dt
 env.globals["rec_no"] = rec_no
+env.globals["open_path"] = open_path
 env.globals["ILLER"] = ILLER
 env.globals["ACTIONS"] = ACTIONS
 env.globals["MIN_PASSWORD"] = config.MIN_PASSWORD

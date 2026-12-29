@@ -16,6 +16,7 @@
 <p class="upload-status muted" aria-live="polite">Seçiminiz kendiliğinden kaydedilir.</p>
 {% else %}<p class="muted">Henüz koşul eklenmemiş.</p>{% endif %}
 {% if can_define_terms %}<p><a href="/ssh/t/ticari-kosullar">Koşul listesini düzenle</a></p>{% endif %}</form>{% endif %}
+{% if can_revoke and (f.images or f.videos or f.others) %}<form method="post" class="no-print" action="/ssh/servis/{{ o.id }}/form/baglanti-iptal">{{ m.hidden(ctx) }}<p class="muted">Bu formdaki resim ve videolar, PDF'i alan kişide giriş yapmadan açılır. <button class="btn btn-sm">Eski bağlantıları iptal et</button></p></form>{% endif %}
 <div class="srv-form panel">
 <div class="rep-head"><img src="/static/solion-logo.png?v=2" alt="Solion" width="146" height="29"><div class="rep-title"><h1>Servis Raporu</h1><span class="muted">Service Report</span></div>
 <div class="rep-ref"><b>Referans / Ref. No: {{ f.ref }}</b><br>{% if f.ext %}İş emri: {{ f.no }}<br>{% endif %}Bölge / Region: {{ f.region or "—" }}</div></div>
@@ -37,9 +38,10 @@
 {% if can_sign %}<a class="no-print" href="/ssh/imzalar">İmza ekle veya değiştir</a>{% endif %}</div>
 <div><b>Yetkili servis / Authorized service</b>{% for x in f.service %}<br>{{ x }}{% endfor %}</div></div>
 <div class="rep-foot"><span>{{ f.contact.get("web", "") }}</span><span>{{ f.contact.get("eposta", "") }}</span></div>
-{% if f.images or f.others %}<h2 class="rep-images">Görseller</h2>
-<div class="rep-gallery">{% for x in f.images %}<figure><a href="/dosya/{{ x.id }}" target="_blank" rel="noopener"><img src="/dosya/{{ x.id }}" alt="{{ x.note or x.original_name }}" loading="lazy"></a><figcaption>{{ x.note or "" }}</figcaption></figure>{% endfor %}</div>
-{% for x in f.others %}<p><a href="/dosya/{{ x.id }}" target="_blank" rel="noopener">{{ "🎬" if x.mime.startswith("video/") else "📄" }} {{ x.note or x.original_name }}</a></p>{% endfor %}{% endif %}
+{% if f.images or f.videos or f.others %}<h2 class="rep-images">Görseller</h2>
+<div class="rep-gallery">{% for x in f.images %}<figure><a href="{{ share(x) }}" target="_blank" rel="noopener"><img src="/dosya/{{ x.id }}" alt="{{ x.note or x.original_name }}" loading="lazy"></a><figcaption>{{ x.note or "" }} <a href="{{ share(x) }}" target="_blank" rel="noopener">Resmi aç</a></figcaption></figure>{% endfor %}
+{% for x in f.videos %}<figure><a class="video-box" href="{{ share(x) }}" target="_blank" rel="noopener"><span class="play" aria-hidden="true"></span>Videoyu aç</a><figcaption>{{ x.note or x.original_name }}</figcaption></figure>{% endfor %}</div>
+{% for x in f.others %}<p><a href="{{ share(x) }}" target="_blank" rel="noopener">📄 {{ x.note or x.original_name }}</a></p>{% endfor %}{% endif %}
 </div>
 {% endblock %}
 {% block scripts %}{% if choices %}<script>

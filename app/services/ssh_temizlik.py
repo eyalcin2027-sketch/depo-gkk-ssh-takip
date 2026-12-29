@@ -21,7 +21,7 @@ from ..utils import UserError, rec_no
 KEEP = {"ssh_receipts", "srv_part_requests", "srv_expenses", "srv_worklogs", "srv_maintenances", "srv_stock_moves"}
 GROUPS = {"urunler": "Müşteri ürünleri", "musteriler": "Müşteriler ve lokasyonları", "stok": "SSH parça stoğu hareketleri ve gönderilmemiş parça istekleri"}
 LABELS = {"srv_orders": "iş emri", "srv_order_lines": "arıza, maliyet ve görüşme satırı", "srv_order_history": "durum geçmişi",
-          "srv_answers": "kontrol listesi cevabı", "srv_order_staff": "birlikte atanan personel bağı", "srv_work_sessions": "Başlat/Duruş/Bitir kaydı", "srv_order_terms": "forma seçilen ticari koşul", "attachments": "dosya bağlantısı",
+          "srv_answers": "kontrol listesi cevabı", "srv_order_staff": "birlikte atanan personel bağı", "srv_work_sessions": "Başlat/Duruş/Bitir kaydı", "srv_order_terms": "forma seçilen ticari koşul", "srv_order_shares": "servis formu bağlantı anahtarı", "attachments": "dosya bağlantısı",
           "stored_files": "dosya ve müşteri imzası", "srv_machines": "müşteri ürünü", "customers": "müşteri", "customer_locations": "müşteri lokasyonu",
           "srv_stock_moves": "SSH stok hareketi", "srv_part_requests": "parça isteği", "srv_part_request_items": "parça isteği satırı"}
 

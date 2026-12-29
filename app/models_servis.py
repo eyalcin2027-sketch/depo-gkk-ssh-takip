@@ -232,6 +232,13 @@ class OrderTerms(TimestampMixin, Base):
     items_json: Mapped[str] = mapped_column(Text, default="[]")  # [{"id": koşul no, "name": başlık, "note": metin}]
 
 
+class OrderShare(TimestampMixin, Base):
+    """Servis formundaki resim ve video bağlantılarının anahtarı. Anahtar değişince eski bağlantılar müşteride açılmaz."""
+    __tablename__ = "srv_order_shares"
+    order_id: Mapped[int] = mapped_column(ForeignKey("srv_orders.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(60), nullable=False, unique=True)
+
+
 class ServiceLine(ActiveMixin, Base):
     """İş emri alt kayıtları.
 

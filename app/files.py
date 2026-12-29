@@ -133,6 +133,12 @@ async def store_upload(db, upload, purpose, user_id, allowed_ext=None, required=
     return _record(db, name, rel, *await run_in_threadpool(_copy, src, rel), purpose, user_id)
 
 
+def open_path(sf) -> str:
+    """Dosyayı tarayıcıda açan adres. Tarayıcı bazı videoları (iPhone .mov) tek başına oynatmayıp indirdiği için video oynatma sayfasında açılır."""
+    page = sf.mime.startswith("video/") or ext_of(sf.original_name) in {"heic", "heif"}
+    return f"/dosya/{sf.id}/ac" if page else f"/dosya/{sf.id}"
+
+
 def full_path(sf: StoredFile) -> Path:
     p = (config.UPLOAD_DIR / sf.stored_path).resolve()
     if not str(p).startswith(str(config.UPLOAD_DIR.resolve())):
