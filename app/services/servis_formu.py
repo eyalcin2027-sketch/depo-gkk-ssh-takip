@@ -2,6 +2,7 @@
 import io
 import json
 import secrets
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from sqlalchemy import select
 
 from ..files import full_path, photos_of
 from ..models_servis import COST_KINDS, FIELDCO_AMOUNT, OrderShare, OrderTerms, ServiceDef, StaffSignature
+from ..models import utcnow
 from . import calisma
 from . import garanti
 from ..utils import D, UserError, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, rec_no, to_local
@@ -141,11 +143,21 @@ def _picture(sf, w, h, px):
     return Pic(buf, *size)
 
 
+def share_expired(db, row):
+    days = get_setting(db, "musteri_baglanti_gun")
+    return bool(days) and row.created_at < utcnow() - timedelta(days=days)
+
+
 def share_key(db, oid):
+    """Formun bağlantı anahtarı. Form her açıldığında süre baştan başlar; süresi dolmuş anahtar yenisiyle değişir."""
     row = db.get(OrderShare, oid)
     if row is None:
         db.add(row := OrderShare(order_id=oid, key=secrets.token_urlsafe(18)))
-        db.flush()
+    elif share_expired(db, row):
+        row.key, row.created_at = secrets.token_urlsafe(18), utcnow()
+    elif row.created_at < utcnow() - timedelta(days=1):
+        row.created_at = utcnow()
+    db.flush()
     return row.key
 
 

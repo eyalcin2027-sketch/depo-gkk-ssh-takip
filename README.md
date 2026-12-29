@@ -119,6 +119,9 @@ RAR dosyalarını açmak için Windows'un yerleşik `tar` aracı kullanılır (W
   Formdaki resim ve videolar `/paylas/<anahtar>/<dosya no>` bağlantısıyla açılır (`app/routes/paylas.py`). Sistem Ayarları'nda `musteri_baglantilari` false iken
   giriş ister; true yapılınca daha önce verilen PDF'lerdeki bağlantılar da girişsiz açılır. Bağlantılar form ekranından iptal edilir. PDF'e yazılan site adresi
   `site_adresi` ayarıdır (boşsa PDF'in indirildiği adres). Site dışarı açılırken müşteri için yalnızca `/paylas/` yolu girişsiz bırakılmalıdır.
+  Bağlantılar form en son açıldıktan `musteri_baglanti_gun` (365) gün sonra kapanır. Cloudflare üzerinden gelen istekte uygulama da yalnızca bu yolu açar
+  (`app/koruma.py`, `DEPO_DIS_ERISIM`). Cloudflare Free/Pro/Business planları video ve ağırlıklı resim sunumunu tünelden yasaklar; dosyalar R2'den sunulmadan
+  `musteri_baglantilari` internete açılmamalıdır.
 - Şimdilik eklenmeyenler (Emine kararı): Hakediş, Hakediş Onay, Anket, Servis Şirketleri.
 - Yedek parça bilgileri (fiyat, marka vb.) Ürün Tanımları'ndadır; ürün Excel'i bu alanlara dokunmaz.
 - Sipariş, dokümanlar, servis raporları ve personel alanları henüz eklenmedi.

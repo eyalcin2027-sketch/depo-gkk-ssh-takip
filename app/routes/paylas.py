@@ -10,7 +10,7 @@ from sqlalchemy import select
 from ..files import full_path
 from ..models_servis import OrderShare
 from ..security import Ctx, get_ctx
-from ..services.servis_formu import form_files
+from ..services.servis_formu import form_files, share_expired
 from ..utils import get_setting
 from ..web import env, redirect
 
@@ -22,8 +22,10 @@ def _shared(ctx, key, file_id):
     """Anahtarın ait olduğu formda görünen dosya; ayar kapalıysa veya bağlantı geçersizse None."""
     if not get_setting(ctx.db, "musteri_baglantilari"):
         return None
-    oid = ctx.db.execute(select(OrderShare.order_id).where(OrderShare.key == key)).scalar_one_or_none()
-    sf = next((f for f in form_files(ctx.db, oid) if f.id == file_id), None) if oid is not None else None
+    row = ctx.db.execute(select(OrderShare).where(OrderShare.key == key)).scalar_one_or_none()
+    if row is None or share_expired(ctx.db, row):
+        return None
+    sf = next((f for f in form_files(ctx.db, row.order_id) if f.id == file_id), None)
     return sf if sf is not None and full_path(sf).exists() else None
 
 
@@ -35,7 +37,7 @@ def _page(status=200, **kw):
 def shared_page(key: str, file_id: int, ctx: Ctx = Depends(get_ctx)):
     sf = _shared(ctx, key, file_id)
     if sf is None:
-        if ctx.user or not get_setting(ctx.db, "musteri_baglantilari"):
+        if not ctx.request.scope.get("external") and (ctx.user or not get_setting(ctx.db, "musteri_baglantilari")):
             return redirect(f"/dosya/{file_id}/ac")  # giriş ve yetki orada denetlenir
         return _page(404, f=None)
     return _page(f=sf, src=f"/paylas/{key}/{file_id}/dosya", kind=sf.mime.split("/")[0])

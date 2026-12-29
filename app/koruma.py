@@ -1,10 +1,14 @@
 """Giriş denemesi sınırı, oturum çerezi ve tarayıcı koruma başlıkları."""
 import mimetypes
+import re
 import threading
 import time
 
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.responses import PlainTextResponse
+
+from . import config
 
 # Windows kayıt defteri .js/.css türünü yanlış bildirebilir; "nosniff" ile sayfanın bozulmaması için sabitlenir.
 mimetypes.add_type("text/javascript", ".js")
@@ -96,6 +100,26 @@ class SecurityHeadersMiddleware:
                     h.setdefault("Strict-Transport-Security", "max-age=31536000")
             await send(message)
         await self.app(scope, receive, send_with_headers)
+
+
+class ExternalAccessMiddleware:
+    """İnternetten gelen istekte yalnızca müşteri bağlantıları açılır; giriş sayfası dahil gerisi 404 döner.
+
+    Aynı sınır Cloudflare tünelinde de tanımlanır; bu ikinci kilittir, tünel ayarı yanlış yapılsa da site açılmaz.
+    Cloudflare her isteğe cf-ray ve cf-connecting-ip ekler; fabrika ağından gelen istekte bunlar yoktur.
+    """
+    HEADERS = {b"cf-ray", b"cf-connecting-ip", b"cdn-loop"}
+    ALLOWED = re.compile(r"/paylas/[A-Za-z0-9_-]+/[0-9]+(/dosya)?")
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and any(k in self.HEADERS for k, _ in scope["headers"]):
+            scope["external"] = True
+            if config.EXTERNAL_ACCESS != "hepsi" and not (scope["method"] in ("GET", "HEAD") and self.ALLOWED.fullmatch(scope["path"])):
+                return await PlainTextResponse("Sayfa bulunamadı.", status_code=404)(scope, receive, send)
+        await self.app(scope, receive, send)
 
 
 def safe_next(url):
