@@ -20,14 +20,18 @@
 {% if lst %}{% for k, v in lst.columns.params() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endif %}
 {%- endmacro %}
 
+{% macro hit(h) -%}<b>{{ h.where }}:</b> {{ h.before }}<mark>{{ h.match }}</mark>{{ h.after }}{%- endmacro %}
+
 {% macro table(lst, cols, rows, empty="Kayıt bulunamadı.") -%}
 {% if lst %}{% set chips = lst.columns.chips(cols) %}
 <div class="filter-bar no-print"><button type="button" class="btn btn-sm col-pick" data-col-pick>Sütun filtresi</button>
 {% for label, text, url in chips %}<a class="chip" href="{{ url }}" title="Bu filtreyi kaldır"><b>{{ label }}:</b> {{ text }} <span aria-hidden="true">✕</span></a>{% endfor %}
 {% if chips %}<a class="btn btn-sm btn-ghost" href="{{ lst.columns.clear_url() }}">Sütun filtrelerini temizle</a>{% endif %}</div>{% endif %}
+{% set hits = rows|selectattr("hit", "defined")|selectattr("hit")|list|length > 0 %}
 <div class="table-wrap">
 <table class="tbl"{% if lst %} data-list{% endif %}>
   <thead><tr>
+  {% if hits %}<th>Arananın geçtiği yer</th>{% endif %}
   {% for c in cols %}
     {%- set np = (c.label|trim) in ('', 'İşlem', 'İşlemler') %}
     <th class="{{ 'num' if c.num }}{{ ' no-print' if np }}">
@@ -39,12 +43,13 @@
   <tbody>
   {% for r in rows %}
     <tr class="{{ r.cls or '' }}">
+    {% if hits %}<td data-label="Arananın geçtiği yer" class="hit{{ " none" if not r.hit }}">{{ hit(r.hit) if r.hit else cell("") }}</td>{% endif %}
     {% for c in cols %}
       <td data-label="{{ c.label }}" class="{{ 'num' if c.num }}{{ ' no-print' if (c.label|trim) in ('', 'İşlem', 'İşlemler') }}">{{ cell(r.cells[loop.index0]) }}</td>
     {% endfor %}
     </tr>
   {% else %}
-    <tr class="empty"><td colspan="{{ cols|length }}">{{ empty }}</td></tr>
+    <tr class="empty"><td colspan="{{ cols|length + (1 if hits else 0) }}">{{ empty }}</td></tr>
   {% endfor %}
   </tbody>
 </table>

@@ -357,3 +357,23 @@ def test_aramada_konum(w):
     assert "KONUM-1" in w.c.get("/gelen/ssh/bekleyen?q=ayhanlar").text and "KONUM-1" not in w.c.get("/gelen/ssh/bekleyen?q=izmir").text
     r = w.post("/ssh/atama", data={"q": "ayhanlar", "servis": ""})
     assert "Önce atanacak" in r.text and "q=ayhanlar" in str(r.url)
+
+
+def test_aramanin_gectigi_yer(w):
+    def text(url):
+        return re.sub(r"<[^>]+>", "", w.c.get(url).text)
+    oid, other = _new_order(w, "M3849"), _new_order(w, "M4515")
+    add(w, "lokasyonlar", customer_id=_customer(w), name="Murat Vinç")
+    with db() as s:
+        s.get(ServiceOrder, oid).location_id = one(CustomerLocation, CustomerLocation.name == "Murat Vinç").id
+        s.get(ServiceOrder, other).done_text = "Akü kontrol edildi, hücre değerleri normal. Ürün MURAT Bey'e teslim edildi."
+        s.commit()
+    page = w.c.get("/ssh/servis?q=murat").text
+    assert "M3849" in page and "M4515" in page and page.count('class="hit') == 2 and page.count("<mark>") == 1
+    assert "normal. Ürün MURAT Bey&#39;e teslim edildi." in text("/ssh/servis?q=murat")
+    assert "yapılanlar" in re.search(r'name="q"[^>]*placeholder="([^"]*)"', page).group(1)
+    assert "geçtiği yer" not in w.c.get("/ssh/servis?q=M3849").text and "geçtiği yer" not in w.c.get("/ssh/servis").text
+    # ek sütun, sütun filtrelerinin sırasını değiştirmez (3: seri no)
+    page = w.c.get("/ssh/servis?q=murat&s3=M4515").text
+    assert "M4515" in page and "M3849" not in page
+    assert "<mark>Not</mark>" in w.c.get("/ssh/atama?q=not listesi".replace(" ", "+")).text

@@ -372,8 +372,32 @@ def C(label, sort=None, num=False):
     return {"label": label, "sort": sort, "num": num}
 
 
-def R(cells, cls=""):
-    return {"cells": cells, "cls": cls}
+def R(cells, cls="", hit=None):
+    """hit: arama sonucunun görünmeyen bir metinde geçtiği yer (search_hit)."""
+    return {"cells": cells, "cls": cls, "hit": hit}
+
+
+def search_hit(search, shown, hidden):
+    """Aranan kelime listede hemen görünen alanlarda yoksa nerede geçtiği: {"where", "before", "match", "after"}; açıklama gerekmiyorsa None.
+
+    shown: listede görünen kısa yazılar; hidden: [(alan adı, metin)] kısaltılan veya listede olmayan alanlar.
+    """
+    seen = [fold(x) for x in shown]
+    for word in (search or "").split():
+        w = fold(word)
+        if not w or any(w in x for x in seen):
+            continue
+        for where, text in hidden:
+            text = " ".join(str(text or "").split())
+            folded = [fold(c) for c in text]
+            at = "".join(folded).find(w)
+            if at < 0:
+                continue
+            pos = [i for i, c in enumerate(folded) for _ in c]  # katlanmış yazıdaki yer -> asıl yazıdaki yer
+            a, b = pos[at], pos[at + len(w) - 1] + 1
+            return {"where": where, "before": ("…" if a > 15 else "") + text[max(0, a - 15):a], "match": text[a:b],
+                    "after": text[b:b + 40] + ("…" if len(text) > b + 40 else "")}
+    return None
 
 
 def date_range(request, stmt, col, utc=False):

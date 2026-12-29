@@ -522,7 +522,7 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
   // Tek satıra sığmayan hücre: üzerine gelince ipucu, tıklayınca pencere olarak tamamı gösterilir
   const isCut = td => [td, ...td.children].some(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).textOverflow === "ellipsis");
   const cutCell = e => { const td = e.target.closest("table[data-list] tbody td"); return td && isCut(td) ? td : null; };
-  const fullText = td => td.children.length > 1 ? [...td.children].map(x => x.textContent.trim()).join("\n") : td.textContent.trim();
+  const fullText = td => td.children.length > 1 && [...td.children].every(x => x.tagName === "DIV") ? [...td.children].map(x => x.textContent.trim()).join("\n") : td.textContent.trim();
   document.addEventListener("mouseover", e => {
     const td = cutCell(e);
     if (td) { td.classList.add("cut"); td.title = fullText(td); }

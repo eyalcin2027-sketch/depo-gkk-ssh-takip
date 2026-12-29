@@ -11,7 +11,7 @@ from ..models_servis import LOCATION_SEARCH, CustomerLocation, Machine, ServiceO
 from ..security import Ctx, Forbidden, login_required
 from ..services.fabrika import expected_orders, factory_items
 from ..utils import UserError, clean, fmt_date, fmt_num, get_setting, parse_date, rec_no, today_local
-from ..web import C, Listing, R, badge, date_range, link, redirect, render
+from ..web import C, Listing, R, badge, date_range, link, redirect, render, search_hit
 from .common import check_choice, choices, get_or_404, read_form
 from .servis import attach_receipt
 from .servis_tanim import order_no
@@ -100,7 +100,10 @@ def expected_list(ctx: Ctx = Depends(login_required)):
     rows = [R([link(order_no(o), f"/ssh/servis/{o.id}") if see else order_no(o), fmt_date(o.created_at), o.customer.name,
                o.location.name if o.location else "", o.machine.stock_code, o.machine.model, o.machine.serial_no,
                {"text": o.complaint, "clip": True}, o.staff_names,
-               link("Teslim al", f"/gelen/ssh/yeni?is_emri={o.id}") if can else ""]) for o in lst.items]
+               link("Teslim al", f"/gelen/ssh/yeni?is_emri={o.id}") if can else ""],
+              hit=search_hit(lst.search, [o.machine.stock_code, o.machine.serial_no, o.machine.model, o.customer.name, o.location.name if o.location else ""],
+                             [("Servis kayıt açıklama", o.complaint), ("Aktarılan servis no", o.ext_no)]
+                             + ([("Şehir", o.location.city), ("İlçe", o.location.district)] if o.location else []))) for o in lst.items]
     return render(ctx, "list.html", title="Kabul Edilecek SSH Ürünleri", crumb="SSH / Gelen", tabs=IN_TABS, tab_active="bekleyen",
                   lst=lst, rows=rows, date_filter=True, search_ph="Seri no, model, müşteri, konum, açıklama",
                   intro="Teknik servisin \"Fabrikaya Gönderilecek\" durumundaki iş emirleri buraya kendiliğinden düşer. "

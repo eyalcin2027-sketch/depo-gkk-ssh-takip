@@ -13,7 +13,7 @@
 <div class="board">
 {% for sid, name, orders in columns %}<section class="board-col"><h2>{{ name }} <span class="badge b-gray">{{ orders|length }}</span></h2>
   {% for o in orders %}<label class="board-card">{% if can_assign %}<input type="checkbox" name="is" value="{{ o.id }}" data-no-draft aria-label="{{ order_no(o) }} seç">{% endif %}
-    <span>{% if ctx.can('srv.servis') %}<a href="/ssh/servis/{{ o.id }}">{{ order_no(o) }}</a>{% else %}<b>{{ order_no(o) }}</b>{% endif %} · {{ o.type.name }}<br><b>{{ o.customer.name }}</b>{% if o.location %}<br>{{ o.location.name }}{% endif %}{% if o.team|length > 1 %}<br><b>Birlikte:</b> {{ o.staff_names }}{% endif %}<br><span class="muted">{{ o.machine.model }} · {{ o.machine.serial_no }}{% if o.appt_start %}<br>Randevu: {{ fmt_local(o.appt_start) }}{% endif %}</span><br>{{ m.cell(status_badge(o)) }}</span></label>
+    <span>{% if ctx.can('srv.servis') %}<a href="/ssh/servis/{{ o.id }}">{{ order_no(o) }}</a>{% else %}<b>{{ order_no(o) }}</b>{% endif %} · {{ o.type.name }}<br><b>{{ o.customer.name }}</b>{% if o.location %}<br>{{ o.location.name }}{% endif %}{% if o.team|length > 1 %}<br><b>Birlikte:</b> {{ o.staff_names }}{% endif %}<br><span class="muted">{{ o.machine.model }} · {{ o.machine.serial_no }}{% if o.appt_start %}<br>Randevu: {{ fmt_local(o.appt_start) }}{% endif %}</span>{% set h = hit(o) if search else none %}{% if h %}<br><small>{{ m.hit(h) }}</small>{% endif %}<br>{{ m.cell(status_badge(o)) }}</span></label>
   {% else %}<p class="muted">İş yok.</p>{% endfor %}</section>{% endfor %}
 </div></form>
 {% endblock %}

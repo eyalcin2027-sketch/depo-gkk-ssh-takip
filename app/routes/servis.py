@@ -23,7 +23,7 @@ from ..models_servis import (COST_KINDS as COST, LOCATION_SEARCH, Accessory, Cus
 from ..security import Ctx, Forbidden, login_required
 from ..utils import (D, Names, UserError, clean, fold, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
                      parse_decimal, rec_no, today_local)
-from ..web import C, Listing, R, date_range, link, redirect, render
+from ..web import C, Listing, R, date_range, link, redirect, render, search_hit
 from .common import check_choice, get_or_404, read_form
 from ..security import hash_password
 from ..services import calisma, servis_formu
@@ -110,6 +110,16 @@ def _waiting_list(ctx):
                         C("Seri no", "seri"), C("Kabul açıklaması"), C("Teslim alan"), C("İşlem")])
 
 
+def _place(o):
+    return [o.location.name, o.location.city, o.location.district] if o.location else []
+
+
+def _hit(search, o, place, more=()):
+    """Aranan kelime işin kısaltılan veya listede olmayan bir metninde geçiyorsa yeri."""
+    return search_hit(search, [o.machine.serial_no, o.machine.model, o.customer.name, *place],
+                      [("Servis kayıt açıklama", o.complaint), *more, ("Aktarılan servis no", o.ext_no)])
+
+
 @router.get("/ssh/servis")
 def order_list(ctx: Ctx = Depends(login_required)):
     ctx.require("srv.servis")
@@ -162,12 +172,12 @@ def order_list(ctx: Ctx = Depends(login_required)):
                o.location.name if o.location else "", o.location.city if o.location else "", o.location.district if o.location else "",
                o.staff_names, fmt_local(o.appt_start) if o.appt_start else "", o.region.name if o.region else "",
                {"text": o.complaint, "clip": True}, {"text": o.done_text, "clip": True}, o.type.name, o.priority.name if o.priority else "",
-               o.machine.brand.name if o.machine.brand else "", fmt_dt(o.closed_at) if o.closed_at else ""]) for o in lst.items]
+               o.machine.brand.name if o.machine.brand else "", fmt_dt(o.closed_at) if o.closed_at else ""], hit=_hit(lst.search, o, _place(o), [("Servis yapılanlar", o.done_text)])) for o in lst.items]
     tabs = _list_tabs(ctx.db)
     actions = [("İş emri oluştur", "/ssh/servis/yeni", "btn-primary")] if ctx.can("srv.servis", "olustur") else []
     actions += excel_action(ctx, "servisler")
     return render(ctx, "list.html", title="Servis Listesi", crumb="SSH – Teknik Servis", tabs=tabs, tab_active=view, lst=lst,
-                  rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, model, müşteri, konum, açıklama", keep={"gorunum": view},
+                  rows=rows, date_filter=True, head_actions=actions, search_ph="Seri no, model, müşteri, konum, açıklama, yapılanlar", keep={"gorunum": view},
                   cols=[C("Tutar", num=True), C("Kayıt no", "no"), C("Kayıt tarihi", "tarih"), C("Seri no", "seri"), C("Ürün kategori"), C("Model", "model"),
                         C("Servis durumu"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("İlçe"), C("Personel"), C("Planlama", "planlama"),
                         C("Servis merkezi"), C("Servis kayıt açıklama"), C("Servis yapılanlar"), C("Servis türü"), C("Öncelik"), C("Marka"),
@@ -190,7 +200,8 @@ def _own_list(ctx, stmt, view):
     rows = [R([link(order_no(o), f"/ssh/servis/{o.id}"), calisma.badge(calisma.sessions(ctx.db, o.id)), status_badge(o), Names(u.full_name for u in o.team if u.id != ctx.user.id), o.customer.name,
                o.location.name if o.location else "", o.location.city if o.location else "", o.machine.model, o.machine.serial_no,
                fmt_local(o.appt_start) if o.appt_start else "", {"text": o.complaint, "clip": True}, fmt_dt(o.created_at),
-               fmt_dt(o.closed_at) if o.closed_at else ""]) for o in lst.items]
+               fmt_dt(o.closed_at) if o.closed_at else ""], hit=_hit(lst.search, o, _place(o)[:2], [("İlçe", o.location.district if o.location else "")]))
+            for o in lst.items]
     return render(ctx, "list.html", title="Bana Atanan İşler", crumb="SSH – Teknik Servis", lst=lst, rows=rows, date_filter=True, tab_active=view,
                   tabs=[(t, f"/ssh/servis?gorunum={k}", k) for k, t in (("acik", "Açık İşler"), ("kapali", "Kapalı İşler"), ("tumu", "Tümü"))],
                   keep={"gorunum": view}, search_ph="Seri no, model, müşteri, konum, açıklama", empty="Size atanmış iş yok.",
@@ -969,7 +980,7 @@ def board(ctx: Ctx = Depends(login_required)):
     known = {u.id for u in staff}
     extra = {u.id: u for o in orders for u in o.team if u.id not in known}  # ayrılan personelin açık işleri
     cols = [(None, "Atanmamış işler")] + [(u.id, u.full_name) for u in staff + list(extra.values())]
-    return render(ctx, "servis_atama.html", title="Personel Atama", search=" ".join(words), regions=options(db, "region"), region=region,
+    return render(ctx, "servis_atama.html", title="Personel Atama", search=" ".join(words), hit=lambda o: _hit(" ".join(words), o, _place(o)[:1], [("Şehir", o.location.city), ("İlçe", o.location.district)] if o.location else []), regions=options(db, "region"), region=region,
                   columns=[(sid, name, [o for o in orders if sid in ([u.id for u in o.team] or [None])]) for sid, name in cols], order_no=order_no,
                   status_badge=status_badge, fmt_local=fmt_local, staff=[(u.id, u.full_name) for u in staff], can_staff=_can_staff(ctx),
                   others=[(u.id, u.full_name) for u in _not_staff(ctx)] if _can_staff(ctx) else [], can_new=ctx.can("kullanicilar", "olustur"),
