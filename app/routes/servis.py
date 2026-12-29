@@ -9,17 +9,17 @@ import secrets
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, true
 
 from ..db import text_has
 from ..files import attach_pending, attach_photos, photos_of, store_bytes
 from ..models import Attachment, AuditLog, Customer, Product, SshReceipt, User, utcnow
 from ..models_servis import (COST_KINDS as COST, Accessory, CustomerLocation, new_status, ChecklistAnswer, ChecklistQuestion, Fault, Labor, Machine, News, OrderTerms, PartDiagram, PartRequest, ServiceDef, ServiceDocument, ServiceHistory, ServiceLine, ServiceOrder, 
-                             ServiceRegion, Vehicle, WorkSession, assigned_to, set_staff)
+                             ServiceRegion, Vehicle, WorkSession, assigned_to, set_staff, unassigned)
 from ..security import Ctx, Forbidden, login_required
 from ..utils import (D, Names, UserError, clean, fold, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, local_day_bounds_utc, name_key, parse_date,
                      parse_decimal, rec_no, today_local)
@@ -74,6 +74,9 @@ def totals(o):
 
 
 # ------------------------------------------------------------------ servis listesi
+NONE = "yok"  # personel ve kategori filtresinde: boş olanlar
+
+
 def _waiting():
     """Deponun kabul ettiği, SSH'nin henüz işleme almadığı ürünler."""
     return select(SshReceipt).where(SshReceipt.status == "ACIK", SshReceipt.order_id.is_(None))
@@ -127,10 +130,31 @@ def order_list(ctx: Ctx = Depends(login_required)):
             stmt = stmt.where(col == int(q[key]))
     if (q.get("personel") or "").isdecimal():
         stmt = stmt.where(assigned_to(int(q["personel"])))
+    elif q.get("personel") == NONE:
+        stmt = stmt.where(unassigned())
+    if (q.get("kategori") or "").isdecimal():
+        stmt = stmt.where(Machine.device_id == int(q["kategori"]))
+    elif q.get("kategori") == NONE:
+        stmt = stmt.where(Machine.device_id.is_(None))
+    pinned = []  # filtre çubuğunda seçim kutusu olmayan süzmeler; listenin üstünde kaldırılabilir etiket olarak görünür
+    if (q.get("musteri") or "").isdecimal():
+        c = ctx.db.get(Customer, int(q["musteri"]))
+        stmt = stmt.where(ServiceOrder.customer_id == int(q["musteri"]))
+        pinned.append(("musteri", q["musteri"], "Müşteri", c.name if c else "Bulunamadı"))
+    if q.get("kapanis"):
+        try:
+            day = parse_date(q["kapanis"])
+            stmt = stmt.where(ServiceOrder.closed_at >= local_day_bounds_utc(day)[0])
+            pinned.append(("kapanis", q["kapanis"], "Bitiş tarihi", f"{fmt_date(day)} ve sonrası"))
+        except UserError:
+            pass
     stmt = date_range(ctx.request, stmt, ServiceOrder.created_at, utc=True)
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no, "model": Machine.model,
                                       "musteri": Customer.name, "planlama": ServiceOrder.appt_start, "bitis": ServiceOrder.closed_at}, "-no",
                   [Machine.serial_no, Machine.model, Customer.name, ServiceOrder.complaint, ServiceOrder.done_text, ServiceOrder.ext_no], db=ctx.db)
+
+    def opts(key, ref):  # pasif veya SSH personeli olmayan bir kayıtla süzülmüşse o da seçili görünsün
+        return options(ctx.db, ref, int(q[key]) if (q.get(key) or "").isdecimal() else None)
     # Sütunların adı ve sırası Fieldco'daki Servis Listesi ile aynıdır (Emine isteği)
     rows = [R([totals(o), link(order_no(o), f"/ssh/servis/{o.id}"), fmt_dt(o.created_at), o.machine.serial_no,
                o.machine.device.name if o.machine.device else "", o.machine.model, status_badge(o), o.customer.name,
@@ -147,8 +171,10 @@ def order_list(ctx: Ctx = Depends(login_required)):
                         C("Servis durumu"), C("Müşteri", "musteri"), C("Konum"), C("Şehir"), C("İlçe"), C("Personel"), C("Planlama", "planlama"),
                         C("Servis merkezi"), C("Servis kayıt açıklama"), C("Servis yapılanlar"), C("Servis türü"), C("Öncelik"), C("Marka"),
                         C("Bitiş tarihi", "bitis")],
-                  filters=[("durum", "Servis durumu", options(ctx.db, "servis_durumu")),
-                           ("personel", "Personel", options(ctx.db, "staff")), ("tur", "Servis türü", options(ctx.db, "servis_turu"))])
+                  pinned=pinned,
+                  filters=[("durum", "Servis durumu", opts("durum", "servis_durumu")),
+                           ("personel", "Personel", [(NONE, "Atanmamış")] + opts("personel", "staff")), ("tur", "Servis türü", opts("tur", "servis_turu")),
+                           ("kategori", "Ürün kategorisi", [(NONE, "Belirtilmemiş")] + opts("kategori", "cihaz"))])
 
 
 def _own_list(ctx, stmt, view):
@@ -1124,30 +1150,39 @@ def charts(ctx: Ctx = Depends(login_required)):
     key = ctx.request.query_params.get("aralik")
     key = key if key in dict(RANGES) else "ay"
     start = range_start(key, t)
-    since = local_day_bounds_utc(start)[0] if start else datetime(2000, 1, 1)
-    in_range = ServiceOrder.created_at >= since
-
-    def by(col, *where, join=ServiceDef, name=None, empty="Belirtilmemiş"):
-        name = name if name is not None else join.name
-        rows = db.execute(select(name, func.count(ServiceOrder.id)).select_from(ServiceOrder)
-                          .join(Machine, ServiceOrder.machine_id == Machine.id).outerjoin(join, col == join.id)
-                          .where(*where).group_by(name).order_by(func.count(ServiceOrder.id).desc())).all()
-        return [(n or empty, c) for n, c in rows]
-
-    def count(*where):
-        return db.execute(select(func.count(ServiceOrder.id)).where(*where)).scalar()
-
+    since = local_day_bounds_utc(start)[0] if start else None
+    in_range = ServiceOrder.created_at >= since if start else true()
+    closed = ServiceOrder.closed_at >= since if start else ServiceOrder.closed_at.is_not(None)
     is_open = ServiceOrder.closed_at.is_(None)
-    staff = Counter()  # birlikte yapılan iş, atanan her personelde sayılır
+    can_list = ctx.can("srv.servis")
+
+    def url(view, **filters):
+        """Sayıyı oluşturan iş emirlerinin listesi. Süzme koşulları order_list ile aynı kalmalıdır."""
+        return "/ssh/servis?" + urlencode({"gorunum": view, **{k: v for k, v in filters.items() if v}}) if can_list else None
+
+    opened = {"bas": start.isoformat() if start else None}
+
+    def by(param, col, where, view, join=ServiceDef, **filters):
+        rows = db.execute(select(col, join.name, func.count(ServiceOrder.id)).select_from(ServiceOrder)
+                          .join(Machine, ServiceOrder.machine_id == Machine.id).outerjoin(join, col == join.id)
+                          .where(where).group_by(col, join.name).order_by(func.count(ServiceOrder.id).desc(), join.name)).all()
+        return [(n or "Belirtilmemiş", c, url(view, **{param: i or NONE}, **filters)) for i, n, c in rows]
+
+    def count(where):
+        return db.execute(select(func.count(ServiceOrder.id)).where(where)).scalar()
+
+    staff, names = Counter(), {NONE: "Atanmamış"}  # birlikte yapılan iş, atanan her personelde sayılır
     for o in db.execute(select(ServiceOrder).where(is_open)).scalars():
-        staff.update([u.full_name for u in o.team] or ["Atanmamış"])
-    groups = [("Açık iş emirleri: servis durumu (şu an)", by(ServiceOrder.status_id, is_open)),
-              ("Açık iş emirleri: personel (şu an)", staff.most_common()),
-              ("Açılan iş emirleri: servis türü", by(ServiceOrder.type_id, in_range)),
-              ("Açılan iş emirleri: ürün kategorisi", by(Machine.device_id, in_range)),
-              ("Açılan iş emirleri: müşteri (ilk 10)", by(ServiceOrder.customer_id, in_range, join=Customer)[:10])]
+        names.update({u.id: u.full_name for u in o.team})
+        staff.update([u.id for u in o.team] or [NONE])
+    groups = [("Açık iş emirleri: servis durumu (şu an)", by("durum", ServiceOrder.status_id, is_open, "acik")),
+              ("Açık iş emirleri: personel (şu an)", [(names[i], c, url("acik", personel=i)) for i, c in staff.most_common()]),
+              ("Açılan iş emirleri: servis türü", by("tur", ServiceOrder.type_id, in_range, "tumu", **opened)),
+              ("Açılan iş emirleri: ürün kategorisi", by("kategori", Machine.device_id, in_range, "tumu", **opened)),
+              ("Açılan iş emirleri: müşteri (ilk 10)", by("musteri", ServiceOrder.customer_id, in_range, "tumu", join=Customer, **opened)[:10])]
     news = db.execute(select(News).where(News.is_active.is_(True), News.publish_date <= t,
                                          News.end_date.is_(None) | (News.end_date >= t)).order_by(News.publish_date.desc()).limit(5)).scalars().all()
     return render(ctx, "servis_grafik.html", title="Servis Grafikleri", groups=groups, ranges=RANGES, active=key, news=news,
-                  tiles=[("Açılan iş emri", count(in_range), "blue"), ("Kapanan iş emri", count(ServiceOrder.closed_at >= since), "green"),
-                         ("Açık iş emri (şu an)", count(is_open), "yellow")])
+                  tiles=[("Açılan iş emri", count(in_range), "blue", url("tumu", **opened)),
+                         ("Kapanan iş emri", count(closed), "green", url("kapali", kapanis=opened["bas"])),
+                         ("Açık iş emri (şu an)", count(is_open), "yellow", url("acik"))])
