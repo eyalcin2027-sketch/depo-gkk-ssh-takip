@@ -33,14 +33,26 @@
   {% if diff.missing %}
   <h2>Yeni dosyada bulunmayan mevcut ürünler ({{ diff.missing|length }})</h2>
   <div class="alert a-warning">Bu ürün önceki ürün listesinde bulunmasına rağmen yeni yüklenen Excel dosyasında bulunmamaktadır. Ürün gerçekten pasife mi alınmıştır, yoksa yüklenen dosyada hata mı bulunmaktadır?</div>
+  {% if active_count is not none %}
+  <div class="panel no-print" data-bulk>
+    <b>Toplu seçim</b> <span class="muted">(yalnızca yöneticiler)</span>
+    <input type="checkbox" name="toplu" value="1" hidden>
+    <div class="form-actions"><button class="btn" type="button" data-bulk-set="kalsin">Dosyada olmayan ürünler aynen kalsın</button>
+    <button class="btn" type="button" data-bulk-set="pasif">Tümünü "Evet, pasife alınmıştır" seç</button>
+    <button class="btn" type="button" data-bulk-set="hata">Tümünü "Hayır, Excel hatalıdır" seç</button>
+    <button class="btn" type="button" data-bulk-set="">Seçimleri temizle</button></div>
+    <small class="help">Kaydetmeden hiçbir şey değişmez. Dosyanız ürünlerin yalnızca bir kısmını içeriyorsa "aynen kalsın" seçin; dosyadaki yeni ürünler eklenir, diğerlerine dokunulmaz.</small>
+  </div>
+  {% endif %}
   <div class="table-wrap"><table class="tbl"><thead><tr><th>Stok kodu</th><th>Stok adı</th><th>Karar</th></tr></thead><tbody>
   {% for x in diff.missing %}
   <tr><td data-label="Stok kodu">{{ x.kod }}</td><td data-label="Stok adı">{{ x.ad }}</td><td data-label="Karar">
     {% if up.status == 'INCELEMEDE' and can_decide %}
-      <label class="check"><input type="radio" name="eksik_{{ x.id }}" value="pasif" required> Evet, ürün pasife alınmıştır.</label>
+      <div><label class="check"><input type="radio" name="eksik_{{ x.id }}" value="pasif" required> Evet, ürün pasife alınmıştır.</label>
       <label class="check"><input type="radio" name="eksik_{{ x.id }}" value="hata"> Hayır, Excel dosyası hatalıdır. Yüklemeyi iptal edeceğim ve yeni dosya yükleyeceğim.</label>
+      {% if active_count is not none %}<label class="check"><input type="radio" name="eksik_{{ x.id }}" value="kalsin"> Dosyada yok, ürün aynen kalsın.</label>{% endif %}</div>
     {% else %}
-      {% set k = (decisions.eksik or {}).get(x.kod) %}{{ 'Pasife alındı' if k == 'pasif' else ('Excel hatalı – iptal' if k == 'hata' else '—') }}
+      {% set k = (decisions.eksik or {}).get(x.kod) %}{{ 'Pasife alındı' if k == 'pasif' else {'hata': 'Excel hatalı – iptal', 'kalsin': 'Aynen kaldı'}.get(k, '—') }}
     {% endif %}</td></tr>
   {% endfor %}</tbody></table></div>
   {% endif %}
@@ -85,6 +97,12 @@
 
 {% if up.status == 'INCELEMEDE' and can_decide %}
 <div class="panel" style="margin-top:16px">
+  {% if active_count is not none and diff.missing %}
+  <div data-bulk-confirm hidden data-active="{{ active_count }}" data-new="{{ diff.new|length }}">
+    <div class="alert a-error"><b data-bulk-text></b></div>
+    <label class="check"><input type="checkbox" name="onay_adet" value="" data-no-draft> <span data-bulk-label></span></label>
+  </div>
+  {% endif %}
   <div class="form-actions">
     <button class="btn btn-primary" type="submit">Kararları kaydet ve güncellemeyi tamamla</button>
   </div>

@@ -2,10 +2,10 @@
 import json
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..files import store_upload
-from ..models import ExcelUpload
+from ..models import ExcelUpload, Product
 from ..security import Ctx, Forbidden, login_required
 from ..services import product_excel, purchase_excel
 from ..utils import UserError, fmt_dt
@@ -84,17 +84,22 @@ def upload_detail(uid: int, ctx: Ctx = Depends(login_required)):
     diff = json.loads(up.diff_json or "{}")
     decisions = json.loads(up.decisions_json or "{}")
     can_decide = ctx.can("excel", "excel") if up.kind == "URUN" else ctx.can("gelen.satinalma", "excel")
-    return render(ctx, "excel_detail.html", title=f"Excel yüklemesi {upload_no(up)}", up=up, diff=diff,
+    active = None
+    if up.kind == "URUN" and up.status == "INCELEMEDE" and can_decide and ctx.user.is_admin:  # toplu seçim yalnızca yöneticide
+        active = ctx.db.execute(select(func.count(Product.id)).where(Product.is_active.is_(True))).scalar()
+    return render(ctx, "excel_detail.html", active_count=active, title=f"Excel yüklemesi {upload_no(up)}", up=up, diff=diff,
                   decisions=decisions, no=upload_no(up), kind_label=KIND_LABEL[up.kind], can_decide=can_decide)
 
 
 @router.post("/excel/{uid}/tamamla")
 async def upload_apply(uid: int, ctx: Ctx = Depends(login_required)):
-    form = await read_form(ctx)
+    form = await read_form(ctx, max_fields=100_000)  # her eksik ürün için bir karar alanı gelir
     db = ctx.db
     up = get_or_404(db, ExcelUpload, uid)
     _decide_perm(ctx, up)
     svc = product_excel if up.kind == "URUN" else purchase_excel
+    if form.get("toplu") and not ctx.user.is_admin:
+        raise Forbidden()
     try:
         svc.apply(db, up, form, ctx.user)
         db.commit()

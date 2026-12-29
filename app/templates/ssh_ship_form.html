@@ -4,12 +4,14 @@
 <div class="page-head"><div><div class="crumb">SSH / Giden</div><h1>SSH Ürün Gönderimi</h1></div></div>
 {{ m.tabs(tabs, "yeni") }}
 <form method="get" class="panel form">
-  {{ m.select("Gönderilecek açık SSH kaydı", "kayit", opts, sel.id if sel else '', required=True, attrs='onchange="this.form.submit()"', help="Yalnızca açık (gönderilmemiş) SSH kayıtları listelenir.") }}
+  {{ m.select("Gönderilecek açık SSH kaydı", "kayit", opts, sel.id if sel else '', required=True, attrs='onchange="this.form.submit()"', help="Sevke hazır ürünler ve SSH'nin hiç işleme almadığı kayıtlar listelenir.") }}
   <noscript><button class="btn">Seç</button></noscript>
 </form>
 {% if sel %}
   {% if sel.status != 'ACIK' %}
     <div class="alert a-error">Bu SSH kaydı daha önce gönderilmiş ve kapatılmış. Tamamlanmış kayıttan yeniden gönderim oluşturulamaz.</div>
+  {% elif sel.order_id and not sel.ready_at %}
+    <div class="alert a-warning">{{ not_ready }}</div>
   {% else %}
   <div class="panel"><h2 style="margin-top:0">Kabul kaydından gelen bilgiler</h2>
   {{ m.dl([("SSH no", rec_no("SSH", sel.id)), ("Müşteri adı", sel.customer.name), ("Ürün kodu", sel.product_code), ("Ürün adı", sel.product_name),

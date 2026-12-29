@@ -4,7 +4,9 @@ from sqlalchemy import func, select
 
 from ..models import (ExcelUpload, Inspection, MaterialShipment, PurchaseDelivery, PurchaseLine, ReturnReceipt,
                       ScrapShipment, SshReceipt, SshShipment, WasteShipment)
+from ..models_servis import PartRequest, ServiceOrder
 from ..security import Ctx, Forbidden, login_required
+from ..services.fabrika import expected_orders, factory_items
 from ..utils import today_local
 from ..web import redirect, render
 
@@ -57,8 +59,22 @@ def home(ctx: Ctx = Depends(login_required)):
             "/gelen/iade/stoga-alinabilir", "yellow", "gelen.iade")
     add("Uygunsuz ürünler (ret miktarı olan)", count(db, select(Inspection.id).where(Inspection.rejected_qty > 0)),
         "/gkk/ret", "red", "gkk.ret")
-    add("Fabrikada bulunan SSH ürünleri", count(db, select(SshReceipt.id).where(SshReceipt.status == "ACIK")),
+    add("Kabul edilecek SSH ürünleri", count(db, expected_orders(db).with_only_columns(ServiceOrder.id)),
+        "/gelen/ssh/bekleyen", "yellow", "gelen.ssh")
+    add("Fabrikada bulunan SSH ürünleri", count(db, select(factory_items(db).c.id)),
         "/ssh/gelen", "yellow", "ssh.gelen")
+    add("SSH işleme alınacak ürünler",
+        count(db, select(SshReceipt.id).where(SshReceipt.status == "ACIK", SshReceipt.order_id.is_(None))),
+        "/ssh/servis?gorunum=bekleyen", "yellow", "srv.servis")
+    add("Sevke hazır SSH ürünleri",
+        count(db, select(SshReceipt.id).where(SshReceipt.status == "ACIK", SshReceipt.ready_at.is_not(None))),
+        "/giden/ssh/hazir", "green", "giden.ssh")
+    if ctx.can("srv.istek", "onayla"):
+        add("Onay bekleyen parça istekleri", count(db, select(PartRequest.id).where(PartRequest.status == "BEKLIYOR")),
+            "/ssh/istek?durum=BEKLIYOR", "yellow", "srv.istek")
+    add("Depodan gönderilecek parça istekleri",
+        count(db, select(PartRequest.id).where(PartRequest.status.in_(["ONAYLANDI", "KISMI"]))),
+        "/giden/malzeme/istekler", "yellow", "giden.malzeme")
     add("Gönderilen SSH ürünleri", count(db, select(SshShipment.id)), "/ssh/gonderilen", "gray", "ssh.gonderilen")
     month_start = t.replace(day=1)
     add("Bu ay atık gönderimleri", count(db, select(WasteShipment.id).where(WasteShipment.ship_date >= month_start)),

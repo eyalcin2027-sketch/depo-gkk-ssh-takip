@@ -1,16 +1,21 @@
 """Giden Ürünler: SSH ürün gönderimi, SSH personeline malzeme, atık ve hurda gönderimleri."""
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
+from sqlalchemy.orm.attributes import flag_modified
 
 from ..files import attach_pending
 from ..models import (MaterialShipment, MaterialShipmentItem, ScrapShipment, ScrapType, SshReceipt, SshShipment,
                       User, WasteShipment, WasteType)
+from ..models_servis import PartRequest
 from ..security import Ctx, Forbidden, login_required
-from ..utils import (UserError, clean, compute_total, fmt_date, fmt_money, fmt_num, get_setting, parse_date,
+from ..utils import (UserError, clean, compute_total, fmt_date, fmt_dt, fmt_money, fmt_num, get_setting, parse_date,
                      parse_decimal, rec_no, today_local)
 from ..web import C, Listing, R, badge, date_range, link, redirect, render
+from ..services.parca_stok import move, to_product_unit
 from .common import check_choice, choices, get_or_404, read_form
 from .returns import active_product
+from .servis import close_after_shipment
+from .servis_istek import OPEN
 from .ssh import ssh_no, ssh_staff
 
 router = APIRouter()
@@ -20,16 +25,40 @@ def tabs(base):
     return [("Yeni Gönderim", f"{base}/yeni", "yeni"), ("Gönderim Kayıtları", f"{base}/kayitlar", "kayit")]
 
 
+SSH_TABS = [("Sevke Hazır", "/giden/ssh/hazir", "hazir")] + tabs("/giden/ssh")
+MAT_TABS = [("Parça İstekleri", "/giden/malzeme/istekler", "istek")] + tabs("/giden/malzeme")
+NOT_READY = "Bu ürün SSH'de işlemde. SSH \"Sevke hazır\" yapmadan gönderilemez."
+
+
 # ================================================================== SSH ürün gönderimi
 @router.get("/giden/ssh")
 def ssh_home(ctx: Ctx = Depends(login_required)):
     ctx.require("giden.ssh")
-    return redirect("/giden/ssh/yeni" if ctx.can("giden.ssh", "olustur") else "/giden/ssh/kayitlar")
+    return redirect("/giden/ssh/hazir")
+
+
+@router.get("/giden/ssh/hazir")
+def ssh_ready(ctx: Ctx = Depends(login_required)):
+    """SSH'nin işini bitirdiği, deponun göndereceği ürünler."""
+    ctx.require("giden.ssh")
+    stmt = select(SshReceipt).where(SshReceipt.status == "ACIK", SshReceipt.ready_at.is_not(None))
+    lst = Listing(ctx.request, stmt, {"tarih": SshReceipt.ready_at, "seri": SshReceipt.serial_no}, "tarih",
+                  [SshReceipt.serial_no, SshReceipt.product_name, SshReceipt.product_code], db=ctx.db)
+    can = ctx.can("giden.ssh", "olustur")
+    rows = [R([link(ssh_no(r), f"/ssh/kayit/{r.id}"), r.customer.name, r.product_name, r.serial_no, fmt_date(r.arrival_date),
+               fmt_dt(r.ready_at), r.ready_user.full_name if r.ready_user else "", rec_no("SRV", r.order_id),
+               link("Gönder", f"/giden/ssh/yeni?kayit={r.id}") if can else ""]) for r in lst.items]
+    return render(ctx, "list.html", title="SSH Ürün Gönderimi", crumb="SSH / Giden", tabs=SSH_TABS, tab_active="hazir", lst=lst, rows=rows,
+                  intro="SSH'nin işini bitirdiği ürünler. Gönderince SSH iş emri kendiliğinden kapanır.",
+                  empty="Sevke hazır ürün yok.", search_ph="Seri no, ürün",
+                  cols=[C("SSH no"), C("Müşteri"), C("Ürün"), C("Seri no", "seri"), C("Geliş tarihi"), C("Hazır olma", "tarih"),
+                        C("Hazırlayan"), C("İş emri"), C("İşlem")])
 
 
 def _ssh_form(ctx, token, values=None, error=None):
     db = ctx.db
-    open_items = db.execute(select(SshReceipt).where(SshReceipt.status == "ACIK").order_by(SshReceipt.arrival_date)).scalars().all()
+    open_items = db.execute(select(SshReceipt).where(
+        SshReceipt.status == "ACIK", SshReceipt.order_id.is_(None) | SshReceipt.ready_at.is_not(None)).order_by(SshReceipt.arrival_date)).scalars().all()
     sel = None
     kid = (values or {}).get("kayit") or ctx.request.query_params.get("kayit")
     if kid:
@@ -38,8 +67,8 @@ def _ssh_form(ctx, token, values=None, error=None):
         except ValueError:
             sel = None
     opts = [(r.id, f"{ssh_no(r)} · {r.customer.name} · {r.product_name} · SN {r.serial_no}") for r in open_items]
-    return render(ctx, "ssh_ship_form.html", title="SSH Ürün Gönderimi", tabs=tabs("/giden/ssh"), token=token,
-                  values=values or {}, opts=opts, sel=sel, ch=choices(db), today=today_local().isoformat(), error=error)
+    return render(ctx, "ssh_ship_form.html", title="SSH Ürün Gönderimi", tabs=SSH_TABS, token=token,
+                  values=values or {}, opts=opts, sel=sel, ch=choices(db), today=today_local().isoformat(), error=error, not_ready=NOT_READY)
 
 
 @router.get("/giden/ssh/yeni")
@@ -64,6 +93,8 @@ async def ssh_create(ctx: Ctx = Depends(login_required)):
             raise UserError("Gönderilecek SSH ürün kaydını seçin.")
         if r.status != "ACIK" or r.shipment is not None:
             raise UserError("Bu SSH kaydı daha önce gönderilmiş ve kapatılmış. Tamamlanmış kayıttan yeniden gönderim oluşturulamaz.")
+        if r.order_id and not r.ready_at:
+            raise UserError(NOT_READY)
         ship_date = parse_date(form.get("gonderim_tarihi"), "Gönderim tarihi")
         if ship_date < r.arrival_date:
             raise UserError("Gönderim tarihi geliş tarihinden önce olamaz.")
@@ -83,9 +114,11 @@ async def ssh_create(ctx: Ctx = Depends(login_required)):
         return _ssh_form(ctx, form.get("form_token"), dict(form), str(e))
     ctx.audit("URUN_GONDERIMI", "ssh_shipment", s.id, ssh_no(r), {"durum": "Açık"},
               {"durum": "Gönderildi", "gonderim_tarihi": ship_date, "alici": recipient, "fabrikada_gun": days})
+    closed = close_after_shipment(ctx, r)
     db.commit()
     return redirect(f"/ssh/kayit/{r.id}", ctx.request,
-                    f"SSH ürünü gönderildi, kayıt kapatıldı. Fabrikada kalma süresi: {days} gün.")
+                    f"SSH ürünü gönderildi, kayıt kapatıldı. Fabrikada kalma süresi: {days} gün."
+                    + (f" {rec_no('SRV', closed.id)} iş emri kapandı." if closed else ""))
 
 
 @router.get("/giden/ssh/kayitlar")
@@ -97,7 +130,7 @@ def ssh_records(ctx: Ctx = Depends(login_required)):
     rows = [R([link(ssh_no(s.receipt), f"/ssh/kayit/{s.receipt_id}"), s.receipt.customer.name, s.receipt.product_name,
                s.receipt.serial_no, fmt_date(s.ship_date), s.recipient, s.method, s.tracking_no or None,
                s.days_in_factory]) for s in lst.items]
-    return render(ctx, "list.html", title="SSH Ürün Gönderimi", crumb="SSH / Giden", tabs=tabs("/giden/ssh"),
+    return render(ctx, "list.html", title="SSH Ürün Gönderimi", crumb="SSH / Giden", tabs=SSH_TABS,
                   tab_active="kayit", lst=lst, rows=rows, date_filter=True, search_ph="Seri no, ürün kodu, alıcı",
                   cols=[C("SSH no"), C("Müşteri"), C("Ürün"), C("Seri no"), C("Gönderim tarihi", "tarih"), C("Gönderilen"),
                         C("Gönderim şekli"), C("Kargo takip"), C("Fabrikada (gün)", num=True)])
@@ -107,12 +140,38 @@ def ssh_records(ctx: Ctx = Depends(login_required)):
 @router.get("/giden/malzeme")
 def mat_home(ctx: Ctx = Depends(login_required)):
     ctx.require("giden.malzeme")
-    return redirect("/giden/malzeme/yeni" if ctx.can("giden.malzeme", "olustur") else "/giden/malzeme/kayitlar")
+    return redirect("/giden/malzeme/istekler")
 
 
-def _mat_form(ctx, token, values=None, items=None, error=None):
+@router.get("/giden/malzeme/istekler")
+def mat_requests(ctx: Ctx = Depends(login_required)):
+    """Onaylanmış, deponun göndereceği parça istekleri."""
+    ctx.require("giden.malzeme")
+    stmt = (select(PartRequest).join(User, PartRequest.staff_id == User.id).where(PartRequest.status.in_(OPEN)))
+    lst = Listing(ctx.request, stmt, {"tarih": PartRequest.decided_at, "gerekli": PartRequest.needed_on}, "tarih",
+                  [User.full_name, PartRequest.note], db=ctx.db)
+    can = ctx.can("giden.malzeme", "olustur")
+    rows = [R([link(rec_no("PRC", r.id), f"/ssh/istek/{r.id}"), r.staff.full_name,
+               {"lines": [f"{i.product.stock_code} – {fmt_num(i.remaining)} {i.unit}" for i in r.items if i.remaining]},
+               fmt_date(r.needed_on) if r.needed_on else "", fmt_dt(r.decided_at), r.decider.full_name if r.decider else "",
+               badge("istek", r.status), link("Gönder", f"/giden/malzeme/yeni?istek={r.id}") if can else ""]) for r in lst.items]
+    return render(ctx, "list.html", title="SSH Personeline Malzeme Gönderimi", crumb="SSH / Giden", tabs=MAT_TABS, tab_active="istek",
+                  lst=lst, rows=rows, intro="Onaylanan ve gönderilmeyi bekleyen parça istekleri.", empty="Gönderilecek parça isteği yok.",
+                  search_ph="Personel, açıklama",
+                  cols=[C("İstek no"), C("SSH personeli"), C("Gönderilecek parçalar"), C("Gerekli tarih", "gerekli"),
+                        C("Onay tarihi", "tarih"), C("Onaylayan"), C("Durum"), C("İşlem")])
+
+
+def _open_request(db, rid):
+    r = db.get(PartRequest, int(rid)) if str(rid or "").isdecimal() else None
+    if r is None or r.status not in OPEN:
+        raise UserError("Bu parça isteği gönderim beklemiyor. Listeyi yenileyip durumunu kontrol edin.")
+    return r
+
+
+def _mat_form(ctx, token, values=None, items=None, error=None, req=None):
     staff = ssh_staff(ctx.db)
-    return render(ctx, "material_form.html", title="SSH Personeline Malzeme Gönderimi", tabs=tabs("/giden/malzeme"),
+    return render(ctx, "material_form.html", title="SSH Personeline Malzeme Gönderimi", tabs=MAT_TABS, req=req,
                   token=token, values=values or {}, items=items or [{}], staff=[(u.id, u.full_name) for u in staff],
                   ch=choices(ctx.db), today=today_local().isoformat(), error=error)
 
@@ -120,7 +179,15 @@ def _mat_form(ctx, token, values=None, items=None, error=None):
 @router.get("/giden/malzeme/yeni")
 def mat_new(ctx: Ctx = Depends(login_required)):
     ctx.require("giden.malzeme", "olustur")
-    return _mat_form(ctx, ctx.new_form_token())
+    req = None
+    if ctx.request.query_params.get("istek"):
+        try:
+            req = _open_request(ctx.db, ctx.request.query_params["istek"])
+        except UserError as e:
+            return redirect("/giden/malzeme/istekler", ctx.request, str(e), "error")
+    items = [{"kod": f"{i.product.stock_code} – {i.product.name}", "miktar": fmt_num(i.remaining), "birim": i.unit}
+             for i in req.items if i.remaining] if req else None
+    return _mat_form(ctx, ctx.new_form_token(), {"personel": req.staff_id} if req else None, items, req=req)
 
 
 @router.post("/giden/malzeme/yeni")
@@ -136,6 +203,7 @@ async def mat_create(ctx: Ctx = Depends(login_required)):
         if not k.strip() and not (form.get(f"miktar_{i}") or "").strip():
             continue
         raw_items.append({"kod": k, "miktar": form.get(f"miktar_{i}"), "birim": form.get(f"birim_{i}")})
+    req = None
     try:
         ctx.claim_form_token(form.get("form_token"))
         try:
@@ -144,17 +212,23 @@ async def mat_create(ctx: Ctx = Depends(login_required)):
             staff = None
         if staff is None or not staff.is_ssh_staff or not staff.is_active:
             raise UserError("Malzemeyi alan SSH personeli seçilmelidir.")
+        if form.get("istek"):
+            req = _open_request(db, form["istek"])
+            if req.staff_id != staff.id:
+                raise UserError(f"Bu istek {req.staff.full_name} için onaylandı; malzemeyi alan personel değiştirilemez.")
+        wanted = {i.product_id: i for i in req.items} if req else {}
         ship_date = parse_date(form.get("gonderim_tarihi"), "Gönderim tarihi")
         method = check_choice(form.get("gonderim_sekli"), choices(db)["gonderim"], "Gönderim şekli")
         if not raw_items:
             raise UserError("En az bir malzeme satırı girilmelidir.")
         ms = MaterialShipment(staff_id=staff.id, ship_date=ship_date, method=method,
                               waybill_no=clean(form.get("irsaliye"), 100), note=clean(form.get("aciklama"), 4000),
-                              created_by=ctx.user.id)
+                              created_by=ctx.user.id, request_id=req.id if req else None)
         db.add(ms)
         db.flush()
         seen = set()
         lines = []
+        no_stock = []
         for n, it in enumerate(raw_items, 1):
             try:
                 p = active_product(db, it["kod"])
@@ -167,17 +241,34 @@ async def mat_create(ctx: Ctx = Depends(login_required)):
             unit = clean(it["birim"], 30)
             if unit:
                 check_choice(unit, choices(db)["birimler"], "Ölçü birimi")
+            if req:
+                w = wanted.get(p.id)
+                if w is None or unit != w.unit or qty > w.remaining:
+                    raise UserError(f"{n}. satır: {p.stock_code} için istekte onaylanan kalan miktar "
+                                    f"{fmt_num(w.remaining) + ' ' + w.unit if w else '0'}. Fazlası veya başka parça için ayrı gönderim yapın.")
+                w.shipped_qty += qty
             db.add(MaterialShipmentItem(shipment_id=ms.id, product_id=p.id, stock_code=p.stock_code,
                                         product_name=p.name, qty=qty, unit=unit))
             lines.append({"stok_kodu": p.stock_code, "miktar": qty, "birim": unit})
+            stock_qty = to_product_unit(db, p, qty, unit)  # parça personelin SSH stoğuna eklenir
+            if stock_qty is None:
+                no_stock.append(f"{p.stock_code} ({unit} → {p.unit})")
+            else:
+                move(db, ctx.user.id, "MALZEME", p, stock_qty, dst=f"P:{staff.id}", date=ship_date, note=rec_no("MLZ", ms.id))
+        if req:
+            req.status = "KISMI" if any(i.remaining for i in req.items) else "GONDERILDI"
+            flag_modified(req, "status")  # durum aynı kalsa da sürüm artsın (eş zamanlı gönderim koruması)
         db.flush()
     except UserError as e:
         db.rollback()
-        return _mat_form(ctx, form.get("form_token"), dict(form), raw_items or [{}], str(e))
+        return _mat_form(ctx, form.get("form_token"), dict(form), raw_items or [{}], str(e), req)
     ctx.audit("URUN_GONDERIMI", "material_shipment", ms.id, rec_no("MLZ", ms.id), None,
-              {"kategori": "SSH personeline malzeme", "personel": staff.full_name, "tarih": ship_date, "kalemler": lines})
+              {"kategori": "SSH personeline malzeme", "personel": staff.full_name, "tarih": ship_date, "kalemler": lines}
+              | ({"parca_istegi": rec_no("PRC", req.id)} if req else {}))
     db.commit()
-    return redirect(f"/giden/malzeme/{ms.id}", ctx.request, f"Malzeme gönderimi {rec_no('MLZ', ms.id)} kaydedildi.")
+    return redirect(f"/giden/malzeme/{ms.id}", ctx.request, f"Malzeme gönderimi {rec_no('MLZ', ms.id)} kaydedildi."
+                    + (f" Birimi çevrilemediği için SSH stoğuna eklenmeyenler: {', '.join(no_stock)}. Stok İşlemleri'nden elle girin."
+                       if no_stock else ""), "warning" if no_stock else "success")
 
 
 @router.get("/giden/malzeme/kayitlar")
@@ -191,7 +282,7 @@ def mat_records(ctx: Ctx = Depends(login_required)):
                len(m.items), {"lines": [f"{i.stock_code} – {fmt_num(i.qty)} {i.unit}".strip() for i in m.items[:5]]},
                m.method, m.waybill_no or None]) for m in lst.items]
     return render(ctx, "list.html", title="SSH Personeline Malzeme Gönderimi", crumb="SSH / Giden",
-                  tabs=tabs("/giden/malzeme"), tab_active="kayit", lst=lst, rows=rows, date_filter=True,
+                  tabs=MAT_TABS, tab_active="kayit", lst=lst, rows=rows, date_filter=True,
                   search_ph="Personel, irsaliye no",
                   cols=[C("Gönderim no"), C("Gönderim tarihi", "tarih"), C("SSH personeli"), C("Kalem sayısı", num=True),
                         C("Malzemeler"), C("Gönderim şekli"), C("İrsaliye")])

@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% macro save(t) %}{{ m.hidden(ctx) }}<input type="hidden" name="version" value="{{ o.version }}"><input type="hidden" name="sekme" value="{{ t }}">{% endmacro %}
+{% macro rows(kind, heads=("Açıklama",)) %}
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Açıklama</th><th>Ekleyen</th><th>Tarih</th><th class="no-print">İşlem</th></tr></thead><tbody>
+{% for x in lines if x.kind == kind %}<tr><td data-label="Açıklama">{{ x.text }}</td><td data-label="Ekleyen">{{ x.creator.full_name }}</td><td data-label="Tarih">{{ x.created_at|dt }}</td><td data-label="İşlem" class="no-print">{{ remove(x) }}</td></tr>
+{% else %}<tr class="empty"><td colspan="4">Kayıt yok.</td></tr>{% endfor %}</tbody></table></div>
+{% endmacro %}
+{% macro remove(x) %}{% if can_edit %}{{ m.cell({"post": "/ssh/servis/%d/satir/%d/kaldir" % (o.id, x.id), "label": "Kaldır"}) }}{% endif %}{% endmacro %}
+{% macro add(kind, label, list_id="") %}
+{% if can_edit %}<form method="post" action="/ssh/servis/{{ o.id }}/satir" class="form" style="margin:10px 0 18px">
+  {{ m.hidden(ctx, token) }}<input type="hidden" name="kind" value="{{ kind }}">
+  {{ m.field(label, "text", required=True, attrs='autocomplete="off"' ~ (' list="' ~ list_id ~ '"' if list_id else '')) }}
+  <div class="form-actions"><button class="btn">Ekle</button></div></form>{% endif %}
+{% endmacro %}
+{% macro datalist(id, items) %}<datalist id="{{ id }}">{% for i in items %}<option value="{{ i }}"></option>{% endfor %}</datalist>{% endmacro %}
+{% block content %}
+<div class="page-head"><div><div class="crumb"><a href="/ssh/servis">Servis Listesi</a></div>
+<h1>{{ no }} · {{ o.machine.model }}</h1><div class="muted">{{ o.customer.name }}{{ " – " ~ o.location.name if o.location }} · Seri no: {{ o.machine.serial_no }}</div></div>
+<div class="actions"><a class="btn" href="/ssh/servis/{{ o.id }}/form">Servis formu</a>{{ m.cell(status) }}{% if o.closed_at %}<span class="badge b-gray">Kapalı</span>{% endif %}
+{% if in_factory and not o.closed_at %}<span class="badge b-{{ 'green' if all_ready else 'yellow' }}">{{ 'Sevke hazır' if all_ready else 'Ürün fabrikada' }}</span>
+{% if ctx.can('srv.servis', 'duzenle') %}<form method="post" class="inline" action="/ssh/servis/{{ o.id }}/hazir">{{ m.hidden(ctx) }}<input type="hidden" name="version" value="{{ o.version }}">{% if all_ready %}<input type="hidden" name="geri" value="1"><button class="btn">Sevkten geri çek</button>{% else %}<button class="btn btn-primary">İşi bitir, sevke hazır yap</button>{% endif %}</form>{% endif %}
+{% elif ctx.can('srv.servis', 'onayla') %}
+<form method="post" class="inline" action="/ssh/servis/{{ o.id }}/{{ 'ac' if o.closed_at else 'kapat' }}">{{ m.hidden(ctx) }}<input type="hidden" name="version" value="{{ o.version }}"><button class="btn {{ '' if o.closed_at else 'btn-primary' }}">{{ 'Yeniden aç' if o.closed_at else 'İş emrini kapat' }}</button></form>{% endif %}</div></div>
+{% if o.receipts %}<p class="muted">Depo kabulü: {% for r in o.receipts %}<a href="/ssh/kayit/{{ r.id }}">{{ rec_no("SSH", r.id) }}</a> ({{ r.arrival_date|d }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+{{ m.tabs(tabs, tab) }}
+{% set ro = '' if can_edit else 'disabled' %}
+
+{% if tab == 'detay' %}
+<div class="panel">{{ m.dl(([("Aktarılan servis no", o.ext_no)] if o.ext_no else []) + [("Kayıt tarihi", o.created_at|dt), ("Oluşturan", o.creator.full_name), ("Personel", o.staff.full_name if o.staff else None),
+  ("Randevu", fmt_local(o.appt_start) if o.appt_start else None), ("Bitiş tarihi", o.closed_at|dt if o.closed_at else None),
+  ("Kapatan", o.closer.full_name if o.closer else None), ("Garanti bitiş", o.machine.warranty_end|d if o.machine.warranty_end else None),
+  ("Ücretli toplam", total or None), ("Bu ürünün diğer servis kayıtları", link(other ~ " kayıt", "/ssh/servis?gorunum=tumu&q=" ~ (o.machine.serial_no|urlencode)) if other else None)]) }}</div>
+<form method="post" action="/ssh/servis/{{ o.id }}/kaydet" class="panel form">{{ save('detay') }}
+  <div class="grid grid-2">
+  {{ m.select("Servis durumu", "status_id", ref.servis_durumu, o.status_id, required=True, attrs=ro) }}
+  {{ m.select("Servis türü", "type_id", ref.servis_turu, o.type_id, required=True, attrs=ro) }}
+  {{ m.select("İstek nasıl geldi", "request_id", ref.istek_sekli, o.request_id or '', attrs=ro) }}
+  {{ m.select("Öncelik", "priority_id", ref.oncelik, o.priority_id or '', attrs=ro) }}</div>
+  {{ m.field("Yapılanlar", "done_text", o.done_text, type="textarea", attrs=ro) }}
+  {% if done and can_edit %}<p class="muted">Hazır yapılanlar: {% for d in done %}<button type="button" class="btn btn-sm" data-add-done="{{ d }}">{{ d }}</button> {% endfor %}</p>{% endif %}
+  {{ m.field("Özel açıklama", "note", o.note, type="textarea", attrs=ro) }}
+  {% if can_edit %}<div class="form-actions"><button class="btn btn-primary">Kaydet</button></div>{% endif %}
+</form>
+
+{% elif tab == 'ariza' %}
+<form method="post" action="/ssh/servis/{{ o.id }}/kaydet" class="panel form">{{ save('ariza') }}
+  {{ m.field("Arıza açıklaması", "complaint", o.complaint, type="textarea", required=True, attrs=ro) }}
+  {% if can_edit %}<div class="form-actions"><button class="btn btn-primary">Kaydet</button></div>{% endif %}</form>
+{{ datalist('ariza-listesi', faults) }}
+<h2>Bildirilen arıza</h2>{{ rows('BILDIRILEN') }}{{ add('BILDIRILEN', 'Arıza', 'ariza-listesi') }}
+<h2>Tespit edilen arıza</h2>{{ rows('TESPIT') }}{{ add('TESPIT', 'Arıza', 'ariza-listesi') }}
+
+{% elif tab == 'randevu' %}
+<form method="post" action="/ssh/servis/{{ o.id }}/kaydet" class="panel form">{{ save('randevu') }}
+  <div class="grid grid-2">
+  {{ m.field("Randevu başlangıcı", "appt_start", o.appt_start.strftime('%Y-%m-%dT%H:%M') if o.appt_start else '', type="datetime-local", attrs=ro) }}
+  {{ m.field("Randevu bitişi", "appt_end", o.appt_end.strftime('%Y-%m-%dT%H:%M') if o.appt_end else '', type="datetime-local", attrs=ro) }}
+  {{ m.select("Servis (bölge)", "region_id", ref.region, o.region_id or '', attrs=ro) }}
+  {{ m.select("Personel", "staff_id", ref.staff, o.staff_id or '', attrs=ro, help="Kullanıcı ve Yetki Yönetimi'nde \"SSH personeli\" olarak işaretli kullanıcılar.") }}</div>
+  {% if can_edit %}<div class="form-actions"><button class="btn btn-primary">Kaydet</button></div>{% endif %}</form>
+
+{% elif tab == 'maliyet' %}
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Açıklama</th><th>Stok kodu</th><th>İşçilik / Parça</th><th>Servis tipi</th><th class="num">Birim fiyat</th><th class="num">Miktar</th><th class="num">İskonto %</th><th class="num">Tutar</th><th class="no-print">İşlem</th></tr></thead><tbody>
+{% for x in lines if x.kind in COST %}<tr><td data-label="Açıklama">{{ x.text }}</td><td data-label="Stok kodu">{{ x.stock_code or '—' }}{% if x.source_key %}<br><small class="muted">{{ place_names.get(x.source_key, '') }}</small>{% endif %}</td><td data-label="Tür">{{ COST[x.kind] }}</td><td data-label="Servis tipi">{{ x.charge }}</td><td data-label="Birim fiyat" class="num">{{ x.price|money }}</td><td data-label="Miktar" class="num">{{ x.qty|num }}</td><td data-label="İskonto %" class="num">{{ x.discount|num }}</td><td data-label="Tutar" class="num">{{ x.amount|money(x.currency) }}</td><td data-label="İşlem" class="no-print">{{ remove(x) }}</td></tr>
+{% else %}<tr class="empty"><td colspan="9">Maliyet kalemi yok.</td></tr>{% endfor %}</tbody></table></div>
+<p><b>Ücretli toplam:</b> {{ total or '—' }}</p>
+{% if part_requests or (can_edit and ctx.can('srv.istek', 'olustur')) %}<p><b>Parça istekleri:</b>
+{% for r in part_requests %}{% if ctx.can('srv.istek') %}<a href="/ssh/istek/{{ r.id }}">{{ rec_no("PRC", r.id) }}</a>{% else %}{{ rec_no("PRC", r.id) }}{% endif %} {{ m.cell(badge("istek", r.status)) }} {% else %}yok {% endfor %}
+{% if can_edit and ctx.can('srv.istek', 'olustur') %}<a class="btn btn-sm no-print" href="/ssh/istek/yeni?is_emri={{ o.id }}">Depodan parça iste</a>{% endif %}</p>{% endif %}
+{% if can_edit %}<form method="post" action="/ssh/servis/{{ o.id }}/satir" class="panel form">{{ m.hidden(ctx, token) }}
+  <h2 style="margin-top:0">Maliyet kalemi ekle</h2>
+  {{ datalist('urun-listesi', []) }}{{ datalist('kalem-listesi', labors + vehicles + outside) }}
+  <div class="grid grid-3">
+  {{ m.select("Tür", "kind", COST.items()|list, "PARCA", required=True, blank="") }}
+  {{ m.field("Stok kodu (parça)", "stock_code", attrs='list="urun-listesi" data-product-search autocomplete="off"') }}
+  {{ m.field("Açıklama", "text", attrs='list="kalem-listesi" autocomplete="off"', help="Stok kodu seçilirse boş bırakılabilir.") }}
+  {{ m.field("Miktar / saat / km", "qty", "1", required=True, attrs='inputmode="decimal"') }}
+  {{ m.field("Birim fiyat", "price", attrs='inputmode="decimal"', help="Parçada boş bırakılırsa ürün listesindeki satış fiyatı alınır.") }}
+  {{ m.field("İskonto %", "discount", attrs='inputmode="decimal"') }}
+  {{ m.select("Parça nereden kullanıldı", "source", places + [("yok", "Stoktan düşme")], "P:%d" % o.staff_id if o.staff_id else '', help="Stok kodu seçilen parçalarda SSH stoğundan düşülür.") }}
+  {{ m.select("Para birimi", "currency", currencies, currencies[0], required=True, blank="") }}
+  {{ m.select("Servis tipi", "charge", CHARGE, "Ücretli", required=True, blank="", help="Garanti kalemleri ücretli toplama eklenmez.") }}</div>
+  <div class="form-actions"><button class="btn btn-primary">Ekle</button></div></form>{% endif %}
+
+{% elif tab == 'kontrol' %}
+{% if checklist %}<form method="post" action="/ssh/servis/{{ o.id }}/kontrol" class="panel form">{{ m.hidden(ctx, token) }}
+{% for q, a in checklist %}{% if loop.first or checklist[loop.index0 - 1][0].list_name != q.list_name %}<h2{% if loop.first %} style="margin-top:0"{% endif %}>{{ q.list_name }}</h2>{% endif %}
+<div style="{{ 'margin-left:24px' if q.parent_id }}">
+{% set hint = (a.user.full_name ~ ' cevapladı') if a and a.answer else '' %}
+{% if q.answer_type == 'Evet / Hayır' %}{{ m.select(q.name, "cevap_%d" % q.id, ["Evet", "Hayır"], a.answer if a else '', attrs=ro, blank="Cevaplanmadı", help=hint) }}
+{% else %}{{ m.field(q.name, "cevap_%d" % q.id, a.answer if a else '', attrs=ro ~ (' inputmode="decimal"' if q.answer_type == 'Sayı' else ''), help=hint) }}{% endif %}
+{% if a and a.file_id %}<p><a href="/dosya/{{ a.file_id }}" target="_blank" rel="noopener">Fotoğrafı aç</a></p>{% endif %}
+{% if q.photo and can_edit %}{{ m.photo_upload("foto_%d" % q.id, "servis_dosya", "Fotoğraf") }}{% endif %}</div>{% endfor %}
+{% if can_edit %}<div class="form-actions"><button class="btn btn-primary">Kontrol listesini kaydet</button></div>{% endif %}</form>
+{% else %}<p class="muted">Bu ürün kategorisi için kontrol sorusu yok. Sorular Servis Tanımları, Kontrol Listesi sayfasından eklenir.</p>{% endif %}
+
+{% elif tab == 'dosya' %}
+{% if product_docs %}<div class="panel"><b>Bu ürün için dokümanlar</b><ul>{% for d in product_docs %}<li><a href="/dosya/{{ d.file_id }}" target="_blank" rel="noopener">{{ d.name }}</a> <span class="muted">{{ d.file.original_name }}</span></li>{% endfor %}</ul></div>{% endif %}
+{% if accept_files %}<div class="panel">{{ m.photo_gallery(accept_files, "Depo kabulünde çekilen fotoğraflar") }}</div>{% endif %}
+<div class="panel">{% if files %}<ul class="photo-list">{% for f in files %}<li><a href="/dosya/{{ f.id }}" target="_blank" rel="noopener" title="{{ f.note or f.original_name }}">{% if f.mime.startswith('image/') %}<img src="/dosya/{{ f.id }}" alt="{{ f.note or f.original_name }}" loading="lazy">{% else %}<span class="file-icon">{{ '🎬' if f.mime.startswith('video/') else '📄' }}</span>{% endif %}</a>{% if f.note %}<span class="photo-note">{{ f.note }}</span>{% endif %}</li>{% endfor %}</ul>{% else %}<p class="muted">Dosya yok.</p>{% endif %}</div>
+{% if not o.closed_at and ctx.can('srv.servis', 'belge') %}<form method="post" action="/ssh/servis/{{ o.id }}/dosya" class="panel form">{{ m.hidden(ctx, token) }}
+  {{ m.photo_multi("servis_dosya", "servis_dosya", "Fotoğraf, video veya PDF", 0, accept="image/*,video/mp4,video/quicktime,application/pdf") }}
+  {{ m.field("Açıklama", "dosya_aciklama", help="Eklenen dosyaların hepsine yazılır (ör. sıvı teması, onarım sonrası).") }}
+  <div class="form-actions"><button class="btn btn-primary">Dosyaları ekle</button></div></form>{% endif %}
+
+{% elif tab == 'aksesuar' %}
+{{ datalist('aksesuar-listesi', accessories) }}{{ rows('AKSESUAR') }}{{ add('AKSESUAR', 'Aksesuar', 'aksesuar-listesi') }}
+
+{% elif tab == 'cagri' %}
+<p class="muted">Müşteriyle yapılan görüşmeler ve verilen cevaplar.</p>{{ rows('CAGRI') }}{{ add('CAGRI', 'Görüşme notu / cevap') }}
+
+{% else %}
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Önce</th><th>Sonra</th></tr></thead><tbody>
+{% for a in logs %}<tr><td data-label="Tarih">{{ a.created_at|dt }}</td><td data-label="Kullanıcı">{{ a.username }}</td><td data-label="İşlem türü">{{ audit_label(a.action_type) }}</td><td data-label="Önce">{{ audit_text(a.before_json) }}</td><td data-label="Sonra">{{ audit_text(a.after_json) }}</td></tr>{% endfor %}</tbody></table></div>
+{% if history %}<h2>Fieldco durum geçmişi</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Tarih</th><th>Durum</th><th>Kullanıcı</th></tr></thead><tbody>
+{% for h in history %}<tr><td data-label="Tarih">{{ h.at|dt }}</td><td data-label="Durum">{{ h.status }}</td><td data-label="Kullanıcı">{{ h.user_name or "—" }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+document.querySelectorAll("[data-add-done]").forEach(b => b.addEventListener("click", () => {
+  const t = document.querySelector("[name=done_text]"); t.value = (t.value.trim() ? t.value.trim() + "\n" : "") + b.dataset.addDone; t.focus();
+}));
+const code = document.querySelector("[name=stock_code]");
+if (code) code.addEventListener("change", async () => {
+  const k = code.value.split(" – ")[0].trim(), price = document.querySelector("[name=price]");
+  if (!k) return;
+  const res = await fetch("/api/urunler?q=" + encodeURIComponent(k), { headers: { Accept: "application/json" } });
+  const p = res.ok && (await res.json()).find(x => x.kod === k);
+  if (p && p.fiyat) { price.value = p.fiyat; document.querySelector("[name=currency]").value = p.doviz; }
+});
+</script>{% endblock %}

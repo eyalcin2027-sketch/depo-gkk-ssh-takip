@@ -1,0 +1,15 @@
+  <fieldset><legend>Malzemeler <b class="star">*</b></legend>
+    <div id="rows">
+    {% for it in items %}
+      <div class="item-row">
+        {{ m.field("Stok kodu / ürün adı", "kod_" ~ loop.index0, it.get('kod', ''), required=loop.first, attrs='list="urun-listesi" data-product-search autocomplete="off"') }}
+        {{ m.field(qty_label or "Gönderilen miktar", "miktar_" ~ loop.index0, it.get('miktar', ''), required=loop.first, attrs='inputmode="decimal"') }}
+        {{ m.select("Birim", "birim_" ~ loop.index0, ch.birimler, it.get('birim', 'Adet')) }}
+        <button type="button" class="btn btn-ghost" data-remove-row aria-label="Satırı sil">✕</button>
+      </div>
+    {% endfor %}
+    </div>
+    <datalist id="urun-listesi"></datalist>
+    <button type="button" class="btn" id="add-row">+ Malzeme satırı ekle</button>
+    <small class="help">Stok kodunu yazmaya başlayın ve listeden seçin; ürün adı otomatik eşleşir. Pasif ürünler seçilemez.</small>
+  </fieldset>

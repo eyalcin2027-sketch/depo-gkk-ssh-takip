@@ -98,6 +98,11 @@
     f.addEventListener("submit", e => {
       if (f.dataset.sending === "1") { e.preventDefault(); return; }
       f.dataset.sending = "1";
+      if (e.submitter && e.submitter.name) {  // pasifleştirilen butonun değeri gönderilmediği için gizli alanla taşınır
+        const h = document.createElement("input");
+        h.type = "hidden"; h.name = e.submitter.name; h.value = e.submitter.value;
+        f.appendChild(h);
+      }
       f.querySelectorAll("button[type=submit], button:not([type])").forEach(b => {
         b.disabled = true;
         if (b.dataset.busy !== "no") b.dataset.label = b.textContent, b.textContent = "Kaydediliyor...";
@@ -368,4 +373,61 @@ document.querySelectorAll("[data-product-search]").forEach(window.bindProductSea
       try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) {}
     }, 0));
   });
+
+  // Sayfa değişince menü kaldığı yerde durur; seçili sekme görünmüyorsa görünene kadar kaydırılır
+  const side = document.getElementById("sidebar"), POS = "menu-konum";
+  if (!side) return;
+  try { side.scrollTop = Number(sessionStorage.getItem(POS)) || 0; } catch (e) {}
+  const act = side.querySelector("a.active");
+  if (act) {
+    // Tıklanan bağlantı ekranda aynı yükseklikte kalır (üstündeki bir bölüm kapanmış olsa bile)
+    try {
+      const [url, top] = JSON.parse(sessionStorage.getItem("menu-tik") || "[]");
+      if (url === act.getAttribute("href")) {
+        const gap = () => act.getBoundingClientRect().top - top;
+        side.scrollTop += gap();
+        if (gap() > 1) { side.firstElementChild.style.paddingBottom = Math.ceil(gap()) + "px"; side.scrollTop += gap(); }  // menü kısaldıysa
+      }
+      sessionStorage.removeItem("menu-tik");
+    } catch (e) {}
+    const a = act.getBoundingClientRect(), b = side.getBoundingClientRect();
+    if (a.top < b.top) side.scrollTop -= b.top - a.top + 8;
+    else if (a.bottom > b.bottom) side.scrollTop += a.bottom - b.bottom + 8;
+  }
+  side.addEventListener("click", e => {
+    const a = e.target.closest("a");
+    if (a) try { sessionStorage.setItem("menu-tik", JSON.stringify([a.getAttribute("href"), a.getBoundingClientRect().top])); } catch (e) {}
+  });
+  window.addEventListener("pagehide", () => {
+    try { sessionStorage.setItem(POS, side.scrollTop); } catch (e) {}
+  });
+})();
+
+// Excel yüklemesinde dosyada olmayan ürünler için toplu seçim (yalnızca yöneticinin sayfasında bulunur)
+(function () {
+  const box = document.querySelector("[data-bulk]"), confirmBox = document.querySelector("[data-bulk-confirm]");
+  if (!box || !confirmBox) return;
+  const form = box.closest("form"), used = box.querySelector("[name=toplu]"), ok = confirmBox.querySelector("[name=onay_adet]");
+  const radios = [...form.querySelectorAll('input[type=radio][name^="eksik_"]')], nf = n => n.toLocaleString("tr-TR");
+  const refresh = () => {
+    const passive = radios.filter(r => r.checked && r.value === "pasif").length;
+    const show = used.checked && passive > 0 && !radios.some(r => r.checked && r.value === "hata");
+    if (!show || ok.value !== String(passive)) ok.checked = false;  // sayı değiştiyse yeniden onaylanır
+    ok.value = passive;
+    confirmBox.hidden = !show;
+    ok.required = show;
+    const left = Number(confirmBox.dataset.active) - passive + Number(confirmBox.dataset.new);
+    confirmBox.querySelector("[data-bulk-text]").textContent =
+      `Kaydederseniz ${nf(passive)} ürün pasife alınacak. Şu an ${nf(Number(confirmBox.dataset.active))} aktif ürün var, geriye ${nf(left)} aktif ürün kalacak.`;
+    confirmBox.querySelector("[data-bulk-label]").textContent = `${nf(passive)} ürünün pasife alınmasını onaylıyorum.`;
+  };
+  box.querySelectorAll("[data-bulk-set]").forEach(b => b.addEventListener("click", () => {
+    radios.forEach(r => { r.checked = r.value === b.dataset.bulkSet; });
+    used.checked = !!b.dataset.bulkSet;
+    ok.checked = false;
+    refresh();
+  }));
+  form.addEventListener("change", e => { if (e.target.type === "radio") refresh(); });
+  document.addEventListener("DOMContentLoaded", refresh);  // hata sonrası geri yüklenen seçimler
+  window.addEventListener("pageshow", refresh);
 })();

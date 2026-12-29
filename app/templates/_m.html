@@ -9,6 +9,7 @@
       <button class="btn btn-sm {{ v.cls or '' }}" type="submit">{{ v.label }}</button></form>
     {%- elif v.many is defined -%}{% for x in v.many %}{{ cell(x) }} {% endfor %}
     {%- elif v.lines is defined -%}{% for l in v.lines %}<div>{{ l }}</div>{% endfor %}
+    {%- elif v.clip is defined -%}{% if v.text %}<div class="clip" title="{{ v.text }}">{{ v.text }}</div>{% else %}<span class="muted">—</span>{% endif %}
     {%- else -%}{{ v.text }}{%- endif -%}
   {%- elif v is none or v == "" -%}<span class="muted">—</span>
   {%- else -%}{{ v }}{%- endif -%}
@@ -86,6 +87,8 @@
   {% if help %}<small class="help">{{ help }}</small>{% endif %}
 </label>
 {%- endmacro %}
+
+{% macro iller() %}<datalist id="iller">{% for x in ILLER %}<option value="{{ x }}"></option>{% endfor %}</datalist>{% endmacro %}
 
 {% macro select(label, name, options, value="", required=False, help="", attrs="", blank="Seçiniz") -%}
 <label class="field{{ ' req' if required }}">

@@ -1,11 +1,11 @@
 """Rapor sorguları. Farklı birimler ve para birimleri ayrı ayrı toplanır."""
 from collections import OrderedDict
-from datetime import date
 
 from sqlalchemy import select
 
 from ..models import (ExcelUpload, Inspection, MaterialShipment, MaterialShipmentItem, PurchaseDelivery,
                       PurchaseLine, ReturnReceipt, ScrapShipment, SshReceipt, SshShipment, WasteShipment)
+from ..models_servis import COST_KINDS, ExchangeRate, ServiceLine, ServiceOrder
 from ..utils import D, fmt_num, local_day_bounds_utc, rec_no, to_local, today_local
 
 INSP = {"BEKLIYOR": "Kontrol bekliyor", "KABUL": "Kabul", "KISMI": "Kısmi kabul", "RET": "Ret"}
@@ -198,6 +198,84 @@ def r_ssh_malzeme(db, s, e):
     cols = ["Gönderim no", "Gönderim tarihi", "SSH personeli", "Stok kodu", "Ürün adı", "Miktar", "Birim", "Gönderim şekli",
             "İrsaliye", "Açıklama"]
     return cols, rows, sum_by(rows, [3, 6], 5, "Toplam")
+
+
+# ------------------------------------------------------------------ SSH teknik servis
+def _try_converter(db):
+    """(tutar, para birimi, tarih) → TRY; o tarihte veya öncesinde kur yoksa None."""
+    rates = {}
+    for r in db.execute(select(ExchangeRate).where(ExchangeRate.is_active.is_(True)).order_by(ExchangeRate.rate_date.desc())).scalars():
+        rates.setdefault(r.currency, []).append((r.rate_date, r.rate))
+
+    def conv(amount, currency, day):
+        if amount is None or currency == "TRY":
+            return amount
+        rate = next((v for d, v in rates.get(currency, []) if d <= day), None)
+        return (D(amount) * D(rate)).quantize(D("0.01")) if rate else None
+    return conv
+
+
+def _charged(o):
+    """İş emrinin ücretli toplamı, para birimine göre."""
+    acc = OrderedDict()
+    for x in o.lines:
+        if x.is_active and x.amount is not None and x.charge == "Ücretli":
+            acc[x.currency] = acc.get(x.currency, D(0)) + x.amount
+    return " + ".join(f"{fmt_num(v)} {c}" for c, v in acc.items())
+
+
+def r_servis_is_emri(db, s, e):
+    rows = []
+    for o in db.execute(_between_dt(select(ServiceOrder), ServiceOrder.created_at, s, e).order_by(ServiceOrder.id)).scalars():
+        opened, closed = _ldate(o.created_at), _ldate(o.closed_at)
+        rows.append([rec_no("SRV", o.id), "Kapalı" if closed else "Açık", opened, closed, ((closed or today_local()) - opened).days,
+                     o.status.name, o.type.name, o.customer.name, o.machine.model, o.machine.serial_no,
+                     o.machine.device.name if o.machine.device else "", o.staff.full_name if o.staff else "",
+                     o.region.name if o.region else "", o.complaint, o.done_text, _charged(o)])
+    cols = ["İş emri no", "Açık / kapalı", "Açılış tarihi", "Kapanış tarihi", "Süre (gün)", "Servis durumu", "Servis türü", "Müşteri",
+            "Model", "Seri no", "Ürün kategori", "Personel", "Servis (bölge)", "Arıza", "Yapılanlar", "Ücretli toplam"]
+    done = [r[4] for r in rows if r[3]]
+    totals = [("Açık iş emri", str(len(rows) - len(done))), ("Kapalı iş emri", str(len(done)))]
+    if done:
+        totals.append(("Kapananlarda ortalama süre (gün)", fmt_num(D(sum(done)) / len(done), digits=1)))
+    return cols, rows, totals
+
+
+def r_servis_personel(db, s, e):
+    """Seçilen aralıkta açılan/kapanan işler; "açık iş" bugünkü durumdur."""
+    people = {}
+
+    def row(u):
+        return people.setdefault(u.id if u else 0, [u.full_name if u else "Atanmamış", 0, 0, 0])
+    for o in db.execute(_between_dt(select(ServiceOrder), ServiceOrder.created_at, s, e)).scalars():
+        row(o.staff)[1] += 1
+    for o in db.execute(_between_dt(select(ServiceOrder).where(ServiceOrder.closed_at.is_not(None)), ServiceOrder.closed_at, s, e)).scalars():
+        row(o.staff)[2] += 1
+    for o in db.execute(select(ServiceOrder).where(ServiceOrder.closed_at.is_(None))).scalars():
+        row(o.staff)[3] += 1
+    rows = sorted(people.values(), key=lambda r: r[0].casefold())
+    return ["Personel", "Açılan iş", "Kapanan iş", "Açık iş (şu an)"], rows, []
+
+
+def r_servis_maliyet(db, s, e):
+    conv = _try_converter(db)
+    stmt = select(ServiceLine).where(ServiceLine.is_active.is_(True), ServiceLine.kind.in_(COST_KINDS))
+    orders = {}
+    rows = []
+    for x in db.execute(_between_dt(stmt, ServiceLine.created_at, s, e).order_by(ServiceLine.id)).scalars():
+        o = orders.get(x.order_id) or orders.setdefault(x.order_id, db.get(ServiceOrder, x.order_id))
+        day = _ldate(x.created_at)
+        rows.append([day, rec_no("SRV", o.id), o.customer.name, o.machine.serial_no, COST_KINDS[x.kind], x.stock_code, x.text, x.charge,
+                     x.qty, x.price, x.discount, x.amount, x.currency, conv(x.amount, x.currency, day)])
+    cols = ["Tarih", "İş emri no", "Müşteri", "Seri no", "Tür", "Stok kodu", "Açıklama", "Servis tipi", "Miktar", "Birim fiyat",
+            "İskonto %", "Tutar", "Para birimi", "TRY karşılığı"]
+    return cols, rows, sum_by(rows, [7, 4, 12], 11, "Toplam") + _try_total(rows, 13)
+
+
+def _try_total(rows, i):
+    missing = sum(1 for r in rows if r[i] is None)
+    note = f" (kuru girilmemiş {missing} satır hariç)" if missing else ""
+    return [("TRY karşılığı toplamı" + note, fmt_num(sum((r[i] for r in rows if r[i] is not None), D(0))))] if rows else []
 
 
 def _waste_rows(db, s, e, hazardous=None):

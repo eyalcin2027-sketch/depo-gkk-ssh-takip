@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 
 from . import config
 from .permissions import ACTIONS
-from .utils import fmt_date, fmt_dt, fmt_money, fmt_num, rec_no
+from .utils import ILLER, fmt_date, fmt_dt, fmt_money, fmt_num, rec_no
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 env = templates.env
@@ -17,6 +17,7 @@ env.filters["money"] = fmt_money
 env.filters["d"] = fmt_date
 env.filters["dt"] = fmt_dt
 env.globals["rec_no"] = rec_no
+env.globals["ILLER"] = ILLER
 env.globals["ACTIONS"] = ACTIONS
 
 
@@ -42,6 +43,9 @@ STATUS = {
     "line": {"ACIK": ("Açık", "yellow"), "GECIKMIS": ("Gecikmiş", "red"),
              "TESLIM_TAMAM": ("Teslim tamamlandı", "green"), "KAPATILDI": ("Kapatıldı", "gray")},
     "stock": {False: ("Stoğa alınmayı bekliyor", "yellow"), True: ("Stoğa alındı", "green")},
+    "istek": {"BEKLIYOR": ("Onay bekliyor", "yellow"), "ONAYLANDI": ("Onaylandı, gönderilecek", "blue"),
+              "KISMI": ("Kısmen gönderildi", "blue"), "GONDERILDI": ("Gönderildi", "green"), "RET": ("Reddedildi", "red"),
+              "IPTAL": ("İptal edildi", "gray"), "KAPATILDI": ("Kalanı gönderilmeden kapatıldı", "gray")},
     "ssh": {"FABRIKADA": ("Fabrikada", "yellow"), "PERSONELDE": ("SSH personelinde", "blue"),
             "GONDERILDI": ("Gönderildi", "gray")},
     "upload": {"INCELEMEDE": ("Karar bekliyor", "yellow"), "HATALI": ("Hatalı – uygulanmadı", "red"),
@@ -213,15 +217,17 @@ def R(cells, cls=""):
     return {"cells": cells, "cls": cls}
 
 
-def date_range(request, stmt, col):
-    """?bas=YYYY-MM-DD&bit=YYYY-MM-DD filtresi (tarih sütununa göre)."""
-    from .utils import parse_date, UserError
+def date_range(request, stmt, col, utc=False):
+    """?bas=YYYY-MM-DD&bit=YYYY-MM-DD filtresi (tarih sütununa göre; utc=True: UTC kayıt zamanı sütunu)."""
+    from .utils import local_day_bounds_utc, parse_date, UserError
     q = request.query_params
     try:
         if q.get("bas"):
-            stmt = stmt.where(col >= parse_date(q.get("bas")))
+            day = parse_date(q.get("bas"))
+            stmt = stmt.where(col >= (local_day_bounds_utc(day)[0] if utc else day))
         if q.get("bit"):
-            stmt = stmt.where(col <= parse_date(q.get("bit")))
+            day = parse_date(q.get("bit"))
+            stmt = stmt.where(col < local_day_bounds_utc(day)[1] if utc else col <= day)
     except UserError:
         pass
     return stmt

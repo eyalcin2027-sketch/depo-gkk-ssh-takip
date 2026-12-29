@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">{% if kind %}<a href="{{ back }}">{{ kinds[kind].title }}</a>{% else %}SSH – Servis Tanımları{% endif %}</div><h1>{{ title }}</h1>
+<div class="muted">{% if not kind %}Fieldco'dan Excel olarak indirdiğiniz listeyi yükleyin. {% endif %}Önce kontrol sonucu gösterilir, siz onaylamadan kayıt yapılmaz.</div></div>
+{% if kind %}<div class="actions"><a class="btn" href="/ssh/aktar/{{ kind }}/sablon.xlsx">Boş şablonu indir</a></div>{% endif %}</div>
+{% if can_upload %}<form method="post" action="/ssh/aktar" enctype="multipart/form-data" class="panel form">{{ m.hidden(ctx) }}
+  <div class="grid grid-2">{% if kind %}<input type="hidden" name="tur" value="{{ kind }}"><input type="hidden" name="tek" value="1">
+  {% else %}{% set opts = [] %}{% for k, c in kinds.items() %}{% set _ = opts.append((k, c.title)) %}{% endfor %}{{ m.select("Liste", "tur", opts, required=True) }}{% endif %}
+  <label class="field req"><span class="lbl">Dosya <b class="star">*</b></span><input type="file" name="dosya" accept=".xlsx,.xlsm,.csv" required><small class="help">.xlsx veya .csv. Eski .xls dosyasını Excel'de .xlsx olarak kaydedin.</small></label></div>
+  <div class="form-actions"><button class="btn btn-primary">Yükle ve sütunları eşleştir</button></div></form>{% endif %}
+{% if kind %}{% if kinds[kind].help %}<div class="alert a-info">{{ kinds[kind].help }}</div>{% endif %}
+<h2>Dosyada olabilecek sütunlar</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Sütun</th><th>Zorunlu</th><th>Açıklama</th></tr></thead><tbody>
+{% for f in kinds[kind].fields %}<tr><td data-label="Sütun">{{ f.label }}</td><td data-label="Zorunlu">{{ "Evet" if f.req else "Hayır" }}</td><td data-label="Açıklama">{{ f.help or {"date": "Tarih", "num": "Sayı"}.get(f.kind, "") }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="muted">Şablonu kullanmak zorunda değilsiniz; sütun adları farklıysa sonraki adımda elle eşleştirirsiniz.</p>
+{% else %}<h2>Önerilen sıra</h2>
+<div class="table-wrap"><table class="tbl"><thead><tr><th>Sıra</th><th>Liste</th><th>Fieldco'daki yeri</th></tr></thead><tbody>
+{% for c in kinds.values() %}<tr><td data-label="Sıra">{{ loop.index }}</td><td data-label="Liste">{{ c.title }}</td><td data-label="Fieldco'daki yeri">{{ c.source }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<p class="muted">Aynı liste yeniden yüklenebilir: kayıtlı olanlar tekrar eklenmez.</p>
+{% if past %}<h2>Aktarılan dosyalar</h2><ul>{% for f in past %}<li><a href="/dosya/{{ f.id }}">{{ f.original_name }}</a></li>{% endfor %}</ul>{% endif %}
+{% endblock %}

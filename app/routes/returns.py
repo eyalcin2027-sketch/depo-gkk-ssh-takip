@@ -32,14 +32,17 @@ def active_product(db, code):
 
 @router.get("/api/urunler")
 def product_search(ctx: Ctx = Depends(login_required)):
-    ctx.require_any([("gelen.iade", "olustur"), ("giden.malzeme", "olustur")])
+    ctx.require_any([("gelen.iade", "olustur"), ("giden.malzeme", "olustur"), ("srv.servis", "duzenle"), ("srv.stok", "olustur"),
+                     ("srv.istek", "olustur")])
     q = (ctx.request.query_params.get("q") or "").strip()
     stmt = select(Product).where(Product.is_active.is_(True))
     if q:
         stmt = stmt.where(or_(Product.stock_code.ilike(f"%{q}%"), Product.name.ilike(f"%{q}%")))
     items = ctx.db.execute(stmt.order_by(Product.stock_code).limit(30)).scalars().all()
     ctx.db.rollback()
-    return [{"kod": p.stock_code, "ad": p.name} for p in items]
+    prices = ctx.can("srv.servis", "duzenle")
+    return [{"kod": p.stock_code, "ad": p.name}
+            | ({"fiyat": fmt_num(p.sell_price), "doviz": p.currency} if prices and p.sell_price is not None else {}) for p in items]
 
 
 @router.get("/gelen/iade")

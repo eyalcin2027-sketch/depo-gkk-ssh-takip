@@ -12,6 +12,7 @@ from .utils import UserError
 
 IMAGE_EXT = {"jpg", "jpeg", "png", "webp", "heic", "heif"}
 PHOTO_DOC_EXT = IMAGE_EXT | {"pdf"}
+VIDEO_EXT = {"mp4", "mov", "3gp"}
 
 PURPOSES = {
     # amaç: (izinli uzantılar, açıklama)
@@ -24,6 +25,12 @@ PURPOSES = {
     "atik_belge": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "hurda_belge": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
     "gkk_foto": (PHOTO_DOC_EXT, "Fotoğraf veya PDF"),
+    "servis_dosya": (PHOTO_DOC_EXT | VIDEO_EXT, "Fotoğraf, video veya PDF"),
+    "personel_imza": (IMAGE_EXT, "İmza fotoğrafı"),
+    "servis_dokuman": (PHOTO_DOC_EXT | {"docx", "xlsx"}, "Servis dokümanı"),
+    "liste_yukleme": ({"xlsx", "xlsm", "csv"}, "Excel (.xlsx) veya CSV"),
+    "servis_aktarim": ({"xlsx", "xlsm", "csv"}, "Excel (.xlsx) veya CSV"),
+    "servis_patlak": (PHOTO_DOC_EXT, "Parça şeması"),
     "urun_foto": (IMAGE_EXT, "Ürün fotoğrafı"),
 }
 
@@ -55,7 +62,7 @@ def check_content(ext: str, head: bytes):
     sigs = MAGIC.get(ext)
     if sigs and not any(head.startswith(s) for s in sigs):
         raise UserError("Dosya içeriği uzantısıyla uyuşmuyor. Lütfen geçerli bir dosya seçin.")
-    if ext in ("heic", "heif") and b"ftyp" not in head[:16]:
+    if ext in {"heic", "heif"} | VIDEO_EXT and b"ftyp" not in head[:16]:
         raise UserError("Dosya içeriği uzantısıyla uyuşmuyor.")
 
 

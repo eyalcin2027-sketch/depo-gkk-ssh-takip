@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{% block content %}
+<div class="page-head"><div><div class="crumb">SSH – Teknik Servis</div><h1>Personel Atama</h1><div class="muted">Açık işler personele göre gösterilir.{% if can_assign %} İşleri işaretleyip personel seçin.{% endif %}</div></div></div>
+<form method="get" class="searchbar"><select name="servis" aria-label="Servis"><option value="">Servis: Tümü</option>{% for k, v in regions %}<option value="{{ k }}" {{ 'selected' if k|string == region }}>{{ v }}</option>{% endfor %}</select><button class="btn">Filtrele</button></form>
+<form method="post" action="/ssh/atama">{{ m.hidden(ctx) }}<input type="hidden" name="servis" value="{{ region }}">
+{% if can_assign %}<div class="searchbar no-print"><select name="personel" required aria-label="Personel"><option value="">Personel seçin</option><option value="yok">Atamayı kaldır</option>{% for k, v in staff %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><button class="btn btn-primary">İşaretli işleri ata</button></div>{% endif %}
+<div class="board">
+{% for sid, name, orders in columns %}<section class="board-col"><h2>{{ name }} <span class="badge b-gray">{{ orders|length }}</span></h2>
+  {% for o in orders %}<label class="board-card">{% if can_assign %}<input type="checkbox" name="is" value="{{ o.id }}" data-no-draft aria-label="{{ order_no(o) }} seç">{% endif %}
+    <span>{% if ctx.can('srv.servis') %}<a href="/ssh/servis/{{ o.id }}">{{ order_no(o) }}</a>{% else %}<b>{{ order_no(o) }}</b>{% endif %} · {{ o.type.name }}<br><b>{{ o.customer.name }}</b>{% if o.location %}<br>{{ o.location.name }}{% endif %}<br><span class="muted">{{ o.machine.model }} · {{ o.machine.serial_no }}{% if o.appt_start %}<br>Randevu: {{ fmt_local(o.appt_start) }}{% endif %}</span><br>{{ m.cell(status_badge(o)) }}</span></label>
+  {% else %}<p class="muted">İş yok.</p>{% endfor %}</section>{% endfor %}
+</div></form>
+{% endblock %}
