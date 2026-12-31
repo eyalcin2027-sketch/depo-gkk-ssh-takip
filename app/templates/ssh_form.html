@@ -62,6 +62,7 @@
   };
   const put = (inp, v) => { inp.value = inp.dataset.auto = v; inp.classList.remove("ocr-filled"); };
   const free = inp => !inp.value.trim() || inp.value === inp.dataset.auto;  // elle yazılan bilgi kendiliğinden değişmez
+  const keep = inp => { delete inp.dataset.auto; };  // kullanıcının seçtiği ürün, seri no seçilince değişmez
   const products = q => get("/api/urunler?q=" + encodeURIComponent(q));
 
   // Kod listeden seçilmeden tam yazıldıysa (veya etiketten okunduysa) ad yine tanımdan gelir
@@ -70,12 +71,12 @@
     if (!typed || !free(ad)) return;
     try {
       const p = (await products(typed)).find(x => x.kod.toUpperCase() === typed.toUpperCase());
-      if (p && kod.value.trim() === typed && free(ad)) { kod.value = p.kod; put(ad, p.ad.slice(0, 300)); }
+      if (p && kod.value.trim() === typed && free(ad)) { kod.value = p.kod; keep(kod); put(ad, p.ad.slice(0, 300)); }
     } catch (e) {}
   };
   bindSuggest(kod, {
     find: async q => (await products(q)).map(p => ({ title: p.kod, sub: p.ad, p })),
-    pick: ({ p }) => { put(kod, p.kod); put(ad, p.ad.slice(0, 300)); },
+    pick: ({ p }) => { put(kod, p.kod); keep(kod); put(ad, p.ad.slice(0, 300)); },
     empty: "Tanımlı ürün bulunamadı. Kodu elle yazabilirsiniz.",
   });
   kod.addEventListener("input", () => { if (ad.value && ad.value === ad.dataset.auto) put(ad, ""); });
