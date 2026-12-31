@@ -119,7 +119,10 @@ class Data:
         self.today = today_local()
         self.classifier = Classifier(get_setting(db, "ariza_turu_kelimeleri"))
         self.names = dict(db.execute(select(User.id, User.full_name)).all())
+        # Fieldco'daki ad sitedekinden Türkçe harfle ayrılabilir (SÜTCÜ / Sütçü); harf farkı yalnızca tek bir kullanıcıya uyuyorsa yok sayılır
         by_name = {name_key(n): i for i, n in self.names.items()}
+        alike = Counter(fold(k) for k in by_name)
+        by_fold = {fold(k): i for k, i in by_name.items() if alike[fold(k)] == 1}
         helpers, lines = defaultdict(list), defaultdict(list)
         for oid, uid in db.execute(select(OrderStaff.order_id, OrderStaff.user_id).order_by(OrderStaff.id)):
             helpers[oid].append(uid)
@@ -137,7 +140,7 @@ class Data:
             team = {str(i): self.names[i] for i in ([r.staff_id] if r.staff_id else []) + helpers[r.id]}
             if not team:
                 for name in fieldco_staff(r.note):
-                    uid = by_name.get(name_key(name))
+                    uid = by_name.get(name_key(name)) or by_fold.get(fold(name_key(name)))
                     team[str(uid) if uid else fold(name).replace("+", " ")] = self.names[uid] if uid else name
             self.rows.append(Row(self, _Named(r, status=defs.get(r.status_id, ""), type=defs.get(r.type_id, ""), region=regions.get(r.region_id, ""),
                                               device=defs.get(r.device_id, "")), team, lines[r.id]))

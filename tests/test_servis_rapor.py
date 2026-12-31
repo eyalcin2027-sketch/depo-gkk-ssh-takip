@@ -134,7 +134,7 @@ def test_fieldco_personeli(w):
     s = db()
     free = [o for o in s.query(ServiceOrder).filter(ServiceOrder.closed_at.is_(None), ServiceOrder.staff_id.is_(None)) if not o.status.name.upper().startswith("İPTAL")]
     free[0].note = "Açıklama\nListedeki personel: SSH MARMARA,CAN USTA"
-    free[1].note = "Listedeki personel: CAN USTA"
+    free[1].note = "Listedeki personel: ÇAN USTA"  # kullanıcı "Can Usta": yalnızca Türkçe harf farkı var
     s.commit()
     s.close()
     found = numbers(w.c.get("/ssh/grafikler?sekme=acik").text)
@@ -142,6 +142,8 @@ def test_fieldco_personeli(w):
     page = w.c.get(url).text
     assert n == total(page) == 1 and "SSH MARMARA (Fieldco), CAN USTA (Fieldco)" in page and "<b>Personel:</b> Can Usta + SSH MARMARA" in page
     assert not [u for u in found if "r_ekip=can" in u]
+    page = w.c.get("/ssh/grafikler?sekme=acik").text
+    assert "ÇAN USTA" not in page and page.count("<span>Can Usta</span>") == 1  # tabloda ve filtrede tek kişi
 
 
 def test_ariza_turu():
