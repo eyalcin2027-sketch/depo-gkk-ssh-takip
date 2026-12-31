@@ -27,12 +27,14 @@ from ..web import C, Listing, R, date_range, link, redirect, render, search_hit
 from .common import check_choice, get_or_404, read_form
 from ..security import hash_password
 from ..services import calisma, servis_formu
+from ..services import servis_rapor
 from ..services.fabrika import ARRIVED_STATUS
 from ..services.parca_stok import move, places
 from .audit_log import ACTION_LABELS
 from .returns import active_product
 from .servis_aktar import excel_action
 from .servis_imza import can_set_signature
+from .servis_rapor import TABS as REPORT_TABS, report_page
 from .servis_tanim import fmt_local, options, order_no, parse_dt, pick
 
 
@@ -135,6 +137,12 @@ def _hit(search, o, place, more=()):
                       [("Servis kayıt açıklama", o.complaint), *more, ("Aktarılan servis no", o.ext_no)])
 
 
+def _report_filter(ctx, stmt):
+    """Servis Grafikleri raporundaki bir sayıya tıklanarak gelinmişse, o sayıyı oluşturan iş emirleri."""
+    ids, pinned = servis_rapor.list_filter(ctx.db, ctx.request.query_params)
+    return (stmt if ids is None else stmt.where(ServiceOrder.id.in_(ids))), pinned
+
+
 @router.get("/ssh/servis")
 def order_list(ctx: Ctx = Depends(login_required)):
     ctx.require("srv.servis")
@@ -174,6 +182,8 @@ def order_list(ctx: Ctx = Depends(login_required)):
             pinned.append(("kapanis", q["kapanis"], "Bitiş tarihi", f"{fmt_date(day)} ve sonrası"))
         except UserError:
             pass
+    stmt, chips = _report_filter(ctx, stmt)
+    pinned += chips
     stmt = date_range(ctx.request, stmt, ServiceOrder.created_at, utc=True)
     lst = Listing(ctx.request, stmt, {"no": ServiceOrder.id, "tarih": ServiceOrder.created_at, "seri": Machine.serial_no, "model": Machine.model,
                                       "musteri": Customer.name, "planlama": ServiceOrder.appt_start, "bitis": ServiceOrder.closed_at}, "-no",
@@ -185,7 +195,7 @@ def order_list(ctx: Ctx = Depends(login_required)):
     rows = [R([totals(o), link(order_no(o), f"/ssh/servis/{o.id}"), fmt_dt(o.created_at), o.machine.serial_no,
                o.machine.device.name if o.machine.device else "", o.machine.model, status_cell(ctx, o), o.customer.name,
                o.location.name if o.location else "", o.location.city if o.location else "", o.location.district if o.location else "",
-               o.staff_names, fmt_local(o.appt_start) if o.appt_start else "", o.region.name if o.region else "",
+               o.staff_names or (Names(f"{n} (Fieldco)" for n in servis_rapor.fieldco_staff(o.note)) if chips else ""), fmt_local(o.appt_start) if o.appt_start else "", o.region.name if o.region else "",
                {"text": o.complaint, "clip": True}, {"text": o.done_text, "clip": True}, o.type.name, o.priority.name if o.priority else "",
                o.machine.brand.name if o.machine.brand else "", fmt_dt(o.closed_at) if o.closed_at else ""], hit=_hit(lst.search, o, _place(o), [("Servis yapılanlar", o.done_text)])) for o in lst.items]
     tabs = _list_tabs(ctx.db)
@@ -1225,6 +1235,9 @@ def range_start(key, t: date):
 @router.get("/ssh/grafikler")
 def charts(ctx: Ctx = Depends(login_required)):
     ctx.require("srv.grafik")
+    tab = ctx.request.query_params.get("sekme")
+    if tab != "genel" and tab in dict(REPORT_TABS):
+        return report_page(ctx, tab)
     db, t = ctx.db, today_local()
     key = ctx.request.query_params.get("aralik")
     key = key if key in dict(RANGES) else "ay"
@@ -1261,7 +1274,7 @@ def charts(ctx: Ctx = Depends(login_required)):
               ("Açılan iş emirleri: müşteri (ilk 10)", by("musteri", ServiceOrder.customer_id, in_range, "tumu", join=Customer, **opened)[:10])]
     news = db.execute(select(News).where(News.is_active.is_(True), News.publish_date <= t,
                                          News.end_date.is_(None) | (News.end_date >= t)).order_by(News.publish_date.desc()).limit(5)).scalars().all()
-    return render(ctx, "servis_grafik.html", title="Servis Grafikleri", groups=groups, ranges=RANGES, active=key, news=news,
+    return render(ctx, "servis_grafik.html", title="Servis Grafikleri", groups=groups, sekmeler=REPORT_TABS, ranges=RANGES, active=key, news=news,
                   tiles=[("Açılan iş emri", count(in_range), "blue", url("tumu", **opened)),
                          ("Kapanan iş emri", count(closed), "green", url("kapali", kapanis=opened["bas"])),
                          ("Açık iş emri (şu an)", count(is_open), "yellow", url("acik"))])

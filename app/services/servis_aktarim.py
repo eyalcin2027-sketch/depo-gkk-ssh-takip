@@ -225,6 +225,9 @@ def _values(kind, mapping, row):
 
 
 # ------------------------------------------------------------------ aktarma
+STAFF_NOTE = "Listedeki personel: "  # sitede kullanıcısı olmayan Fieldco personeli iş emrinin notunda böyle durur
+
+
 def split_names(text):
     """"Ümit Ulupınar, Baybars Şen" -> iki ad. Aynı ad iki kez yazılmışsa bir kez alınır."""
     parts = (" ".join(x.split()) for x in re.split(r"[,;/&+\n]|\s+ve\s+", str(text or ""), flags=re.I))
@@ -432,7 +435,7 @@ class Run:
         note = [v["note"]] if v["note"] else []
         team, missing = self.team(v["staff"])
         if missing:
-            note.append(f"Listedeki personel: {v['staff']}")
+            note.append(f"{STAFF_NOTE}{v['staff']}")
         o = self.add(ServiceOrder(ext_no=no, machine_id=m.id, customer_id=c.id, location_id=loc.id if loc else None,
                               status_id=self.definition("servis_durumu", v["status"] or ("Müşteriye Teslim Edildi" if closed else "İş Beklemede"),
                                                         "Servis durumu"),
