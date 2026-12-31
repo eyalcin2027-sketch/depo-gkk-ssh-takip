@@ -436,3 +436,10 @@ mark { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 2px; 
 .status-list { max-height: min(440px, 60vh); } .status-list .pop-col { padding: 7px 8px; } .status-list .pop-col:hover, .status-list .on { background: #f1f5f9; }
 @media screen and (max-width: 820px) { .status-pick { min-height: 38px; padding: 6px 12px; } .status-list .pop-col { min-height: 44px; } }
 @media print { .status-pick::after { content: none; } }
+.has-suggest { position: relative; }
+.suggest { position: absolute; z-index: 20; left: 0; right: 0; max-height: 300px; overflow-y: auto; background: #fff; border: 1px solid #b8c1cc; border-radius: var(--radius); box-shadow: 0 6px 18px rgba(0, 0, 0, .15); font-weight: 400; }
+.suggest[hidden] { display: none; }
+.suggest [role=option] { padding: 9px 11px; cursor: pointer; border-bottom: 1px solid #eef1f4; overflow-wrap: anywhere; }
+.suggest [role=option]:hover, .suggest [aria-selected=true] { background: #e0edff; }
+.suggest b { display: block; font-weight: 600; } .suggest small, .suggest-note { color: var(--muted); }
+.suggest-note { padding: 10px 11px; }

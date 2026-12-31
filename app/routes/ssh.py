@@ -4,8 +4,9 @@ import json
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
+from ..db import text_has
 from ..files import attach_pending, attach_photos
-from ..models import (Customer, MaterialShipment, MaterialShipmentItem, SshHandover, SshReceipt, SshShipment,
+from ..models import (Customer, MaterialShipment, MaterialShipmentItem, Product, SshHandover, SshReceipt, SshShipment,
                       StoredFile, User, utcnow)
 from ..models_servis import LOCATION_SEARCH, CustomerLocation, Machine, ServiceOrder
 from ..security import Ctx, Forbidden, login_required
@@ -134,6 +135,35 @@ def new_form(ctx: Ctx = Depends(login_required)):
         return redirect("/gelen/ssh/bekleyen", ctx.request, str(e), "error")
     return _form(ctx, ctx.new_form_token(), {"musteri": o.customer_id, "gonderen": o.customer.name, "urun_kodu": o.machine.stock_code,
                                              "urun_adi": o.machine.model, "seri_no": o.machine.serial_no}, order=o)
+
+
+@router.get("/api/ssh-seri")
+def serial_search(ctx: Ctx = Depends(login_required)):
+    """Kabul formu için kayıtlı seri numaraları: müşteri ürünleri ve önceki SSH kabulleri. Seçilen müşterininkiler önce gelir."""
+    ctx.require("gelen.ssh", "olustur")
+    db, params = ctx.db, ctx.request.query_params
+    text, cid = clean(params.get("q")), params.get("musteri") or ""
+    cid = int(cid) if cid.isdecimal() else 0
+
+    def find(model, newest):
+        stmt = select(model)
+        if text:
+            stmt = stmt.where(text_has(model.serial_no, text))
+        return db.execute(stmt.order_by(func.upper(func.trim(model.serial_no)) != text.upper(), model.customer_id != cid, newest).limit(60)).scalars().all()
+
+    found = {}
+    # Müşteri ürünü kaydı esastır; kabul kaydı yalnızca eksik ürün kodunu tamamlar
+    for x in [m for m in find(Machine, Machine.serial_no) if m.is_active] + find(SshReceipt, SshReceipt.id.desc()):
+        code, name = (x.stock_code, x.model) if isinstance(x, Machine) else (x.product_code, x.product_name)
+        it = found.setdefault(x.serial_no.strip().upper(), {"seri": x.serial_no.strip(), "kod": code, "ad": name, "musteri": x.customer_id,
+                                                            "musteri_adi": x.customer.name})
+        it["kod"] = it["kod"] or code
+    items = sorted(found.values(), key=lambda i: (i["seri"].upper() != text.upper(), i["musteri"] != cid))[:30]
+    names = dict(db.execute(select(Product.stock_code, Product.name).where(Product.is_active.is_(True), Product.stock_code.in_([i["kod"] for i in items]))).all())
+    for i in items:
+        i["ad"] = names.get(i["kod"], i["ad"])  # tanımlı ürün kodunda ad, ürün tanımından gelir
+    db.rollback()
+    return items
 
 
 @router.post("/gelen/ssh/yeni")

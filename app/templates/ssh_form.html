@@ -22,11 +22,11 @@
     <p class="req-note"><b class="star">*</b> ile işaretli alanlar zorunludur. Sarı arka planlı alanlar OCR ile doldurulmuştur, kontrol edin.</p>
     <div class="grid grid-2">
       {% if order %}<div class="field"><span class="lbl">Müşteri</span><input value="{{ order.customer.name }}" disabled></div>
-      {% else %}{{ m.select("Müşteri", "musteri", customers, values.get('musteri'), required=True, help="Listede yoksa Müşteri Tanımları sayfasından eklenmelidir.") }}{% endif %}
+      {% else %}{{ m.select("Müşteri", "musteri", customers, values.get('musteri'), required=True, attrs="data-select-search", help="Adını yazarak arayın. Listede yoksa Müşteri Tanımları sayfasından eklenmelidir.") }}{% endif %}
       {{ m.field("Gönderen firma veya kişi", "gonderen", values.get('gonderen'), required=True) }}
-      {{ m.field("Ürün kodu", "urun_kodu", values.get('urun_kodu'), required=True, attrs='data-ocr="urun_kodu"') }}
-      {{ m.field("Ürün adı veya model", "urun_adi", values.get('urun_adi'), required=True, attrs='data-ocr="model"') }}
-      {{ m.field("Seri numarası", "seri_no", values.get('seri_no'), required=True, attrs='data-ocr="seri_no" autocomplete="off"') }}
+      {{ m.field("Ürün kodu", "urun_kodu", values.get('urun_kodu'), required=True, attrs='data-ocr="urun_kodu" autocomplete="off"', help="Kod veya ad yazıp tanımlı ürünlerden seçin. Listede yoksa kodu elle yazabilirsiniz.") }}
+      {{ m.field("Ürün adı veya model", "urun_adi", values.get('urun_adi'), required=True, attrs='data-ocr="model" autocomplete="off"', help="Ürün kodu listeden seçilince kendiliğinden gelir.") }}
+      {{ m.field("Seri numarası", "seri_no", values.get('seri_no'), required=True, attrs='data-ocr="seri_no" autocomplete="off"', help="" if order else "Daha önce kayıtlıysa listeden seçin, değilse elle yazın.") }}
       {{ m.field("Üretim tarihi", "uretim_tarihi", values.get('uretim_tarihi'), attrs='data-ocr="uretim_tarihi"', ph="Etiketteki gibi yazın") }}
     </div>
     {{ m.field("Etikette bulunan teknik bilgiler", "etiket_bilgi", values.get('etiket_bilgi'), type="textarea", attrs='data-ocr="_metin"') }}
@@ -53,6 +53,59 @@
 (function () {
   const form = document.getElementById("ssh-form");
   const durum = document.getElementById("ocr-durum");
+  const el = n => form.querySelector(`[name="${n}"]`);
+  const kod = el("urun_kodu"), ad = el("urun_adi"), seri = el("seri_no"), musteri = el("musteri");
+  const get = async url => {
+    const r = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!r.ok || r.redirected) throw new Error();
+    return r.json();
+  };
+  const put = (inp, v) => { inp.value = inp.dataset.auto = v; inp.classList.remove("ocr-filled"); };
+  const free = inp => !inp.value.trim() || inp.value === inp.dataset.auto;  // elle yazılan bilgi kendiliğinden değişmez
+  const keep = inp => { delete inp.dataset.auto; };  // kullanıcının seçtiği ürün, seri no seçilince değişmez
+  const products = q => get("/api/urunler?q=" + encodeURIComponent(q));
+
+  // Kod listeden seçilmeden tam yazıldıysa (veya etiketten okunduysa) ad yine tanımdan gelir
+  const matchCode = async () => {
+    const typed = kod.value.trim();
+    if (!typed || !free(ad)) return;
+    try {
+      const p = (await products(typed)).find(x => x.kod.toUpperCase() === typed.toUpperCase());
+      if (p && kod.value.trim() === typed && free(ad)) { kod.value = p.kod; keep(kod); put(ad, p.ad.slice(0, 300)); }
+    } catch (e) {}
+  };
+  bindSuggest(kod, {
+    find: async q => (await products(q)).map(p => ({ title: p.kod, sub: p.ad, p })),
+    pick: ({ p }) => { put(kod, p.kod); keep(kod); put(ad, p.ad.slice(0, 300)); },
+    empty: "Tanımlı ürün bulunamadı. Kodu elle yazabilirsiniz.",
+  });
+  kod.addEventListener("input", () => { if (ad.value && ad.value === ad.dataset.auto) put(ad, ""); });
+  kod.addEventListener("change", matchCode);
+
+  if (musteri) {  // iş emrinden gelen kabulde seri no ve müşteri bellidir
+    const note = document.createElement("small");
+    note.className = "help"; note.hidden = true; note.setAttribute("aria-live", "polite");
+    seri.closest(".field").appendChild(note);
+    let owner = null;
+    const showOwner = () => {
+      note.hidden = !owner || musteri.value === String(owner.musteri);
+      if (owner) note.textContent = `Dikkat: bu seri numarası kayıtlarda ${owner.musteri_adi} adına.`;
+    };
+    bindSuggest(seri, {
+      find: async q => (await get("/api/ssh-seri?q=" + encodeURIComponent(q) + "&musteri=" + musteri.value))
+        .map(s => ({ title: s.seri, sub: [s.ad, s.musteri_adi].filter(Boolean).join(" · "), s })),
+      pick: ({ s }) => {
+        put(seri, s.seri);
+        if (free(kod) && free(ad)) { put(kod, s.kod); put(ad, s.ad.slice(0, 300)); }
+        if (!musteri.value) { musteri.value = s.musteri; musteri.dispatchEvent(new Event("change", { bubbles: true })); }
+        owner = s; showOwner();
+      },
+      empty: "Kayıtlı seri numarası bulunamadı. Elle yazabilirsiniz.",
+    });
+    seri.addEventListener("input", () => { owner = null; showOwner(); });
+    musteri.addEventListener("change", showOwner);
+  }
+
   form.addEventListener("uploaded", async (ev) => {
     if (!durum) return;
     durum.hidden = false; durum.className = "alert a-info"; durum.textContent = "Etiket okunuyor, lütfen bekleyin...";
@@ -75,6 +128,7 @@
         const v = k === "_metin" ? (data.metin || "") : al[k];
         if (v && !inp.value) { inp.value = v; inp.classList.add("ocr-filled"); }
       });
+      matchCode();
     } catch (e) {
       durum.className = "alert a-error"; durum.textContent = "Etiket okunamadı. Bilgileri elle girin.";
     }

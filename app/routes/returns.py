@@ -1,6 +1,6 @@
 """Gelen Ürünler / İade Ürünleri."""
 from fastapi import APIRouter, Depends
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 from ..db import text_has
 from ..files import attach_photos
@@ -34,12 +34,12 @@ def active_product(db, code):
 @router.get("/api/urunler")
 def product_search(ctx: Ctx = Depends(login_required)):
     ctx.require_any([("gelen.iade", "olustur"), ("giden.malzeme", "olustur"), ("srv.servis", "duzenle"), ("srv.stok", "olustur"),
-                     ("srv.istek", "olustur")])
+                     ("srv.istek", "olustur"), ("gelen.ssh", "olustur")])
     q = (ctx.request.query_params.get("q") or "").strip()
     stmt = select(Product).where(Product.is_active.is_(True))
     if q:
         stmt = stmt.where(or_(text_has(Product.stock_code, q), text_has(Product.name, q)))
-    items = ctx.db.execute(stmt.order_by(Product.stock_code).limit(30)).scalars().all()
+    items = ctx.db.execute(stmt.order_by(func.upper(Product.stock_code) != q.upper(), Product.stock_code).limit(30)).scalars().all()
     ctx.db.rollback()
     prices = ctx.can("srv.servis", "duzenle")
     return [{"kod": p.stock_code, "ad": p.name}
