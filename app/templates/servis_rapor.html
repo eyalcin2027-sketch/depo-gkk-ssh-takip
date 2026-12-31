@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% import "_m.html" as m with context %}
+{# Tıklanabilir sayı: data-n açılan listedeki kayıt sayısıdır (tests/test_servis_rapor.py denetler) #}
+{% macro go(x, text, cls="") %}{% if x and x.url and x.n %}<a href="{{ x.url }}" data-n="{{ x.n }}" class="{{ cls }}">{{ text }}</a>{% else %}<span class="{{ cls }}">{{ text }}</span>{% endif %}{% endmacro %}
+{% macro usd(x) %}{% if x.usd or not x.other %}{{ x.usd|num(digits=0) if x.usd else "—" }}{% endif %}{% for c, v in x.other.items() %}{{ " + " if x.usd or not loop.first }}{{ v|num(digits=0) }} {{ c }}{% endfor %}{% endmacro %}
+{% macro bar_rows(items, top, sum) %}{% for x in items %}<tr class="{{ 'rest' if x.rest }}" title="{{ x.label }}: {{ x.n }} iş emri">
+  <th scope="row">{{ go(x, x.label) }}{% if x.sub %}<small>{{ x.sub }}</small>{% endif %}</th>
+  <td><span class="bar{{ ' none' if not x.n }}" style="width:{{ (100 * x.n / top)|round(1) }}%"></span></td><td class="num">{{ x.n }}</td><td class="num pct">%{{ (100 * x.n / sum)|round|int }}</td></tr>{% endfor %}{% endmacro %}
+{% macro bars(title, items, unit, total) %}<section class="panel"><h2>{{ title }}</h2>
+{% set top = [items|map(attribute="n")|max if items else 1, 1]|max %}{% set rest = items|selectattr("rest")|list %}{% set named = items|rejectattr("rest")|list %}
+{% if items %}<table class="bars rep-bars"><tbody>{{ bar_rows(named[:10], top, total or 1) }}{{ bar_rows(rest, top, total or 1) }}</tbody></table>
+{% if named|length > 10 %}<details class="more"><summary>Diğer {{ named|length - 10 }} {{ unit }}</summary><table class="bars rep-bars"><tbody>{{ bar_rows(named[10:], top, total or 1) }}</tbody></table></details>{% endif %}
+{% else %}<p class="muted">Bu seçimde kayıt yok.</p>{% endif %}</section>{% endmacro %}
+{% macro pivot(rows, whole, head, extra="", open_total=none) %}{% set top = [rows|map(attribute="n")|max if rows else 1, 1]|max %}
+<div class="pivot-wrap"><table class="pivot"><thead><tr><th>{{ head }}</th><th class="num">Adet</th>{% if extra %}<th class="num">{{ extra }}</th>{% endif %}<th class="share">Pay</th>{% if show_money %}<th class="num">Tutar (USD)</th>{% endif %}</tr></thead>
+{% for x in rows %}<tbody><tr class="p-row"><th scope="row">{% if x.children %}<button type="button" class="p-open" aria-expanded="false" aria-label="{{ x.label }}: müşterileri göster"></button>{% else %}<span class="p-gap"></span>{% endif %}{{ go(x, x.label) }}</th>
+  <td class="num">{{ go(x, x.n) }}</td>{% if extra %}<td class="num">{{ go(x.open, x.open.n) }}</td>{% endif %}
+  <td class="share"><span class="bar{{ ' none' if not x.n }}" style="width:calc((100% - 46px) * {{ (x.n / top)|round(3) }})"></span><i>%{{ (100 * x.n / (whole.n or 1))|round|int }}</i></td>{% if show_money %}<td class="num">{{ go(x, usd(x)) }}</td>{% endif %}</tr>
+  {% for c in x.children %}<tr class="p-child" hidden><th scope="row">{{ go(c, c.label) }}</th><td class="num">{{ go(c, c.n) }}</td>{% if extra %}<td></td>{% endif %}<td class="share"></td>{% if show_money %}<td class="num">{{ go(c, usd(c)) }}</td>{% endif %}</tr>{% endfor %}</tbody>
+{% endfor %}<tfoot><tr><th scope="row">Genel toplam</th><td class="num">{{ go(whole, whole.n) }}</td>{% if extra %}<td class="num">{{ go(open_total, open_total.n) }}</td>{% endif %}<td class="share"></td>{% if show_money %}<td class="num">{{ go(whole, usd(whole)) }}</td>{% endif %}</tr></tfoot></table></div>{% endmacro %}
+{% macro columns(weeks, top, money=False, split=False) %}<div class="cols" role="list">{% for w in weeks %}{% set v = w.usd if money else w.n %}
+  {% set tip = w.label ~ ": " ~ (usd(w) ~ (" USD" if w.usd else "") if money else w.n ~ " kayıt" ~ (", " ~ w.open.n ~ " hâlâ açık" if split and w.open.n else "")) %}
+  <{{ "a" if w.url and w.n else "span" }} role="listitem" class="col{{ ' t-end' if loop.revindex <= 4 }}{{ ' t-start' if loop.index <= 4 }}" data-tip="{{ tip }}" aria-label="{{ tip }}"{% if w.url and w.n %} href="{{ w.url }}" data-n="{{ w.n }}"{% endif %}>
+    <span class="col-plot">{% if v %}<b class="{{ 'top' if v == top }}">{{ v|num(digits=0) }}</b><span class="col-bar{{ ' usd' if money }}" style="height:{{ (100 * v / top)|round(1) }}%">{% if split and w.open.n %}<i style="flex:{{ w.open.n }}" class="open"></i>{% endif %}{% if split and w.n > w.open.n %}<i style="flex:{{ w.n - w.open.n }}"></i>{% endif %}{% if not split %}<i style="flex:1"></i>{% endif %}</span>{% endif %}</span>
+    <span class="col-x">{{ w.short }}</span></{{ "a" if w.url and w.n else "span" }}>{% endfor %}</div>{% endmacro %}
+
+{% block content %}
+<div class="page-head"><div><div class="crumb">SSH – Teknik Servis</div><h1>Servis Grafikleri</h1></div></div>
+<nav class="tabs" aria-label="Raporlar">{% for k, t in sekmeler %}<a href="/ssh/grafikler{{ '?sekme=' ~ k if k != 'genel' }}" class="{{ 'active' if k == sekme }}">{{ t }}</a>{% endfor %}</nav>
+<form method="get" class="rep-filter panel no-print"><input type="hidden" name="sekme" value="{{ sekme }}"><input type="hidden" name="f" value="1">
+{% for name, label, opts, chosen in filters %}<div class="rf"><span class="lbl">{{ label }}</span>
+  <details class="people{{ ' on' if chosen }}" data-people="Tümü"><summary>{% for v, l in opts if v in chosen %}{{ ", " if not loop.first }}{{ l }}{% else %}Tümü{% endfor %}</summary><div class="people-list">
+  {% for v, l in opts %}<label class="check"><input type="checkbox" name="{{ name }}" value="{{ v }}" {{ 'checked' if v in chosen }}><span>{{ l }}</span></label>{% else %}<p class="muted">Seçenek yok.</p>{% endfor %}</div></details></div>{% endfor %}
+<div class="rf-end">{% for k, t, on in excl %}<label class="check"><input type="checkbox" name="haric" value="{{ k }}" {{ 'checked' if on }}><span>{{ t }}</span></label>{% endfor %}
+<button class="btn btn-primary" type="submit">Uygula</button>{% if filtered %}<a class="btn btn-ghost" href="?sekme={{ sekme }}">Temizle</a>{% endif %}</div></form>
+
+<div class="tiles rep-tiles">{% for x in tiles %}{% set tag = "a" if x.url and x.n else "div" %}<{{ tag }} class="tile t-{{ x.c }}"{% if tag == "a" %} href="{{ x.url }}" data-n="{{ x.n }}"{% endif %}><div class="t">{{ x.t }}</div><div class="n">{{ x.v }}</div>{% if x.sub %}<div class="s">{{ x.sub }}</div>{% endif %}</{{ tag }}>{% endfor %}</div>
+
+{% if sekme in ("acik", "kapali") %}
+<div class="rep-main"><section class="panel"><h2>Personele göre {{ "açık" if sekme == "acik" else "kapanmış" }} işler</h2>
+<p class="hint">Oka basınca müşteriler, sayıya basınca iş emirleri açılır.{% if show_money %} Tutar, iş emirlerindeki ücretli kalemlerin toplamıdır.{% endif %}</p>{{ pivot(people, whole, "Personel") }}</section>
+<div class="rep-side">{% for t, items, unit in bars_data %}{{ bars(t, items, unit, whole.n) }}{% endfor %}</div></div>
+
+{% elif sekme == "haftalik" %}
+{% for b in blocks %}<section class="panel rep-week"><h2>{{ b.title }} trendi</h2>
+{% if b.weeks %}{% if b.more %}<p class="hint">Son 53 hafta gösteriliyor; genel toplam bütün kayıtlarındır.</p>{% endif %}
+<div class="week-charts"><div><h3>Kayıt adedi</h3>{% if b.kind == "ac" %}<div class="legend"><span><i></i>Kapandı</span><span><i class="open"></i>Hâlâ açık</span></div>{% endif %}{{ columns(b.weeks, b.top, split=b.kind == "ac") }}</div>
+{% if show_money %}<div><h3>Tutar (USD)</h3>{{ columns(b.weeks, b.top_usd, money=True) }}</div>{% endif %}</div>
+<details class="more week-table" open><summary>Haftalık tablo</summary>{{ pivot(b.weeks|reverse|list, b.whole, "Hafta", "Hâlâ açık" if b.kind == "ac" else "", b.open) }}</details>
+{% else %}<p class="muted">Bu seçimde kayıt yok.</p>{% endif %}</section>{% endfor %}
+
+{% else %}
+{% if tops %}<div class="tops">{% for t, x in tops %}<div class="top-card"><span>{{ t }}</span><strong>{{ go(x, x.label) }}</strong><em>{{ x.n }} kayıt</em></div>{% endfor %}</div>{% endif %}
+<div class="chart-grid">{% for t, items, unit in bars_data[:2] %}{{ bars(t, items, unit, whole.n) }}{% endfor %}</div>
+<p class="hint">Arıza türü, iş emrindeki "Arızalar" sekmesinde seçilen arızadır. Seçilmemişse açıklama, yapılanlar ve kullanılan parçalardaki ifadelerden bulunur. Bir işte birden çok arıza olabilir, bu yüzden yüzdelerin toplamı 100'ü geçebilir. "Belirtilmemiş" olanlarda açıklama hiç yazılmamıştır.</p>
+{% for t, head, mx in matrices if mx.lines and mx.heads %}<section class="panel rep-week"><h2>{{ t }}</h2><div class="pivot-wrap"><table class="heat"><thead><tr><th>{{ head }}</th>{% for h in mx.heads %}<th>{{ h.label }}</th>{% endfor %}<th class="num">Toplam kayıt</th></tr></thead><tbody>
+{% for x, cells in mx.lines %}<tr><th scope="row">{{ go(x, x.label) }}</th>{% for c in cells %}{% if c %}{% set k = (5 * c.n / mx.max)|round(0, "ceil")|int %}<td class="h{{ k }}">{{ go(c, c.n) }}</td>{% else %}<td class="h0">·</td>{% endif %}{% endfor %}<td class="num">{{ go(x, x.n) }}</td></tr>{% endfor %}</tbody></table></div></section>{% endfor %}
+<div class="chart-grid">{% for t, items, unit in bars_data[2:] %}{{ bars(t, items, unit, whole.n) }}{% endfor %}</div>
+{% endif %}
+<script>
+document.querySelectorAll(".p-open").forEach(b => b.addEventListener("click", () => {
+  const on = b.getAttribute("aria-expanded") !== "true";
+  b.setAttribute("aria-expanded", on);
+  b.closest("tbody").querySelectorAll(".p-child").forEach(r => { r.hidden = !on; });
+}));
+</script>
+{% endblock %}

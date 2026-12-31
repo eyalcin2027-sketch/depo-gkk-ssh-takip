@@ -2,7 +2,8 @@
 {% import "_m.html" as m with context %}
 {% block content %}
 <div class="page-head"><div><div class="crumb">SSH – Teknik Servis</div><h1>Servis Grafikleri</h1></div></div>
-<nav class="tabs" aria-label="Tarih aralığı">{% for k, t in ranges %}<a href="?aralik={{ k }}" class="{{ 'active' if k == active }}">{{ t }}</a>{% endfor %}</nav>
+<nav class="tabs" aria-label="Raporlar">{% for k, t in sekmeler %}<a href="/ssh/grafikler{{ '?sekme=' ~ k if k != 'genel' }}" class="{{ 'active' if k == 'genel' }}">{{ t }}</a>{% endfor %}</nav>
+<nav class="seg" aria-label="Tarih aralığı">{% for k, t in ranges %}<a href="?aralik={{ k }}" class="{{ 'active' if k == active }}">{{ t }}</a>{% endfor %}</nav>
 <div class="tiles">{% for t, n, c, url in tiles %}<{{ "a" if url else "div" }} class="tile t-{{ c }}"{% if url %} href="{{ url }}"{% endif %}><div class="n">{{ n }}</div><div class="t">{{ t }}</div></{{ "a" if url else "div" }}>{% endfor %}</div>
 <div class="chart-grid">
 {% for title, items in groups %}<section class="panel"><h2 style="margin-top:0">{{ title }}</h2>

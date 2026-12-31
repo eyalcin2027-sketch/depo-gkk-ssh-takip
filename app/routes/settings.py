@@ -40,6 +40,9 @@ async def settings_save(ctx: Ctx = Depends(login_required)):
         return redirect("/ayarlar", ctx.request, "Değer \"uyar\" veya \"engelle\" olmalıdır.", "error")
     if key == "gelen_urun_foto_sayisi" and not (0 <= val <= 20):
         return redirect("/ayarlar", ctx.request, "Değer 0 ile 20 arasında olmalıdır.", "error")
+    if key == "ariza_turu_kelimeleri" and not (set(val) == {"sikayet", "neden"} and all(
+            isinstance(g, dict) and all(isinstance(w, list) and all(isinstance(x, str) for x in w) for w in g.values()) for g in val.values())):
+        return redirect("/ayarlar", ctx.request, "\"sikayet\" ve \"neden\" altında her arıza türü için ifade listesi olmalıdır.", "error")
     if key == "servis_kdv_orani" and not (0 <= val <= 100):
         return redirect("/ayarlar", ctx.request, "KDV oranı 0 ile 100 arasında olmalıdır.", "error")
     if key == "site_adresi":
