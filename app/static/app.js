@@ -301,6 +301,94 @@ window.bindProductSearch = function (inp) {
 };
 document.querySelectorAll("[data-product-search]").forEach(window.bindProductSearch);
 
+// Yazdıkça açılan öneri listesi. find(metin) -> [{title, sub}] (veya Promise), pick(öğe) seçileni forma yazar.
+// Listede olmayan değerin yazılıp yazılamayacağına çağıran karar verir.
+window.bindSuggest = function (inp, { find, pick, empty }) {
+  const field = inp.closest(".field"), list = document.createElement("div");
+  let items = [], active = -1, seq = 0, timer = null;
+  list.className = "suggest"; list.hidden = true; list.id = "oneri-" + Math.random().toString(36).slice(2);
+  list.setAttribute("role", "listbox");
+  field.classList.add("has-suggest"); field.appendChild(list);
+  inp.setAttribute("role", "combobox"); inp.setAttribute("aria-autocomplete", "list");
+  inp.setAttribute("aria-controls", list.id); inp.setAttribute("aria-expanded", "false");
+  const open = on => { list.hidden = !on; inp.setAttribute("aria-expanded", String(on)); if (!on) mark(-1); };
+  const close = () => { seq++; clearTimeout(timer); open(false); };  // yoldaki arama listeyi yeniden açmaz
+  const mark = i => {
+    active = i;
+    [...list.querySelectorAll("[role=option]")].forEach((o, j) => {
+      o.setAttribute("aria-selected", String(j === i));
+      if (j === i) { inp.setAttribute("aria-activedescendant", o.id); o.scrollIntoView({ block: "nearest" }); }
+    });
+    if (i < 0) inp.removeAttribute("aria-activedescendant");
+  };
+  const say = text => { const p = document.createElement("div"); p.className = "suggest-note"; p.textContent = text; list.replaceChildren(p); };
+  const choose = it => { pick(it); close(); };
+  const run = async () => {
+    const n = ++seq;
+    let failed = false, found = [];
+    try { found = await find(inp.value.trim()); } catch (e) { failed = true; }
+    if (n !== seq || document.activeElement !== inp) return;  // geç gelen eski sonuç yenisini ezmez
+    items = found;
+    if (items.length) list.replaceChildren(...items.map((it, i) => {
+      const o = document.createElement("div"), b = document.createElement("b"), s = document.createElement("small");
+      o.setAttribute("role", "option"); o.id = list.id + "-" + i;
+      b.textContent = it.title; s.textContent = it.sub || "";
+      o.append(b, s);
+      o.addEventListener("click", () => choose(it));
+      return o;
+    })); else say(failed ? "Liste alınamadı. Bağlantıyı kontrol edin." : empty);
+    list.style.top = inp.offsetTop + inp.offsetHeight + 2 + "px";
+    list.scrollTop = 0;
+    open(true); mark(-1);
+  };
+  list.addEventListener("mousedown", e => e.preventDefault());  // odak kutuda kalır
+  list.addEventListener("click", e => e.preventDefault());      // etiket tıklaması listeyi yeniden açmaz
+  inp.addEventListener("focus", run);
+  inp.addEventListener("click", () => { if (list.hidden) run(); });
+  inp.addEventListener("blur", close);
+  inp.addEventListener("input", () => { clearTimeout(timer); seq++; mark(-1); timer = setTimeout(run, 200); });
+  inp.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (list.hidden) run();
+      else if (items.length) mark((active + (e.key === "ArrowDown" ? 1 : active < 0 ? 0 : -1) + items.length) % items.length);
+    } else if (e.key === "Enter" && !list.hidden) {
+      e.preventDefault();
+      if (active >= 0) choose(items[active]); else close();
+    } else if (e.key === "Escape" && !list.hidden) { e.preventDefault(); close(); }
+  });
+};
+
+// Açılır liste (select) yazarak aranır; formda gönderilen değer yine select'indir
+document.querySelectorAll("select[data-select-search]").forEach(sel => {
+  const fold = s => s.replace(/[ıİI]/g, "i").toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  const opts = [...sel.options].filter(o => o.value).map(o => ({ title: o.text, value: o.value, key: fold(o.text) }));
+  const inp = document.createElement("input");
+  inp.type = "text"; inp.autocomplete = "off"; inp.placeholder = "Yazarak arayın veya listeden seçin";
+  inp.required = sel.required; sel.required = false; sel.hidden = true;
+  sel.before(inp);
+  const chosen = () => sel.value ? sel.selectedOptions[0].text : "";
+  const check = () => inp.setCustomValidity(inp.value.trim() && !sel.value ? "Listeden seçin." : "");
+  const show = () => { inp.value = chosen(); check(); };
+  window.bindSuggest(inp, {
+    find: q => {
+      const words = q === chosen() ? [] : fold(q).split(/\s+/).filter(Boolean);  // seçim yapılmışken kutu açılınca listenin tamamı görünür
+      return opts.filter(o => words.every(w => o.key.includes(w)));
+    },
+    pick: o => { sel.value = o.value; sel.dispatchEvent(new Event("change", { bubbles: true })); },
+    empty: "Eşleşen kayıt yok.",
+  });
+  inp.addEventListener("focus", () => inp.select());
+  inp.addEventListener("input", () => {  // yazı değişince eski seçim kalmaz; ad tam yazıldıysa seçilir
+    const same = opts.find(o => o.key === fold(inp.value.trim()));
+    const v = same ? same.value : "";
+    if (sel.value !== v) { const typed = inp.value; sel.value = v; sel.dispatchEvent(new Event("change", { bubbles: true })); inp.value = typed; }
+    check();
+  });
+  sel.addEventListener("change", show);
+  show();
+});
+
 // ---- Yazdırma ve Excel'e aktarma (tüm sayfalar)
 (function () {
   const stamp = () => {
